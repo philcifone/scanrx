@@ -1,0 +1,531 @@
+/* ScanRx web GUI: global styles, copied from photoRx's web/src/app.css.
+ * D-numbers below are photoRx's (its SPEC and docs/archive).
+ *
+ * Tokens copied from glitchRx (web/src/app.css): muted Gruvbox, one green
+ * accent, iOS-style grouped cards and hairlines. One deliberate change:
+ * --stage, the surround behind photos, is a neutral gray in both themes
+ * (SPEC D-19), because a warm surround shifts how a photo's color reads.
+ *
+ * The theme follows the system. Dark values are listed twice (media query
+ * and explicit attribute) for the theme toggle that comes later. */
+
+:root {
+  --bg: #f4efe0;
+  --card: #fbf7ec;
+  --fill: rgb(60 56 54 / 0.07);
+  --fill-strong: rgb(60 56 54 / 0.14);
+  --line: #ddd3ba;
+  --fg: #3c3836;
+  --fg-dim: #928374;
+  --accent: #79740e;
+  --accent-fg: #fbf7ec;
+  --accent-soft: rgb(121 116 14 / 0.16);
+  --danger: #9d0006;
+  --rubylith: #cc241d; /* the mask overlay's red, both themes (glitchRx's; the server draws it in this color) */
+  /* Lighter than the first #a6a6a6 (Phil, 2026-12-01). */
+  --stage: #c8c8c8; /* neutral gray behind photos (light theme) */
+  --stage-fg: #1a1a1a; /* text on the stage */
+  --stage-line: #b0b0b0; /* dividers on the stage: neutral, like it */
+  /* Keys (D-31; ~/.claude/patterns/keys.md, style B): the deck is the card
+     they stand on, the edge their side. */
+  --deck: #fbf7ec;
+  --deck-shadow: rgb(0 0 0 / 0.18);
+  --key: #fffdf6;
+  --key-top: rgb(255 255 255 / 0.9);
+  --key-edge: #d5cbb0;
+  --key-ink: #504945;
+  --key-pick: #79740e;
+  --bar: rgb(251 247 236 / 0.82);
+  --glass: rgb(40 40 40 / 0.55); /* controls floating on a photo */
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #1d2021;
+    --card: #282828;
+    --fill: rgb(235 219 178 / 0.08);
+    --fill-strong: rgb(235 219 178 / 0.16);
+    --line: #3a3735;
+    --fg: #ebdbb2;
+    --fg-dim: #928374;
+    --accent: #b8bb26;
+    --accent-fg: #1d2021;
+    --accent-soft: rgb(184 187 38 / 0.18);
+    --danger: #fb4934;
+    --stage: #262626; /* neutral gray behind photos (dark theme) */
+    --stage-fg: #d4d4d4;
+    --stage-line: #3d3d3d;
+    --bar: rgb(40 40 40 / 0.82);
+    /* A real card in dark too: Gruvbox bg1, keys in bg2. */
+    --deck: #3c3836;
+    --deck-shadow: rgb(0 0 0 / 0.5);
+    --key: #504945;
+    --key-top: rgb(255 255 255 / 0.07);
+    --key-edge: #1d2021;
+    --key-ink: #d5c4a1;
+    --key-pick: #fff;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #1d2021;
+  --card: #282828;
+  --fill: rgb(235 219 178 / 0.08);
+  --fill-strong: rgb(235 219 178 / 0.16);
+  --line: #3a3735;
+  --fg: #ebdbb2;
+  --fg-dim: #928374;
+  --accent: #b8bb26;
+  --accent-fg: #1d2021;
+  --accent-soft: rgb(184 187 38 / 0.18);
+  --danger: #fb4934;
+  --stage: #262626;
+  --stage-fg: #d4d4d4;
+  --stage-line: #3d3d3d;
+  --bar: rgb(40 40 40 / 0.82);
+  --deck: #3c3836;
+  --deck-shadow: rgb(0 0 0 / 0.5);
+  --key: #504945;
+  --key-top: rgb(255 255 255 / 0.07);
+  --key-edge: #1d2021;
+  --key-ink: #d5c4a1;
+  --key-pick: #fff;
+  color-scheme: dark;
+}
+
+:root {
+  --font-head: 'Young Serif', Georgia, serif;
+  --font: 'Outfit Variable', -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Courier Prime', ui-monospace, Menlo, Consolas, monospace;
+  --hairline: 1px solid var(--line);
+  --radius: 10px;
+  --radius-lg: 14px;
+  --pad: 16px;
+  --touch: 44px;
+  --bar-h: 44px; /* the family bar: philcifone.com, glitchRx (2026-12-01; was 52) */
+  /* Color labels and culling marks: Gruvbox's bright hues, which read on
+     both the light and the dark stage. */
+  --label-red: #fb4934;
+  --label-yellow: #fabd2f;
+  --label-green: #b8bb26;
+  --label-blue: #83a598;
+  --label-purple: #d3869b;
+  /* The stamp and slide in the loupe (D-31), gentle enough to see a
+     thousand times. Tuned in ~/.claude/patterns/keys/ (Tune stamp and
+     slide), whose values paste straight in here; these are Phil's
+     (2026-12-01). The hold before moving on is HOLD_MS in App.svelte. */
+  --st-size: 120px;
+  --st-shade: 0.18;
+  --st-icon: 0.5;
+  --st-sat: 55%;
+  --st-dur: 825ms;
+  --sl-dist: 4%;
+  --sl-dur: 240ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* One screen; only panels inside it scroll. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.4;
+  /* Outfit's word space is narrow; glitchRx widens it the same way. */
+  word-spacing: 0.06em;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+.serif {
+  font-family: var(--font-head);
+  font-weight: 400;
+  margin: 0;
+  line-height: 1.2;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Icon buttons: a comfortable touch target around a small glyph. */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  border-radius: var(--radius);
+  color: var(--accent);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* Hover only where there is a mouse: iOS keeps tapped elements "hovered". */
+@media (hover: hover) {
+  .icon-btn:not(:disabled):hover {
+    background: var(--fill);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Controls and dialogs, copied from glitchRx's app.css (SPEC D-9) so both
+   apps' settings look and behave the same. */
+
+/* iOS-style section header: small, upper case, grey. */
+.section-label {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-dim);
+}
+
+.dim {
+  color: var(--fg-dim);
+}
+
+/* iOS switch: a checkbox drawn as a pill with a sliding knob. */
+input[type='checkbox'].switch {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  background: var(--fill-strong);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+input[type='checkbox'].switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+  transition: transform 0.2s;
+}
+input[type='checkbox'].switch:checked {
+  background: var(--accent);
+}
+input[type='checkbox'].switch:checked::before {
+  transform: translateX(18px);
+}
+
+/* Segmented control: a grey track with the chosen segment raised. */
+.segmented {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  background: var(--fill);
+  border-radius: 9px;
+}
+.segmented button {
+  flex: 1;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  font-size: 0.9rem;
+}
+.segmented button.on {
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  font-weight: 600;
+}
+
+/* Dialog buttons, from glitchRx: a soft filled button, and .primary for
+   the one solid call to action. Bare buttons stay the default here. Named
+   .button, not .btn: components keep their own local .btn (the cull bar),
+   and a global .btn leaked into it. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  font-weight: 500;
+}
+.button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+/* For what cannot be undone (deleting a library, D-42). */
+.button.danger {
+  background: var(--danger);
+  color: #fbf1c7;
+  font-weight: 600;
+}
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.button:active:not(:disabled) {
+  opacity: 0.6;
+}
+/* A button whose work is under way (D-80, options page 8 E): a short line
+   runs along its bottom edge, so the click plainly registered. It stays
+   readable though disabled while it works. Standing still, in the
+   middle, with reduced motion. */
+.button.busy {
+  position: relative;
+  overflow: hidden;
+}
+.button.busy:disabled {
+  opacity: 0.8;
+}
+.button.busy::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -30%;
+  width: 30%;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.7;
+  animation: button-busy 1.1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes button-busy {
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button.busy::after {
+    animation: none;
+    left: 35%;
+  }
+}
+@media (hover: hover) {
+  .button:not(.primary):not(.danger):not(:disabled):hover {
+    background: var(--fill-strong);
+  }
+  .button.primary:not(:disabled):hover,
+  .button.danger:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+}
+
+input[type='text'] {
+  font: inherit;
+  color: inherit;
+  /* Browsers reset word spacing on form controls; take the page's. */
+  word-spacing: inherit;
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+/* A dropdown, filled like a text field. */
+select {
+  font: inherit;
+  color: inherit;
+  word-spacing: inherit;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+/* ---------------------------------------------------------------------------
+   Keys (Phil, 2026-12-01; D-31; ~/.claude/patterns/keys.md, style B): toggle
+   buttons drawn as soft keys standing 2 px off a .deck. Pressing pushes a
+   key down; a key that is on stays half down, tinted with --tint (its own
+   color). .pressing is the pressed look, set by pointer or keyboard. */
+
+.deck {
+  background: var(--deck);
+  box-shadow:
+    inset 0 1px 0 var(--key-top),
+    0 6px 20px var(--deck-shadow);
+}
+.key {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--key);
+  color: var(--key-ink);
+  box-shadow:
+    inset 0 1px 0 var(--key-top),
+    0 2px 0 var(--key-edge),
+    0 3px 6px rgb(0 0 0 / 0.14);
+  transition:
+    transform 0.07s ease-out,
+    box-shadow 0.07s ease-out,
+    background-color 0.12s;
+  /* No double-tap zoom or long-press menu on a key. */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.key.on {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--key));
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.18),
+    0 1px 0 var(--key-edge);
+}
+.key.pressing {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.28),
+    0 0 0 var(--key-edge);
+  transition-duration: 0.03s;
+}
+/* A row of keys as a segmented control: the chosen one pressed in. */
+.keyseg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.1);
+}
+.keyseg .key {
+  width: auto;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 0.9rem;
+}
+.keyseg .key.on {
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+dialog {
+  background: var(--card);
+  color: var(--fg);
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.3);
+  padding: 0;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+}
+/* Dimmed, not blurred (Phil, 2026-12-06): on a phone the top bar shows
+   above a sheet, and blurred it read as a rendering fault. iOS dims. */
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+/* Phones: a sheet from the bottom edge, nearly full height, as in iOS. */
+@media (max-width: 560px) {
+  dialog {
+    width: 100vw;
+    max-width: 100vw;
+    margin: auto 0 0;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Range slider, as glitchRx draws it (its app.css, D-9): a thin track,
+   accent up to the thumb (--pct, set by the component), a white knob. */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 28px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 14px; /* the focus ring follows the slider's shape */
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--pct, 0%),
+    var(--fill-strong) var(--pct, 0%)
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+  border-radius: 50%;
+  background: #fff;
+  border: none;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 2px 5px rgb(0 0 0 / 0.25);
+}
+
+input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-strong);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  border: none;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 2px 5px rgb(0 0 0 / 0.25);
+}

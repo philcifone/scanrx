@@ -1,0 +1,29 @@
+{
+  "name": "scanrx-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Web GUI for ScanRx (served by `scanrx serve`).",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@fontsource/young-serif": "^5.3.0",
+    "@lucide/svelte": "^1.77.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "svelte": "^5.59.1",
+    "svelte-check": "^4.7.8",
+    "typescript": "~5.9",
+    "vite": "^8.3.8",
+    "vitest": "5.1.1"
+  },
+  "dependencies": {
+    "@fontsource-variable/outfit": "^5.3.0",
+    "@fontsource/courier-prime": "^5.3.0"
+  }
+}

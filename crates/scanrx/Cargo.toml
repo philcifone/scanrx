@@ -1,0 +1,21 @@
+[package]
+name = "scanrx"
+description = "ScanRx: film scanning and negative conversion, from any browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+clap = { version = "4", features = ["derive", "env"] }
+if-addrs = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
+
+[dev-dependencies]
+# Drives the router in tests without a socket.
+tower = { version = "0.5", default-features = false, features = ["util"] }

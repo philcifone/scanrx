@@ -1,0 +1,304 @@
+<!-- The family top bar (~/.claude/patterns/top-bar.md), copied from
+     photoRx's TopBar.svelte: "ScanRx" in a dark tab hanging from the
+     top-left corner, a frosted bar with the scanner's status and the theme
+     toggle, and at the right the name tab's mirror image in green: the main
+     action, Scan, with the count of frames it will scan.
+
+     The tab's shape and measuring are as in photoRx's and glitchRx's. -->
+<script lang="ts">
+  import { Moon, ScanLine, Sun } from '@lucide/svelte';
+  import { hangingCurve, hangingPath } from '../lib/edgetab';
+  import { setTheme, theme } from '../lib/theme.svelte';
+
+  let {
+    status,
+    count,
+    onscan,
+  }: {
+    /** One line about the scanner or the open files. */
+    status: string;
+    /** Frames the Scan tab will scan; the tab is off at 0. */
+    count: number;
+    onscan: () => void;
+  } = $props();
+
+  // The tabs are measured, because their depth changes in a home-screen app
+  // (they reach up behind the status bar), and the curve is drawn to fit.
+  // Measured on the green tab, which always shows.
+  const DEPTH = 48; // px below the safe area: the bar's 44, and 4 more (the family's 44/48)
+  let tabH = $state(DEPTH);
+  let endW = $state(140);
+  // The curve leaves the green tab room for its icon on phones.
+  const curve = $derived.by(() => {
+    const { s, k } = hangingCurve(tabH, Math.min(52, endW - 24));
+    return { s, path: hangingPath(tabH, s, k), box: `0 0 ${(s + 1).toFixed(2)} ${tabH}` };
+  });
+
+  // The toggle shows the theme it switches to: a moon in light mode, a sun
+  // in dark.
+  const dark = $derived(theme.current === 'dark');
+  function toggleTheme() {
+    setTheme(dark ? 'light' : 'dark');
+  }
+</script>
+
+<header style:--flare="{curve.s.toFixed(2)}px" style:--tab-h="{DEPTH}px">
+  <a class="tab name" href="#/" title="ScanRx">
+    <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
+      ><path d={curve.path} /></svg
+    >
+    <h1>ScanRx</h1>
+  </a>
+
+  <div class="middle">
+    <span class="where" title={status}>{status}</span>
+    <button
+      class="icon-btn theme"
+      aria-label={dark ? 'Light theme' : 'Dark theme'}
+      title={dark ? 'Light theme' : 'Dark theme'}
+      onclick={toggleTheme}
+    >
+      {#if dark}
+        <Sun size={20} strokeWidth={1.75} />
+      {:else}
+        <Moon size={20} strokeWidth={1.75} />
+      {/if}
+    </button>
+  </div>
+
+  <!-- The main action, in the name tab's mirror image, green. -->
+  <button
+    class="tab end"
+    bind:clientWidth={endW}
+    bind:clientHeight={tabH}
+    disabled={count === 0}
+    onclick={onscan}
+    title={count === 0 ? 'No frames to scan' : `Scan ${count} frames`}
+    aria-label="Scan"
+  >
+    <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
+      ><path d={curve.path} /></svg
+    >
+    <span class="in">
+      <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
+      {#if count > 0}<span class="count">{count}</span>{/if}
+    </span>
+  </button>
+</header>
+
+<style>
+  header {
+    /* The name tab is sized for its word; --bar-h comes from app.css. */
+    --name-w: 140px;
+    --end-w: 140px;
+    --safe-top: env(safe-area-inset-top);
+    --safe-left: env(safe-area-inset-left);
+    --safe-right: env(safe-area-inset-right);
+
+    grid-area: bar;
+    position: relative;
+    z-index: 2; /* the tab hangs over the content below */
+    display: grid;
+    grid-template-columns:
+      calc(var(--name-w) + var(--safe-left))
+      minmax(0, 1fr)
+      calc(var(--end-w) + var(--safe-right));
+    grid-template-rows: var(--bar-h);
+    align-items: center;
+    padding-top: var(--safe-top);
+    color: var(--fg);
+  }
+
+  /* The bar: the cards' color, frosted, on a layer behind the contents. It
+     runs from under one tab's flat part to under the other's, so none
+     shows around the curves. */
+  header::before {
+    content: '';
+    position: absolute;
+    inset: 0 calc(var(--safe-right) + max(0px, var(--end-w) - var(--flare) - 6px)) 0
+      calc(var(--safe-left) + max(0px, var(--name-w) - var(--flare) - 6px));
+    z-index: -1;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--card) 78%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+  @supports not (backdrop-filter: blur(1px)) {
+    header::before {
+      background: var(--card);
+    }
+  }
+
+  /* ---- The name tab ---------------------------------------------- */
+
+  .tab {
+    position: relative;
+    align-self: start;
+    /* Up through the safe area (home-screen mode) and down past the bar. */
+    margin-top: calc(-1 * var(--safe-top));
+    height: calc(var(--tab-h) + var(--safe-top));
+    padding-top: var(--safe-top);
+    display: grid;
+    align-items: center;
+    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.25));
+  }
+  /* The flat part, up to where the curve starts... */
+  .tab::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--flare) 0 0;
+    background: var(--fill);
+  }
+  /* ...and the curve, its own fixed length. */
+  .tab svg {
+    position: absolute;
+    top: 0;
+    left: calc(100% - var(--flare) - 1px);
+    width: calc(var(--flare) + 1px);
+    height: 100%;
+    fill: var(--fill);
+  }
+
+  /* The dark page color and a light grey, the same in both themes.
+     Centered on the visible body: the screen edge to the curve's middle. */
+  .name {
+    --fill: #1d2021;
+    grid-column: 1;
+    padding-left: var(--safe-left);
+    padding-right: calc(var(--flare) / 2);
+    justify-items: center;
+    color: #d5c4a1;
+    text-decoration: none;
+  }
+  /* Level with the bar's words: in the bar's middle, not the tab's. */
+  .name h1 {
+    position: relative;
+    margin: 0 0 calc(var(--tab-h) - var(--bar-h));
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
+  .name:focus-visible {
+    outline: none;
+  }
+  .name:focus-visible h1 {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+
+  /* ---- Scan: the name tab's mirror image, in the accent ----------- */
+
+  .end {
+    --fill: var(--accent);
+    grid-column: 3;
+    grid-row: 1;
+    padding: var(--safe-top) var(--safe-right) 0 calc(var(--flare) / 2);
+    justify-items: center;
+    /* Safari does not lay a button's contents out as a grid, so the label
+       would sit at the start; centered text centers it there too (the
+       label is inline-flex). */
+    text-align: center;
+    color: var(--accent-fg);
+    font-weight: 600;
+    /* Only the painted tab takes taps, not the empty corner above its
+       curve. (Taps on the parts still reach the button's handler.) */
+    pointer-events: none;
+  }
+  .end::before {
+    inset: 0 0 0 var(--flare);
+  }
+  /* The tab's word in the heading face, as glitchRx's (its D-104;
+     Phil, 2026-12-07). */
+  .end .label {
+    font-family: var(--font-head);
+    font-weight: 400;
+  }
+  .end svg {
+    left: 0;
+    transform: scaleX(-1);
+  }
+  .end::before,
+  .end svg path,
+  .end .in {
+    pointer-events: auto;
+  }
+  .end .in {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: calc(var(--tab-h) - var(--bar-h));
+  }
+  .end:disabled {
+    --fill: color-mix(in srgb, var(--accent) 45%, var(--fg-dim));
+    cursor: default;
+  }
+  .end:disabled .in {
+    opacity: 0.6;
+  }
+  .end:focus-visible {
+    outline: none;
+  }
+  .end:focus-visible .in {
+    outline: 2px solid var(--accent-fg);
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+
+  /* ---- The bar's contents ---------------------------------------- */
+
+  .middle {
+    grid-column: 2;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 8px;
+  }
+  .where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-dim);
+  }
+  /* The frame count on the green tab, after its word. */
+  .count {
+    font-size: 0.8rem;
+    font-weight: 600;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- Phones ------------------------------------------------------ */
+
+  /* Phones: Scan becomes a narrower tab around its icon and count. */
+  @media (max-width: 599px) {
+    header {
+      --name-w: 122px;
+      --end-w: 84px;
+    }
+    .label {
+      display: none;
+    }
+  }
+  @media (max-width: 429px) {
+    header {
+      --name-w: 114px;
+    }
+    .name h1 {
+      font-size: 1.08rem;
+    }
+    .middle {
+      gap: 4px;
+    }
+  }
+  @media (max-width: 359px) {
+    header {
+      --name-w: 98px;
+    }
+    .name h1 {
+      font-size: 0.98rem;
+    }
+  }
+</style>

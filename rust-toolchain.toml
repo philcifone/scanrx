@@ -1,0 +1,7 @@
+# The Rust this project is built and checked with, the same as photoRx's, so
+# a newer clippy's lints arrive when we choose. Move it with a commit of its
+# own that fixes what the new lints say.
+[toolchain]
+channel = "1.91.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: main screen options</title>
+<style>
+/* Static mock for the options round. Not app code: tokens and key styles are
+   copied from ~/.claude/patterns/keys (photoRx's button study). */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+
+:root {
+  --bg: #f4efe0; --card: #fbf7ec; --fg: #3c3836; --fg-dim: #7c6f64;
+  --line: rgb(60 56 54 / 0.14); --fill: rgb(60 56 54 / 0.07);
+  --accent: #79740e; --accent-fg: #fbf7ec;
+  --red: #cc241d; --yellow: #fabd2f; --green: #b8bb26; --led: #b8bb26;
+  --stage: #a6a6a6;
+  --deck: #fbf7ec; --deck-edge: rgb(0 0 0 / 0.18);
+  --key: #fffdf6; --key-top: rgb(255 255 255 / 0.9); --key-edge: #d5cbb0; --key-ink: #504945;
+}
+.dark {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934;
+  --stage: #262626;
+  --deck: #3c3836; --deck-edge: rgb(0 0 0 / 0.5);
+  --key: #504945; --key-top: rgb(255 255 255 / 0.07); --key-edge: #1d2021; --key-ink: #d5c4a1;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+h1, h2, h3 { font-family: 'Young Serif', serif; font-weight: 400; margin: 0; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mono { font-family: 'Courier Prime', ui-monospace, monospace; }
+
+/* ---- The mock's own switcher (not part of the proposal) ---- */
+.mock { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 6px 12px; font-size: .85rem;
+  background: repeating-linear-gradient(45deg, var(--fill) 0 8px, transparent 8px 16px); border-bottom: 1px dashed var(--line); }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 10px; border-radius: 7px; min-height: 26px; }
+.seg button.on { background: var(--card); box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.mock .note { color: var(--fg-dim); flex: 1; min-width: 260px; }
+
+/* ---- Family top bar (simplified: 44 px bar, 48 px tabs) ---- */
+.app { height: calc(100vh - 39px); display: grid; grid-template-rows: 44px 1fr; overflow: hidden; }
+.bar { position: relative; z-index: 3; display: flex; align-items: flex-start; background: color-mix(in srgb, var(--card) 85%, transparent);
+  border-bottom: 1px solid var(--line); backdrop-filter: saturate(180%) blur(20px); }
+.tab { display: flex; height: 48px; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .25)); }
+.tab .blk { background: #1d2021; color: #d5c4a1; font: 1.15rem 'Young Serif', serif; display: flex; align-items: center; padding: 0 0 4px 16px; height: 48px; }
+.tab svg { width: 50px; height: 48px; margin-left: -1px; }
+.tab.go { margin-left: auto; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .2)); }
+.tab.go svg { transform: scaleX(-1); margin: 0 -1px 0 0; }
+.tab.go .blk { background: var(--accent); color: var(--accent-fg); padding: 0 16px 4px 4px; gap: 8px; }
+.tab.go .blk small { font: 600 .8rem Outfit; opacity: .85; }
+.nav { display: flex; align-items: center; gap: 18px; height: 44px; padding: 0 18px; font-size: .92rem; }
+.nav .dim { color: var(--fg-dim); }
+.status { display: flex; align-items: center; gap: 6px; color: var(--fg-dim); font-size: .85rem; }
+.status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+/* ---- Soft keys (style B): actions, pressed over and over ---- */
+.deck { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 9px 14px 11px; border-radius: 18px;
+  background: var(--deck); box-shadow: 0 1px 0 var(--key-top) inset, 0 6px 20px var(--deck-edge); }
+.grp { display: flex; gap: 7px; }
+.sk { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--key-ink); background: var(--key);
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14);
+  transition: transform .07s ease-out, box-shadow .07s ease-out, background .12s; }
+.sk.wide { width: auto; padding: 0 12px; gap: 6px; display: flex; font-size: .85rem; font-weight: 600; }
+.sk.on { transform: translateY(1px); box-shadow: inset 0 1px 2px rgb(0 0 0 / .18), 0 1px 0 var(--key-edge);
+  background: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--key)); }
+.sk:active { transform: translateY(2px); box-shadow: inset 0 2px 4px rgb(0 0 0 / .28); transition-duration: .03s; }
+.sk.keep.on { color: var(--accent); } .dark .sk.keep.on { color: #fff; --tint: #fff; }
+.sk.skip { --tint: var(--red); } .sk.skip.on { color: var(--red); }
+
+/* ---- Hardware keys (style C): persistent scanner settings ---- */
+.hw { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+.hw .set { display: grid; gap: 5px; }
+.hw .set > span { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); }
+.hw .row { display: flex; gap: 7px; }
+.hk { position: relative; min-width: 44px; height: 44px; padding: 8px 7px 0; border-radius: 6px; color: var(--key-ink);
+  font-size: .78rem; font-weight: 600; background: linear-gradient(var(--key-top), transparent 45%), var(--key);
+  box-shadow: 0 4px 0 var(--key-edge), 0 6px 8px rgb(0 0 0 / .22); transition: transform .06s ease-out, box-shadow .06s ease-out; }
+.hk::before { content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 2px;
+  background: rgb(0 0 0 / .22); transition: background .1s, box-shadow .1s; }
+.hk.on { transform: translateY(2px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / .2); }
+.hk.on::before { background: var(--led); box-shadow: 0 0 6px 1px var(--led); }
+.hk:active { transform: translateY(4px); box-shadow: 0 0 0 var(--key-edge), 0 1px 2px rgb(0 0 0 / .2); transition-duration: .025s; }
+.hk.warn { --led: var(--yellow); }
+.hwdeck { padding: 12px 16px 16px; border-radius: 14px; background: var(--deck);
+  background-image: linear-gradient(rgb(255 255 255 / .04), rgb(0 0 0 / .04)); box-shadow: 0 1px 0 var(--key-top) inset, 0 8px 24px var(--deck-edge); }
+
+/* ---- Holder: the preview scan, as it lies on the glass ---- */
+.holder { background: #121212; border-radius: 8px; padding: 10px 14px; display: grid; gap: 10px; }
+.strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; background: #2a1a0e; padding: 6px; border-radius: 2px;
+  background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgb(0 0 0 / .55) 7px 11px); background-size: 14px 5px;
+  background-repeat: repeat-x; background-position: 0 1px, 0 100%; }
+.fr { position: relative; aspect-ratio: 3/2; cursor: pointer; outline: 2px solid transparent; outline-offset: 2px; border-radius: 1px; }
+.fr img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fr b { position: absolute; left: 3px; top: 2px; font: 600 .68rem Outfit; color: #fff; text-shadow: 0 1px 2px #000; }
+.fr.cur { outline-color: var(--green); }
+.fr.off img { opacity: .3; filter: grayscale(1); }
+.fr.off::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top right, transparent calc(50% - 1px), rgb(255 255 255 / .6) 50%, transparent calc(50% + 1px)); }
+.fr .box { position: absolute; inset: -1px; border: 1px dashed rgb(184 187 38 / .8); pointer-events: none; }
+
+/* ---- Loupe: one frame on a neutral gray stage ---- */
+.loupe { position: relative; background: var(--stage); border-radius: 12px; overflow: hidden; display: grid; grid-template-rows: 1fr auto; min-height: 0; }
+.loupe .pic { min-height: 0; display: grid; place-items: center; padding: 18px; }
+.loupe .pic img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 18px rgb(0 0 0 / .3); }
+.loupe .counter { position: absolute; left: 14px; top: 12px; font-size: .8rem; color: #fff; background: rgb(0 0 0 / .4); padding: 2px 9px; border-radius: 99px; }
+.loupe .under { display: flex; justify-content: center; padding: 0 12px 14px; }
+
+/* ---- Panel cards, rows and sliders (photoRx's grouped cards) ---- */
+.panel { overflow: auto; padding: 14px; display: grid; gap: 14px; align-content: start; border-left: 1px solid var(--line); background: var(--bg); }
+.card { background: var(--card); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; }
+.card h3 { font-size: 1rem; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .9rem; }
+.field input { width: 120px; font: inherit; color: var(--fg); background: var(--fill); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; text-align: right; }
+.out { font-size: .82rem; color: var(--fg-dim); }
+.out code { color: var(--fg); }
+.sl { display: grid; grid-template-columns: 84px 1fr 36px; align-items: center; gap: 8px; font-size: .88rem; }
+.sl input { accent-color: var(--accent); width: 100%; }
+.sl output { text-align: right; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.hint { font-size: .8rem; color: var(--fg-dim); }
+
+/* ---- Option A: the bench ---- */
+.A .body { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+.A .main { display: grid; grid-template-rows: auto 1fr; gap: 12px; padding: 14px; min-height: 0; }
+
+/* ---- Option B: loupe first ---- */
+.B .body { position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; padding: 10px 14px 14px; min-height: 0; }
+.leds { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-dim); }
+.leds span { display: flex; align-items: center; gap: 6px; }
+.leds span::before { content: ''; width: 10px; height: 3px; border-radius: 2px; background: var(--led); box-shadow: 0 0 5px var(--led); }
+.leds .sk { height: 30px; }
+.filmstrip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px; }
+.filmstrip .fr { flex: 0 0 120px; }
+.sheet { position: absolute; z-index: 4; left: 14px; top: 46px; width: 340px; transform: translateX(-120%); transition: transform .22s ease; }
+.sheet.open { transform: none; }
+
+/* ---- Option C: console and contact sheet ---- */
+.C .body { position: relative; display: grid; grid-template-rows: auto 1fr; gap: 12px; padding: 12px 14px; min-height: 0; }
+.C .hwdeck { display: flex; align-items: center; gap: 20px; }
+.C .hwdeck .meta { margin-left: auto; text-align: right; font-size: .85rem; display: grid; gap: 4px; }
+.sheetgrid { background: var(--stage); border-radius: 12px; padding: 16px 16px 84px; overflow: auto; display: grid;
+  grid-template-columns: repeat(6, 1fr); gap: 14px 12px; align-content: start; }
+.sheetgrid .fr { outline-width: 3px; }
+.sheetgrid .cap { font-size: .75rem; color: #222; margin-top: 3px; }
+.dark .sheetgrid .cap { color: #bbb; }
+.float { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); }
+.pop { position: absolute; left: 50%; bottom: 88px; width: 360px; transform: translateX(-50%); display: none; box-shadow: 0 10px 30px rgb(0 0 0 / .3); }
+.pop.open { display: grid; }
+
+.screen { display: none; } .screen.show { display: grid; }
+</style>
+</head>
+<body class="dark">
+
+<div class="mock">
+  <strong>Options round: ScanRx main screen</strong>
+  <div class="seg" id="opt">
+    <button data-o="A" class="on">A. Bench</button><button data-o="B">B. Loupe first</button><button data-o="C">C. Console + contact sheet</button>
+  </div>
+  <div class="seg" id="theme"><button data-t="dark" class="on">Dark</button><button data-t="light">Light</button></div>
+  <span class="note" id="why"></span>
+</div>
+
+<!-- ============ A. Bench ============ -->
+<section class="screen app A show" data-o="A">
+  <header class="bar">
+    <div class="tab"><div class="blk">ScanRx</div><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="#1d2021"/></svg></div>
+    <nav class="nav"><span class="status">V600 ready, film lamp</span><span class="dim">Sheet C1124</span></nav>
+    <div class="tab go"><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="var(--accent)"/></svg>
+      <div class="blk">Scan <small class="count"></small></div></div>
+  </header>
+  <div class="body">
+    <div class="main">
+      <div class="holder" data-holder></div>
+      <div class="loupe">
+        <span class="counter" data-counter></span>
+        <div class="pic"><img data-loupe alt=""></div>
+        <div class="under"><div class="deck" data-softkeys></div></div>
+      </div>
+    </div>
+    <aside class="panel">
+      <div class="card"><h3>Scanner</h3><div class="hw" data-hw></div></div>
+      <div class="card"><h3>Sheet</h3>
+        <div class="field">Sheet<input class="mono" value="C1124"></div>
+        <div class="field">First strip<input class="mono" value="1"></div>
+        <div class="out">Saves as <code class="mono" data-name></code><br>in <code class="mono">filmscans/C1124/</code></div>
+      </div>
+      <div class="card"><h3>Adjust</h3><div data-sliders></div>
+        <div class="hint">Applies to this frame. The copy key applies it to every frame.</div></div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============ B. Loupe first ============ -->
+<section class="screen app B" data-o="B">
+  <header class="bar">
+    <div class="tab"><div class="blk">ScanRx</div><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="#1d2021"/></svg></div>
+    <nav class="nav"><span class="status">V600 ready, film lamp</span><span class="dim">Sheet C1124</span></nav>
+    <div class="tab go"><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="var(--accent)"/></svg>
+      <div class="blk">Scan <small class="count"></small></div></div>
+  </header>
+  <div class="body">
+    <div class="leds">
+      <button class="sk wide" id="openSheet"><svg class="i" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>Scanner</button>
+      <span>Film</span><span>Negative</span><span>Color</span><span>16-bit</span><span>3200 dpi</span><span>Focus +2.5</span><span>35 mm</span>
+    </div>
+    <div class="loupe">
+      <span class="counter" data-counter></span>
+      <div class="pic"><img data-loupe alt=""></div>
+      <div class="under"><div class="deck" data-softkeys></div></div>
+    </div>
+    <div class="filmstrip" data-filmstrip></div>
+    <div class="sheet" id="sheet">
+      <div class="card" style="box-shadow:0 10px 30px rgb(0 0 0 / .35)"><h3>Scanner</h3><div class="hw" data-hw></div>
+        <div class="field">Sheet<input class="mono" value="C1124"></div>
+        <div class="out">Saves as <code class="mono" data-name></code></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ C. Console + contact sheet ============ -->
+<section class="screen app C" data-o="C">
+  <header class="bar">
+    <div class="tab"><div class="blk">ScanRx</div><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="#1d2021"/></svg></div>
+    <nav class="nav"><span class="status">V600 ready, film lamp</span></nav>
+    <div class="tab go"><svg viewBox="0 0 50 48"><path d="M0 0L0 48L1 48C35.3 48 15.7 0 50 0Z" fill="var(--accent)"/></svg>
+      <div class="blk">Scan <small class="count"></small></div></div>
+  </header>
+  <div class="body">
+    <div class="hwdeck"><div class="hw" data-hw></div>
+      <div class="meta"><div class="field">Sheet<input class="mono" value="C1124"></div><div class="out">Saves as <code class="mono" data-name></code></div></div>
+    </div>
+    <div class="sheetgrid" data-grid></div>
+    <div class="card pop" id="pop"><h3>Adjust selected</h3><div data-sliders></div></div>
+    <div class="float"><div class="deck" data-softkeys-c></div></div>
+  </div>
+</section>
+
+<script>
+// Mock state: 12 frames of a 35 mm color roll in the strip holder (2 strips of 6).
+const frames = Array.from({ length: 12 }, (_, i) => ({ n: i + 1, keep: ![4, 10].includes(i + 1) }));
+let cur = 3;
+const pad = (n) => String(n).padStart(2, '0');
+const strip = (f) => Math.ceil(f.n / 6), pos = (f) => ((f.n - 1) % 6) + 1;
+const fname = (f) => `C1124-${strip(f)}-${pos(f)}.tif`;
+
+const icon = (d) => `<svg class="i" viewBox="0 0 24 24">${d}</svg>`;
+const I = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  rot: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  flip: '<path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  contrast: '<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>',
+  sliders: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+};
+
+// Persistent settings as hardware keys: [label, options, index of the lit one].
+const HW = [['Source', ['Flatbed', 'Film'], 1], ['Film', ['Neg', 'Pos'], 0], ['Mode', ['Color', 'Gray'], 0],
+  ['Bits', ['16', '8'], 0], ['Focus', ['Glass', '+2.5'], 1], ['Holder', ['35', '120', 'Slide', 'Doc'], 0],
+  ['DPI', ['1600', '2400', '3200', '6400'], 2], ['Output', ['As is', 'Pos', 'Both'], 2]];
+
+function render() {
+  document.querySelectorAll('[data-hw]').forEach((el) => {
+    el.innerHTML = HW.map(([label, opts, on], gi) => `<div class="set"><span>${label}</span><div class="row">${
+      opts.map((o, i) => `<button class="hk ${i === on ? 'on' : ''} ${o === '6400' && i === on ? 'warn' : ''}" data-g="${gi}" data-i="${i}">${o}</button>`).join('')}</div></div>`).join('');
+  });
+  const f = frames[cur - 1];
+  document.querySelectorAll('[data-holder]').forEach((el) => {
+    el.innerHTML = [1, 2].map((s) => `<div class="strip">${frames.filter((x) => strip(x) === s).map((x) =>
+      `<div class="fr ${x.n === cur ? 'cur' : ''} ${x.keep ? '' : 'off'}" data-f="${x.n}"><img src="img/neg${pad(x.n)}.jpg" alt=""><span class="box"></span><b>${s}-${pos(x)}</b></div>`).join('')}</div>`).join('');
+  });
+  document.querySelectorAll('[data-filmstrip]').forEach((el) => {
+    el.innerHTML = frames.map((x) => `<div class="fr ${x.n === cur ? 'cur' : ''} ${x.keep ? '' : 'off'}" data-f="${x.n}"><img src="img/pos${pad(x.n)}.jpg" alt=""><b>${strip(x)}-${pos(x)}</b></div>`).join('');
+  });
+  document.querySelectorAll('[data-grid]').forEach((el) => {
+    el.innerHTML = frames.map((x) => `<div><div class="fr ${x.keep ? 'cur' : 'off'}" data-f="${x.n}"><img src="img/pos${pad(x.n)}.jpg" alt=""></div><div class="cap mono">${strip(x)}-${pos(x)}</div></div>`).join('');
+  });
+  document.querySelectorAll('[data-loupe]').forEach((el) => (el.src = `img/pos${pad(cur)}.jpg`));
+  document.querySelectorAll('[data-counter]').forEach((el) => (el.textContent = `Strip ${strip(f)}, frame ${pos(f)}  ·  ${cur} of 12`));
+  document.querySelectorAll('[data-name]').forEach((el) => (el.textContent = fname(f)));
+  document.querySelectorAll('.count').forEach((el) => (el.textContent = frames.filter((x) => x.keep).length));
+  const soft = `<div class="grp"><button class="sk keep ${f.keep ? 'on' : ''}" data-act="keep" title="Scan this frame (K)">${icon(I.check)}</button>
+      <button class="sk skip ${f.keep ? '' : 'on'}" data-act="skip" title="Skip this frame (X)">${icon(I.x)}</button></div>
+    <div class="grp"><button class="sk" title="Rotate (R)">${icon(I.rot)}</button><button class="sk" title="Flip (F)">${icon(I.flip)}</button></div>
+    <div class="grp"><button class="sk" data-act="neg" title="Show the negative (N)">${icon(I.contrast)}</button>
+      <button class="sk" title="Apply to every frame">${icon(I.copy)}</button></div>`;
+  document.querySelectorAll('[data-softkeys]').forEach((el) => (el.innerHTML = soft));
+  document.querySelectorAll('[data-softkeys-c]').forEach((el) => (el.innerHTML = `<div class="grp"><button class="sk wide">10 selected</button></div>` +
+    soft.replace('Apply to every frame">' + icon(I.copy), 'Adjust selected" data-act="pop">' + icon(I.sliders))));
+}
+
+const sliders = [['Exposure', '+0.3'], ['Contrast', '0'], ['Warmth', '-4'], ['Tint', '+2']];
+document.querySelectorAll('[data-sliders]').forEach((el) => (el.innerHTML = sliders.map(([n, v]) =>
+  `<label class="sl">${n}<input type="range" min="-50" max="50" value="${parseFloat(v) * 10}"><output>${v}</output></label>`).join('')));
+
+const why = {
+  A: 'Holder, frame and settings all on screen, no modes. Cost: the frame is smaller than in B, and the panel takes 360 px.',
+  B: 'photoRx\'s loupe and filmstrip; the biggest frame. Settings show as lit LEDs and open in a sheet. Cost: one click to change a setting; the holder view is gone.',
+  C: 'A synth-style console over a contact sheet (like your printed ones). Best for whole-roll decisions. Cost: frames are small for judging color; adjusting is a popover.',
+};
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .fr');
+  if (!t) return;
+  if (t.dataset.o) {
+    document.querySelectorAll('#opt button').forEach((b) => b.classList.toggle('on', b === t));
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('show', s.dataset.o === t.dataset.o));
+    document.getElementById('why').textContent = why[t.dataset.o];
+  } else if (t.dataset.t) {
+    document.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b === t));
+    document.body.classList.toggle('dark', t.dataset.t === 'dark');
+  } else if (t.dataset.g) {
+    HW[t.dataset.g][2] = +t.dataset.i; render();
+  } else if (t.dataset.f) {
+    const f = frames[t.dataset.f - 1];
+    if (t.closest('[data-grid]')) f.keep = !f.keep; else cur = f.n;
+    render();
+  } else if (t.dataset.act === 'keep' || t.dataset.act === 'skip') {
+    frames[cur - 1].keep = t.dataset.act === 'keep'; render();
+  } else if (t.dataset.act === 'neg') {
+    t.classList.toggle('on');
+    document.querySelectorAll('[data-loupe]').forEach((el) => (el.src = `img/${t.classList.contains('on') ? 'neg' : 'pos'}${pad(cur)}.jpg`));
+  } else if (t.dataset.act === 'pop') {
+    document.getElementById('pop').classList.toggle('open');
+  } else if (t.id === 'openSheet') {
+    document.getElementById('sheet').classList.toggle('open'); t.classList.toggle('on');
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight' && cur < 12) cur++;
+  else if (e.key === 'ArrowLeft' && cur > 1) cur--;
+  else if (e.key === 'k') frames[cur - 1].keep = true;
+  else if (e.key === 'x') frames[cur - 1].keep = false;
+  else return;
+  render();
+});
+render();
+document.getElementById('why').textContent = why.A;
+// A link like index.html#B opens that option.
+const start = document.querySelector(`#opt [data-o="${location.hash.slice(1)}"]`);
+if (start) start.click();
+</script>
+</body>
+</html>

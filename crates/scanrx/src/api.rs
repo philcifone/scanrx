@@ -1,0 +1,278 @@
+//! HTTP routes and the access token (SPEC 7 and 9).
+//!
+//! The token guard is photoRx's (`crates/photorx/src/api.rs`, itself
+//! glitchRx's), kept behaviorally identical: a cookie, or `?token=` once,
+//! which sets the cookie and redirects to the clean URL.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Serialize;
+
+use crate::assets;
+
+/// Shared server state.
+pub struct AppState {
+    pub token: Option<String>,
+    /// The token cookie's name, which carries the port.
+    pub cookie: String,
+}
+
+pub type Shared = Arc<AppState>;
+
+/// The token cookie's name for a server on `port`. Browsers keep cookies
+/// per host, not per port, so two servers on one computer (the installed
+/// app and a development server) would otherwise sign each other out.
+pub fn token_cookie(port: u16) -> String {
+    format!("scanrx_token_{port}")
+}
+
+pub fn router(state: Shared) -> Router {
+    Router::new()
+        .route("/api/status", get(status))
+        .fallback(assets::serve)
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+#[derive(Serialize)]
+struct Status {
+    version: &'static str,
+    /// False when the binary carries the placeholder page, not the app.
+    web_built: bool,
+}
+
+async fn status() -> Json<Status> {
+    Json(Status {
+        version: env!("CARGO_PKG_VERSION"),
+        web_built: assets::BUILT,
+    })
+}
+
+// ---- The access token -------------------------------------------------
+
+/// Compare two secrets in time that doesn't depend on where they differ.
+fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+/// The tokens the request's cookies carry for this server.
+fn cookie_tokens<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item = &'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .filter(move |(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+fn query_token(req: &Request) -> Option<String> {
+    req.uri()
+        .query()?
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "token")
+        .map(|(_, v)| v.to_string())
+}
+
+/// The page a browser gets instead of the app when it has no token: one
+/// field to paste it into. No script; the form reloads with `?token=`.
+const SIGN_IN: &str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>ScanRx: sign in</title>
+<style>
+@font-face{font-family:'Young Serif';font-weight:400;font-display:swap;src:url(/fonts/young-serif.woff2) format('woff2')}
+:root{--bg:#f4efe0;--card:#fbf7ec;--fg:#3c3836;--dim:#928374;--fill:rgb(60 56 54/.07);--accent:#79740e;--on:#fbf7ec}
+@media (prefers-color-scheme:dark){:root{--bg:#1d2021;--card:#282828;--fg:#ebdbb2;--fill:rgb(235 219 178/.08);--accent:#b8bb26;--on:#1d2021}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);
+font:15px/1.4 -apple-system,BlinkMacSystemFont,system-ui,'Segoe UI',Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:min(360px,100%);background:var(--card);border-radius:14px;padding:24px 20px;text-align:center}
+h1{font:400 1.4rem 'Young Serif',Georgia,serif;margin:0 0 4px}
+p{color:var(--dim);margin:0 0 18px;font-size:.9rem}
+code{white-space:nowrap}
+img{width:64px;height:64px;border-radius:14px}
+input,button{font:inherit;width:100%;min-height:44px;border:none;border-radius:10px}
+input{background:var(--fill);color:var(--fg);padding:0 12px;font-size:16px}
+button{margin-top:10px;background:var(--accent);color:var(--on);font-weight:600}
+</style></head>
+<body><main>
+<img src="/favicon.svg" alt="">
+<h1>ScanRx</h1>
+<p>Paste the access token: the part after <code>?token=</code> in the address <code>scanrx serve</code> printed.</p>
+<form method="get" action="">
+<input name="token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Access token" required autofocus>
+<button type="submit">Open</button>
+</form>
+</main></body></html>
+"#;
+
+fn wants_html(req: &Request) -> bool {
+    req.method() == axum::http::Method::GET
+        && req
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|a| a.contains("text/html"))
+}
+
+/// Token check plus security headers on every response.
+async fn guard(State(st): State<Shared>, req: Request, next: Next) -> Response {
+    let mut res = check_token(&st, req, next).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    // Everything comes from this server; the browser enforces it.
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; \
+             object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        ),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    res
+}
+
+/// Files that need no token: the icon and the sign-in page's font. They are
+/// static and say nothing about the user's pictures.
+const PUBLIC: &[&str] = &["/favicon.svg", "/fonts/young-serif.woff2"];
+
+async fn check_token(st: &Shared, req: Request, next: Next) -> Response {
+    if let Some(token) = &st.token {
+        let from_cookie = cookie_tokens(req.headers(), &st.cookie).any(|t| same_secret(t, token));
+        let public = PUBLIC.contains(&req.uri().path());
+        if !from_cookie && !public {
+            if query_token(&req).is_some_and(|t| same_secret(&t, token)) {
+                let cookie = format!(
+                    "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000",
+                    st.cookie
+                );
+                let mut res = Response::new(Body::empty());
+                *res.status_mut() = StatusCode::SEE_OTHER;
+                let location = req.uri().path().to_string();
+                res.headers_mut().insert(
+                    header::LOCATION,
+                    HeaderValue::from_str(&location).unwrap_or(HeaderValue::from_static("/")),
+                );
+                if let Ok(v) = HeaderValue::from_str(&cookie) {
+                    res.headers_mut().insert(header::SET_COOKIE, v);
+                }
+                return res;
+            }
+            if wants_html(&req) {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    [
+                        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                    SIGN_IN,
+                )
+                    .into_response();
+            }
+            return (
+                StatusCode::UNAUTHORIZED,
+                "scanrx: access token required. Open the URL printed by `scanrx serve` \
+                 (it ends in ?token=...).\n",
+            )
+                .into_response();
+        }
+    }
+    next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower::ServiceExt;
+
+    fn app(token: Option<&str>) -> Router {
+        router(Arc::new(AppState {
+            token: token.map(str::to_string),
+            cookie: token_cookie(4343),
+        }))
+    }
+
+    async fn get(app: Router, uri: &str, headers: &[(&str, &str)]) -> Response {
+        let mut req = Request::builder().uri(uri);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn open_without_a_token() {
+        let res = get(app(None), "/api/status", &[]).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(res.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+    }
+
+    #[tokio::test]
+    async fn token_required() {
+        let res = get(app(Some("s3cret")), "/api/status", &[]).await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        // A browser gets the sign-in page, not an error string.
+        let res = get(app(Some("s3cret")), "/", &[("accept", "text/html")]).await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            res.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        // The icon is public.
+        let res = get(app(Some("s3cret")), "/favicon.svg", &[]).await;
+        assert_ne!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn query_token_sets_cookie_and_redirects() {
+        let res = get(app(Some("s3cret")), "/?token=s3cret", &[]).await;
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        assert_eq!(res.headers()[header::LOCATION], "/");
+        let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.starts_with("scanrx_token_4343=s3cret;"));
+        assert!(cookie.contains("HttpOnly"));
+        // A wrong one doesn't.
+        let res = get(app(Some("s3cret")), "/api/status?token=nope", &[]).await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn cookie_lets_requests_through() {
+        let res = get(
+            app(Some("s3cret")),
+            "/api/status",
+            &[("cookie", "other=1; scanrx_token_4343=s3cret")],
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        // Another port's cookie is not this server's.
+        let res = get(
+            app(Some("s3cret")),
+            "/api/status",
+            &[("cookie", "scanrx_token_7171=s3cret")],
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+}

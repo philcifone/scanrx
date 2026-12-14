@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Provisional icon (Phil to choose the real one): Lucide's "scan"
+       corners around a film frame, in photoRx's icon colors. -->
+  <rect width="512" height="512" rx="110" fill="#1d2021"/>
+  <g transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+    <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+    <rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/>
+  </g>
+</svg>
