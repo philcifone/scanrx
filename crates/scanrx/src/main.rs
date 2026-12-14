@@ -3,6 +3,8 @@
 //!
 //! - [`api`]: routes and the access token
 //! - [`assets`]: the embedded web app
+//! - [`browse`]: the server's folders, for Open
+//! - [`docs`]: open files, their previews and renders
 //!
 //! The server shell (token rules, data folder, the start-up message) is
 //! copied from photoRx's `crates/photorx/src/main.rs`; read that before
@@ -10,6 +12,8 @@
 
 mod api;
 mod assets;
+mod browse;
+mod docs;
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
@@ -83,6 +87,8 @@ fn serve(args: ServeArgs) -> Result<()> {
     let state = Arc::new(api::AppState {
         token: token.clone(),
         cookie: api::token_cookie(args.port),
+        places: browse::Places::from_env(),
+        docs: docs::Docs::default(),
     });
 
     let addr = SocketAddr::new(args.host, args.port);

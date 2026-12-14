@@ -1,12 +1,12 @@
 <!-- The family top bar (~/.claude/patterns/top-bar.md), copied from
      photoRx's TopBar.svelte: "ScanRx" in a dark tab hanging from the
-     top-left corner, a frosted bar with the scanner's status and the theme
+     top-left corner, a frosted bar with the status, Open and the theme
      toggle, and at the right the name tab's mirror image in green: the main
      action, Scan, with the count of frames it will scan.
 
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
-  import { Moon, ScanLine, Sun } from '@lucide/svelte';
+  import { FolderOpen, Moon, ScanLine, Sun } from '@lucide/svelte';
   import { hangingCurve, hangingPath } from '../lib/edgetab';
   import { setTheme, theme } from '../lib/theme.svelte';
 
@@ -14,12 +14,15 @@
     status,
     count,
     onscan,
+    onopen,
   }: {
     /** One line about the scanner or the open files. */
     status: string;
     /** Frames the Scan tab will scan; the tab is off at 0. */
     count: number;
     onscan: () => void;
+    /** Open negatives from the server's folders. */
+    onopen: () => void;
   } = $props();
 
   // The tabs are measured, because their depth changes in a home-screen app
@@ -52,6 +55,9 @@
 
   <div class="middle">
     <span class="where" title={status}>{status}</span>
+    <button class="icon-btn" aria-label="Open" title="Open negatives (O)" onclick={onopen}>
+      <FolderOpen size={20} strokeWidth={1.75} />
+    </button>
     <button
       class="icon-btn theme"
       aria-label={dark ? 'Light theme' : 'Dark theme'}

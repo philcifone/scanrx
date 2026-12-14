@@ -5,33 +5,35 @@ and is one commit (or a few) once it does.
 
 ## v0.1: convert and scan
 
-Conversion comes first: it's useful on its own (negatives already on disk), and
-it can be built and tested without the scanner. `scanimage` has already proven
-the scan path.
+The engine first (conversion, on files), then the scanner flow the app is for:
+preview, frames, scan, export.
 
-1. ◐ **Shell.** (Built and gated; waiting on Phil's look.) The server and web skeleton copied from photoRx: top bar,
+1. ● **Shell.** The server and web skeleton copied from photoRx: top bar,
    tokens, token auth, embedded assets, LAN. The Bench layout, empty.
-2. ○ **Files and conversion.** Open negatives (16-bit TIFF, camera raws through
-   `rx-raw`) into the top strip. `rx-film`: sample the film base, then build
-   both methods (density and plain inversion) and compare them on a real
-   negative; Phil picks one. Adjust sliders with live render (through
-   `rx-develop`), apply to all, B&W from a color scan.
-3. ○ **Export.** glitchRx's Export sheet and folder picker: folder, New folder,
-   editable names, name presets, never overwriting a file. As scanned,
-   Positive, or Both, with the sidecar.
-4. ○ **Scanner worker.** `scanrx-device` (libsane wrapper, `Scanner` trait,
-   epkowa options) and `scanrx-scand` (its own process). Scanner status and the
-   hardware-key deck, with settings that persist (`settings.toml`, versioned).
-5. ○ **Preview and scan.** A preview of the 35 mm holder. Frames are found from
-   the holder's geometry, then refined from the gaps between them. Keep or
-   skip, then full-resolution scans of the kept frames, with progress and
-   cancel, in one queue, through the same conversion and export.
+2. ● **Files and conversion.** Open negatives (16-bit TIFF, PNG, JPEG) into
+   the top strip. `rx-film`, compared on real negatives: Density is the
+   method. Film (Color, B&W, Slide), film base (auto or picked), contrast,
+   B&W mix, and `rx-develop`'s tools, rendered live; apply to all.
+3. ○ **Preview and frames.** Options round first (`docs/options/frames/`). The
+   scanner worker (`scanrx-device`, `scanrx-scand`, its own process) and a
+   Preview of the holder; frames found from the holder's geometry and the
+   gaps between them, or drawn by hand, resized and deleted; each frame with
+   its own settings in the frame view, new frames starting from the roll's.
+   The hardware-key deck, with settings that persist (`settings.toml`,
+   versioned). Clear errors from the film unit: iscan only answers "Invalid
+   argument" when the document mat is still in the lid or no holder is
+   loaded; and its focus option reads inactive.
+4. ○ **Scan and export.** Full-resolution scans of the selected frames, with
+   progress and cancel, in one queue, each with its own settings. glitchRx's
+   Export sheet and folder picker: folder, New folder, editable names, name
+   presets, never overwriting a file. As is, Positive, or Both, with the
+   sidecar. Export for opened files too.
 
 ## v0.2
 
-6. ○ The 120 holder, and flatbed documents.
-7. ○ A contact sheet from the preview.
-8. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
+5. ○ The 120 holder, and flatbed documents.
+6. ○ A contact sheet from the preview.
+7. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
 
 ## Later
 
@@ -47,6 +49,8 @@ the scan path.
 
 - ○ Show a negative as a positive in the grid and loupe, using `rx-film`.
 - ○ Its planned import feature: reuse glitchRx's folder picker as ScanRx does.
+- ○ **Linear output from `rx-raw`** (demosaiced, camera color, no tone curve
+  or look), so ScanRx can open copy-stand raws of negatives.
 
 ## Notes
 

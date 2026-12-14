@@ -7,21 +7,27 @@
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::assets;
+use crate::browse::{BrowseError, Places};
+use crate::docs::{self, Docs, Render};
 
 /// Shared server state.
 pub struct AppState {
     pub token: Option<String>,
     /// The token cookie's name, which carries the port.
     pub cookie: String,
+    /// Where Open may browse.
+    pub places: Places,
+    /// The open files.
+    pub docs: Docs,
 }
 
 pub type Shared = Arc<AppState>;
@@ -36,6 +42,12 @@ pub fn token_cookie(port: u16) -> String {
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/api/status", get(status))
+        .route("/api/browse", get(browse))
+        .route("/api/open", post(open))
+        .route("/api/docs/{id}", axum::routing::delete(close))
+        .route("/api/docs/{id}/thumb", get(thumb))
+        .route("/api/docs/{id}/render", post(render))
+        .route("/api/docs/{id}/base", post(base))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -53,6 +65,116 @@ async fn status() -> Json<Status> {
         version: env!("CARGO_PKG_VERSION"),
         web_built: assets::BUILT,
     })
+}
+
+// ---- Open files ---------------------------------------------------------
+
+/// An error as the browser gets it: a status and one line of text.
+fn fail(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, msg.into()).into_response()
+}
+
+fn not_found() -> Response {
+    fail(StatusCode::NOT_FOUND, "not found")
+}
+
+#[derive(Deserialize)]
+struct BrowseQuery {
+    #[serde(default)]
+    path: String,
+    /// List the files Open offers, not only folders.
+    #[serde(default)]
+    files: bool,
+}
+
+async fn browse(State(st): State<Shared>, Query(q): Query<BrowseQuery>) -> Response {
+    match st.places.list(&q.path, q.files) {
+        Ok(l) => Json(l).into_response(),
+        Err(BrowseError::NotFound) => not_found(),
+        Err(BrowseError::Io(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct OpenBody {
+    /// One file, as the browse listing gave its path. The browser opens
+    /// several one after another, so each shows as soon as it is read.
+    path: String,
+}
+
+async fn open(State(st): State<Shared>, Json(b): Json<OpenBody>) -> Response {
+    let Ok(real) = st.places.resolve(&b.path) else {
+        return not_found();
+    };
+    if !real.is_file() || !crate::browse::is_openable(&real) {
+        return not_found();
+    }
+    match tokio::task::spawn_blocking(move || docs::read(&real)).await {
+        Ok(Ok(doc)) => Json(st.docs.add(doc)).into_response(),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn close(State(st): State<Shared>, Path(id): Path<u64>) -> StatusCode {
+    if st.docs.close(id) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
+fn jpeg_response(bytes: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn thumb(State(st): State<Shared>, Path(id): Path<u64>) -> Response {
+    match st.docs.get(id) {
+        Some(doc) => jpeg_response(doc.thumb.clone()),
+        None => not_found(),
+    }
+}
+
+/// The preview with these settings, as a JPEG.
+async fn render(State(st): State<Shared>, Path(id): Path<u64>, Json(r): Json<Render>) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    match tokio::task::spawn_blocking(move || docs::render(&doc, &r)).await {
+        Ok(Ok(jpg)) => jpeg_response(jpg),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct BaseBody {
+    /// Where, from 0 to 1 across and down the picture.
+    x: f64,
+    y: f64,
+    source_gamma: f64,
+}
+
+#[derive(Serialize)]
+struct BaseColor {
+    /// Linear light, 0 to 1 per channel.
+    base: [f64; 3],
+}
+
+/// The film base's color sampled at a point of the preview.
+async fn base(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<BaseBody>) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    let base = rx_film::sample_base(&doc.rgb, doc.pw, doc.ph, b.x, b.y, b.source_gamma);
+    Json(BaseColor { base }).into_response()
 }
 
 // ---- The access token -------------------------------------------------
@@ -210,6 +332,8 @@ mod tests {
         router(Arc::new(AppState {
             token: token.map(str::to_string),
             cookie: token_cookie(4343),
+            places: Places::default(),
+            docs: Docs::default(),
         }))
     }
 

@@ -12,10 +12,18 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive", "env"] }
 if-addrs = "0.15"
+# Reading scans and files at up to 16 bits a sample, and JPEG previews.
+image = { version = "0.25", default-features = false, features = ["tiff", "png", "jpeg"] }
+# photoRx's develop tools (exposure, lighting, white balance), pinned to a
+# released tag and never changed for ScanRx's sake.
+rx-develop = { git = "https://github.com/philcifone/photorx.git", tag = "v0.16.0" }
+# Negative to positive conversion.
+rx-film = { path = "../rx-film" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
 
 [dev-dependencies]
 # Drives the router in tests without a socket.
+tempfile = "3"
 tower = { version = "0.5", default-features = false, features = ["util"] }
