@@ -1,0 +1,321 @@
+<!-- The holder preview with its frame boxes (SPEC 8; docs/options/frames,
+     option A). Shows `view`, a part of the holder (all of it on the strip,
+     one frame and its margin in the Crop view), scaled to fit `fit` tall.
+
+     Click a box to choose it. The chosen box moves by dragging and resizes
+     by its corners; with `draw`, dragging on empty film draws a new one.
+     Boxes are in the holder's own terms (shares of its width and height),
+     so the same frames show on the strip and zoomed in. -->
+<script lang="ts" module>
+  /** A frame box on the page: its place, and whether it is scanned. */
+  export interface FrameBox {
+    id: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    strip: number;
+    keep: boolean;
+  }
+
+  /** "2-3": the strip, then the frame's place along it. */
+  export function label(f: FrameBox, all: FrameBox[]): string {
+    const same = all.filter((g) => g.strip === f.strip).sort((a, b) => a.x - b.x);
+    return `${f.strip}-${same.indexOf(f) + 1}`;
+  }
+</script>
+
+<script lang="ts">
+  interface View {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }
+
+  let {
+    src,
+    width,
+    height,
+    frames = $bindable(),
+    current = $bindable(),
+    view = { x: 0, y: 0, w: 1, h: 1 },
+    only = false,
+    draw = false,
+    fit,
+    marks = {},
+    onchange,
+    onpick,
+    picking = false,
+  }: {
+    src: string;
+    /** The preview's size in pixels, for its shape. */
+    width: number;
+    height: number;
+    frames: FrameBox[];
+    current: number | null;
+    view?: View;
+    /** Show only the chosen box (the Crop view). */
+    only?: boolean;
+    /** Dragging on empty film draws a box. */
+    draw?: boolean;
+    /** The most height to take, as CSS (32vh, 100cqh). */
+    fit: string;
+    /** Frames with settings of their own get a dot. */
+    marks?: Record<number, boolean>;
+    /** A box was drawn, moved or resized (on release). */
+    onchange?: () => void;
+    /** With `picking`, a click samples the film base here instead
+     *  (shares of the holder). */
+    onpick?: (x: number, y: number) => void;
+    picking?: boolean;
+  } = $props();
+
+  const aspect = $derived((view.w * width) / (view.h * height));
+  const shown = $derived(only ? frames.filter((f) => f.id === current) : frames);
+
+  // ---- Dragging ---------------------------------------------------------------
+
+  let el: HTMLDivElement;
+  let nextId = 1e6;
+
+  type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
+  let drag: {
+    f: FrameBox;
+    handle: Handle;
+    start: { x: number; y: number; w: number; h: number };
+    px: number;
+    py: number;
+    fresh: boolean;
+  } | null = null;
+
+  /** A pointer position as a point of the holder. */
+  function at(e: PointerEvent): [number, number] {
+    const r = el.getBoundingClientRect();
+    return [view.x + ((e.clientX - r.left) / r.width) * view.w, view.y + ((e.clientY - r.top) / r.height) * view.h];
+  }
+
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    const [hx, hy] = at(e);
+    if (picking) {
+      onpick?.(hx, hy);
+      return;
+    }
+    const t = e.target as HTMLElement;
+    const boxEl = t.closest<HTMLElement>('[data-id]');
+    let f: FrameBox | undefined;
+    let handle: Handle = 'move';
+    let fresh = false;
+    if (boxEl) {
+      f = frames.find((g) => g.id === Number(boxEl.dataset.id));
+      if (!f) return;
+      if (f.id !== current) {
+        // The first click only chooses; drags start on the chosen box.
+        current = f.id;
+        return;
+      }
+      handle = (t.dataset.h as Handle) ?? 'move';
+    } else if (draw) {
+      // A new box from here, on the strip nearest the pointer.
+      const near = frames.reduce<FrameBox | null>(
+        (b, g) => (!b || Math.abs(g.y + g.h / 2 - hy) < Math.abs(b.y + b.h / 2 - hy) ? g : b),
+        null,
+      );
+      f = { id: nextId++, x: hx, y: hy, w: 0, h: 0, strip: near?.strip ?? 1, keep: true };
+      frames.push(f);
+      f = frames[frames.length - 1];
+      current = f.id;
+      handle = 'se';
+      fresh = true;
+    } else return;
+    drag = { f, handle, start: { x: f.x, y: f.y, w: f.w, h: f.h }, px: hx, py: hy, fresh };
+    el.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }
+
+  function move(e: PointerEvent) {
+    if (!drag) return;
+    const [hx, hy] = at(e);
+    const dx = hx - drag.px;
+    const dy = hy - drag.py;
+    const { f, start: s, handle: k } = drag;
+    let { x, y, w, h } = s;
+    if (k === 'move') {
+      x += dx;
+      y += dy;
+    }
+    if (k === 'nw' || k === 'sw') {
+      x += dx;
+      w -= dx;
+    }
+    if (k === 'ne' || k === 'se') w += dx;
+    if (k === 'nw' || k === 'ne') {
+      y += dy;
+      h -= dy;
+    }
+    if (k === 'sw' || k === 'se') h += dy;
+    // A box dragged past its far corner turns inside out: keep it upright.
+    if (w < 0) [x, w] = [x + w, -w];
+    if (h < 0) [y, h] = [y + h, -h];
+    // Inside the holder.
+    x = Math.max(0, Math.min(x, 1 - w));
+    y = Math.max(0, Math.min(y, 1 - h));
+    Object.assign(f, { x, y, w: Math.min(w, 1), h: Math.min(h, 1) });
+  }
+
+  function up() {
+    if (!drag) return;
+    const { f, fresh } = drag;
+    drag = null;
+    // A click on empty film, not a drag: no box.
+    if (fresh && (f.w * width < 40 || f.h * height < 40)) {
+      frames = frames.filter((g) => g !== f);
+      current = frames[0]?.id ?? null;
+      return;
+    }
+    onchange?.();
+  }
+
+  const pct = (v: number) => `${v * 100}%`;
+</script>
+
+<div
+  class="holder"
+  class:picking
+  class:draw
+  bind:this={el}
+  style:aspect-ratio={aspect}
+  style:width="min(100%, calc({fit} * {aspect}))"
+  onpointerdown={down}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={up}
+  role="application"
+  aria-label="Holder preview: frames"
+>
+  <img
+    {src}
+    alt=""
+    draggable="false"
+    style:width={pct(1 / view.w)}
+    style:height={pct(1 / view.h)}
+    style:left={pct(-view.x / view.w)}
+    style:top={pct(-view.y / view.h)}
+  />
+  {#each shown as f (f.id)}
+    <div
+      class="box"
+      class:cur={f.id === current}
+      class:skip={!f.keep}
+      data-id={f.id}
+      style:left={pct((f.x - view.x) / view.w)}
+      style:top={pct((f.y - view.y) / view.h)}
+      style:width={pct(f.w / view.w)}
+      style:height={pct(f.h / view.h)}
+      style:--dim={only ? 'rgb(0 0 0 / 0.5)' : 'transparent'}
+    >
+      {#if !only}
+        <span class="tag">{label(f, frames)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
+      {/if}
+      {#if f.id === current}
+        <i class="h nw" data-h="nw"></i><i class="h ne" data-h="ne"></i>
+        <i class="h sw" data-h="sw"></i><i class="h se" data-h="se"></i>
+      {/if}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .holder {
+    position: relative;
+    overflow: hidden;
+    margin: auto;
+    user-select: none;
+    /* A finger swiping up or down over the strip scrolls the page; across,
+       it draws a box. The chosen box and its handles take every touch
+       (below), so they drag rather than scroll. */
+    touch-action: pan-y;
+    background: #000;
+  }
+  .draw {
+    cursor: crosshair;
+  }
+  img {
+    position: absolute;
+    max-width: none;
+    pointer-events: none;
+  }
+  .box {
+    position: absolute;
+    border: 2px solid rgb(184 187 38 / 0.55);
+    border-radius: 2px;
+    cursor: pointer;
+    /* The Crop view dims the film around the frame. */
+    box-shadow: 0 0 0 9999px var(--dim);
+  }
+  .box.cur {
+    border-color: var(--label-green);
+    cursor: move;
+    touch-action: none;
+  }
+  .box.skip {
+    border-style: dashed;
+    border-color: rgb(235 219 178 / 0.35);
+    background: rgb(0 0 0 / 0.5);
+  }
+  .tag {
+    position: absolute;
+    left: 4px;
+    top: 2px;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+  }
+  .own {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--label-yellow);
+    box-shadow: 0 0 4px var(--label-yellow);
+  }
+  /* Corner handles, big enough for a finger on the Crop view. */
+  .h {
+    position: absolute;
+    touch-action: none;
+    width: 14px;
+    height: 14px;
+    background: var(--label-green);
+    border: 2px solid #1d2021;
+    border-radius: 3px;
+  }
+  .nw {
+    left: -8px;
+    top: -8px;
+    cursor: nwse-resize;
+  }
+  .ne {
+    right: -8px;
+    top: -8px;
+    cursor: nesw-resize;
+  }
+  .sw {
+    left: -8px;
+    bottom: -8px;
+    cursor: nesw-resize;
+  }
+  .se {
+    right: -8px;
+    bottom: -8px;
+    cursor: nwse-resize;
+  }
+  .picking,
+  .picking .box {
+    cursor: crosshair;
+  }
+</style>

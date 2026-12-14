@@ -131,7 +131,7 @@ pub fn read(path: &Path) -> Result<Doc> {
 }
 
 /// A picture as an 8-bit JPEG, for the browser.
-fn jpeg(img: &DynamicImage) -> Result<Vec<u8>> {
+pub fn jpeg(img: &DynamicImage) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     DynamicImage::ImageRgb8(img.to_rgb8()).write_to(&mut out, ImageFormat::Jpeg)?;
     Ok(out.into_inner())
@@ -192,22 +192,67 @@ pub struct Render {
     pub develop: Develop,
     /// Show the negative as it is, without converting.
     pub negative: bool,
+    /// Quarter turns clockwise, 0 to 3, then a left-right flip.
+    pub turns: u8,
+    pub flip: bool,
+}
+
+/// A picture to render: RGB at 16 bits, its statistics, and its scale as
+/// a share of the full picture (for tools that reach across pixels).
+pub struct View<'a> {
+    pub rgb: &'a [u16],
+    pub width: usize,
+    pub height: usize,
+    pub stats: &'a Stats,
+    pub scale: f64,
 }
 
 /// Render a doc's preview as a JPEG.
 pub fn render(doc: &Doc, r: &Render) -> Result<Vec<u8>> {
-    let mut out = vec![0u16; doc.rgb.len()];
+    render_view(
+        &View {
+            rgb: &doc.rgb,
+            width: doc.pw,
+            height: doc.ph,
+            stats: &doc.stats,
+            scale: doc.pw as f64 / doc.width as f64,
+        },
+        r,
+    )
+}
+
+/// Convert, develop, turn and encode a picture.
+pub fn render_view(v: &View, r: &Render) -> Result<Vec<u8>> {
+    let mut out = vec![0u16; v.rgb.len()];
     if r.negative {
-        out.copy_from_slice(&doc.rgb);
+        // The negative as the eye would see it: linear light gamma-encoded,
+        // or a linear scan shows nearly black.
+        let table: Vec<u16> = (0..65536u32)
+            .map(|i| ((i as f64 / 65535.0).powf(1.0 / 2.2) * 65535.0).round() as u16)
+            .collect();
+        for (o, i) in out.iter_mut().zip(v.rgb) {
+            *o = table[*i as usize];
+        }
     } else {
-        rx_film::prepare(&r.conversion, &doc.stats).apply(&doc.rgb, &mut out);
+        rx_film::prepare(&r.conversion, v.stats).apply(v.rgb, &mut out);
         for step in r.develop.tools()? {
-            step.apply(&mut out, doc.pw, doc.ph, doc.pw as f64 / doc.width as f64);
+            step.apply(&mut out, v.width, v.height, v.scale);
         }
     }
-    let buf = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(doc.pw as u32, doc.ph as u32, out)
-        .expect("sized");
-    jpeg(&DynamicImage::ImageRgb16(buf))
+    let buf =
+        image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(v.width as u32, v.height as u32, out)
+            .expect("sized");
+    let mut img = DynamicImage::ImageRgb16(buf);
+    img = match r.turns % 4 {
+        1 => img.rotate90(),
+        2 => img.rotate180(),
+        3 => img.rotate270(),
+        _ => img,
+    };
+    if r.flip {
+        img = img.fliph();
+    }
+    jpeg(&img)
 }
 
 #[cfg(test)]

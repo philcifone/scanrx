@@ -1,12 +1,18 @@
-<!-- The Adjust card (SPEC 5): how the open file converts (film, source
+<!-- The Adjust card (SPEC 5): how a frame or file converts (film, source
      encoding, film base, contrast, the B&W mix) and the rx-develop tools
-     after it. Edits the file's settings in place; App renders on change.
-     Double-click a slider to reset it. -->
+     after it. Edits the settings in place (the roll's or one frame's); App
+     renders on change. Sliders (Slider.svelte) reset with a double tap and
+     show their default while their name is held. A dot marks a setting the
+     frame has of its own (`marks`). -->
 <script lang="ts">
   import type { Settings } from '../lib/types';
   import { defaultSettings } from '../lib/types';
+  import Slider from './Slider.svelte';
 
-  let { settings = $bindable() }: { settings: Settings } = $props();
+  let { settings = $bindable(), marks = [] }: { settings: Settings; marks?: string[] } = $props();
+
+  /** Whether the frame has this setting of its own. */
+  const m = (leaf: string) => marks.includes(leaf);
 
   const fresh = defaultSettings();
 
@@ -48,11 +54,10 @@
     settings.conversion.bw = kind === 'bw';
   }
 
-  const fmt = (v: number, step: number) => (step < 1 ? v.toFixed(2) : String(Math.round(v)));
 </script>
 
 <div class="rows">
-  <div class="row">
+  <div class="row" class:own={m('conversion.film') || m('conversion.bw')}>
     <span>Film</span>
     <div class="segmented">
       {#each FILMS as [kind, label] (kind)}
@@ -61,7 +66,7 @@
     </div>
   </div>
 
-  <div class="row">
+  <div class="row" class:own={m('conversion.source_gamma')}>
     <span title="How the file encodes light: Linear for ScanRx's own scans, 1.8 or 2.2 for most other scanning software">Source</span>
     <div class="segmented">
       {#each [[1.0, 'Linear'], [1.8, '1.8'], [2.2, '2.2']] as const as [g, label] (g)}
@@ -71,7 +76,7 @@
   </div>
 
   {#if settings.conversion.film === 'negative'}
-    <div class="row">
+    <div class="row" class:own={m('conversion.base')}>
       <span>Film base</span>
       <span class="base">
         {#if swatch}
@@ -83,31 +88,35 @@
       </span>
     </div>
 
-    <label class="slider" ondblclick={() => (settings.conversion.contrast = fresh.conversion.contrast)}>
-      <span>Contrast</span>
-      <input type="range" min="0.5" max="2" step="0.05" bind:value={settings.conversion.contrast} />
-      <output>{settings.conversion.contrast.toFixed(2)}</output>
-    </label>
+    <Slider
+      label="Contrast"
+      bind:value={settings.conversion.contrast}
+      min={0.5}
+      max={2}
+      step={0.05}
+      fallback={fresh.conversion.contrast}
+      own={m('conversion.contrast')}
+    />
   {/if}
 
   {#if settings.conversion.bw}
     {#each MIX as label, i (label)}
-      <label class="slider" ondblclick={() => (settings.conversion.mix[i] = fresh.conversion.mix[i])}>
-        <span>{label}</span>
-        <input type="range" min="0" max="1" step="0.01" bind:value={settings.conversion.mix[i]} />
-        <output>{settings.conversion.mix[i].toFixed(2)}</output>
-      </label>
+      <Slider
+        {label}
+        bind:value={settings.conversion.mix[i]}
+        min={0}
+        max={1}
+        step={0.01}
+        fallback={fresh.conversion.mix[i]}
+        own={m('conversion.mix')}
+      />
     {/each}
   {/if}
 </div>
 
 <div class="rows develop">
   {#each DEVELOP as [key, label, min, max, step] (key)}
-    <label class="slider" ondblclick={() => (settings.develop[key] = 0)}>
-      <span>{label}</span>
-      <input type="range" {min} {max} {step} bind:value={settings.develop[key]} />
-      <output>{fmt(settings.develop[key], step)}</output>
-    </label>
+    <Slider {label} bind:value={settings.develop[key]} {min} {max} {step} fallback={0} own={m(`develop.${key}`)} />
   {/each}
 </div>
 
@@ -147,20 +156,9 @@
     color: var(--accent);
     font-size: 0.85rem;
   }
-  .slider {
-    display: grid;
-    grid-template-columns: 88px minmax(0, 1fr) 40px;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.9rem;
-  }
-  .slider input {
-    width: 100%;
-  }
-  output {
-    text-align: right;
-    color: var(--fg-dim);
-    font-variant-numeric: tabular-nums;
-    font-size: 0.85rem;
+  /* A setting this frame has of its own. */
+  .own > span:first-child::after {
+    content: ' \2022';
+    color: var(--label-yellow);
   }
 </style>

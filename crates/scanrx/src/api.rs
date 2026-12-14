@@ -18,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::assets;
 use crate::browse::{BrowseError, Places};
 use crate::docs::{self, Docs, Render};
+use crate::holder::{Area, Station};
+use crate::settings::{Settings, Store};
 
 /// Shared server state.
 pub struct AppState {
@@ -28,6 +30,10 @@ pub struct AppState {
     pub places: Places,
     /// The open files.
     pub docs: Docs,
+    /// The scanner, its one job and the last holder preview.
+    pub station: Station,
+    /// settings.toml.
+    pub settings: Store,
 }
 
 pub type Shared = Arc<AppState>;
@@ -48,6 +54,14 @@ pub fn router(state: Shared) -> Router {
         .route("/api/docs/{id}/thumb", get(thumb))
         .route("/api/docs/{id}/render", post(render))
         .route("/api/docs/{id}/base", post(base))
+        .route("/api/scanner", get(scanner))
+        .route("/api/preview", post(preview))
+        .route("/api/cancel", post(cancel))
+        .route("/api/holder", get(holder))
+        .route("/api/holder/image", get(holder_image))
+        .route("/api/holder/render", post(holder_render))
+        .route("/api/holder/base", post(holder_base))
+        .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -175,6 +189,110 @@ async fn base(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<BaseB
     };
     let base = rx_film::sample_base(&doc.rgb, doc.pw, doc.ph, b.x, b.y, b.source_gamma);
     Json(BaseColor { base }).into_response()
+}
+
+// ---- The scanner and the holder ----------------------------------------
+
+/// The scanner's job, progress and last error, for the page to poll.
+async fn scanner(State(st): State<Shared>) -> Json<crate::holder::Status> {
+    Json(st.station.status.lock().unwrap().clone())
+}
+
+/// Start a preview of the film holder; 409 while the scanner is busy.
+async fn preview(State(st): State<Shared>) -> Response {
+    if let Err(e) = st.station.begin("preview") {
+        return fail(StatusCode::CONFLICT, e.to_string());
+    }
+    tokio::task::spawn_blocking(move || st.station.preview());
+    StatusCode::ACCEPTED.into_response()
+}
+
+/// Stop the running job.
+async fn cancel(State(st): State<Shared>) -> StatusCode {
+    st.station
+        .cancel
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Serialize)]
+struct HolderInfo {
+    serial: u64,
+    width: usize,
+    height: usize,
+    dpi: u32,
+    #[serde(flatten)]
+    found: crate::frames::Found,
+}
+
+fn current_holder(st: &Shared) -> Option<Arc<crate::holder::Holder>> {
+    st.station.holder.lock().unwrap().clone()
+}
+
+/// The last preview: its size, the frames found and the film base.
+async fn holder(State(st): State<Shared>) -> Response {
+    let Some(h) = current_holder(&st) else {
+        return not_found();
+    };
+    Json(HolderInfo {
+        serial: h.serial,
+        width: h.width,
+        height: h.height,
+        dpi: h.dpi,
+        found: h.found.clone(),
+    })
+    .into_response()
+}
+
+/// The last preview as the eye would see it.
+async fn holder_image(State(st): State<Shared>) -> Response {
+    match current_holder(&st) {
+        Some(h) => jpeg_response(h.display.clone()),
+        None => not_found(),
+    }
+}
+
+#[derive(Deserialize)]
+struct FrameRender {
+    area: Area,
+    /// The frame's strip, for its film base when the settings have none.
+    strip: Option<usize>,
+    #[serde(flatten)]
+    render: Render,
+}
+
+/// One frame of the preview, converted with these settings.
+async fn holder_render(State(st): State<Shared>, Json(b): Json<FrameRender>) -> Response {
+    let Some(h) = current_holder(&st) else {
+        return not_found();
+    };
+    match tokio::task::spawn_blocking(move || h.render(&b.area, &b.render, b.strip)).await {
+        Ok(Ok(jpg)) => jpeg_response(jpg),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The film base's color sampled at a point of the holder (shares of it).
+async fn holder_base(State(st): State<Shared>, Json(b): Json<BaseBody>) -> Response {
+    let Some(h) = current_holder(&st) else {
+        return not_found();
+    };
+    Json(BaseColor {
+        base: h.sample(b.x, b.y, b.source_gamma),
+    })
+    .into_response()
+}
+
+async fn settings(State(st): State<Shared>) -> Json<Settings> {
+    Json(st.settings.current.lock().unwrap().clone())
+}
+
+async fn save_settings(State(st): State<Shared>, Json(s): Json<Settings>) -> Response {
+    match st.settings.save(s) {
+        Ok(s) => Json(s).into_response(),
+        Err(e) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+    }
 }
 
 // ---- The access token -------------------------------------------------
@@ -334,6 +452,8 @@ mod tests {
             cookie: token_cookie(4343),
             places: Places::default(),
             docs: Docs::default(),
+            station: Station::new(Box::new(crate::scanner::Scanimage::new())),
+            settings: Store::open(&std::env::temp_dir().join("scanrx-test-none")).unwrap(),
         }))
     }
 

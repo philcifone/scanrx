@@ -14,15 +14,13 @@ preview, frames, scan, export.
    the top strip. `rx-film`, compared on real negatives: Density is the
    method. Film (Color, B&W, Slide), film base (auto or picked), contrast,
    B&W mix, and `rx-develop`'s tools, rendered live; apply to all.
-3. ○ **Preview and frames.** Options round first (`docs/options/frames/`). The
-   scanner worker (`scanrx-device`, `scanrx-scand`, its own process) and a
-   Preview of the holder; frames found from the holder's geometry and the
-   gaps between them, or drawn by hand, resized and deleted; each frame with
-   its own settings in the frame view, new frames starting from the roll's.
-   The hardware-key deck, with settings that persist (`settings.toml`,
-   versioned). Clear errors from the film unit: iscan only answers "Invalid
-   argument" when the document mat is still in the lid or no holder is
-   loaded; and its focus option reads inactive.
+3. ● **Preview and frames.** The scanner through `scanimage`, one job at a
+   time, with progress, cancel and errors in plain words. Preview of the
+   holder at 800 dpi; frames found from the strips and the gaps between them
+   (a faint gap split by the frame pitch), each strip with its own film base;
+   boxes drawn, moved, resized, removed, kept or skipped on the strip, and
+   fine-tuned in the Crop view. Roll and frame settings. Hardware keys for
+   film and resolution in `settings.toml`.
 4. ○ **Scan and export.** Full-resolution scans of the selected frames, with
    progress and cancel, in one queue, each with its own settings. glitchRx's
    Export sheet and folder picker: folder, New folder, editable names, name

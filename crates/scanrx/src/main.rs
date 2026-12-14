@@ -14,6 +14,10 @@ mod api;
 mod assets;
 mod browse;
 mod docs;
+mod frames;
+mod holder;
+mod scanner;
+mod settings;
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
@@ -62,6 +66,12 @@ struct ServeArgs {
     /// Read the access token from a file (its first line).
     #[arg(long)]
     token_file: Option<PathBuf>,
+    /// Scan from this file instead of the scanner (for development).
+    #[arg(long, hide = true)]
+    fake_scan: Option<PathBuf>,
+    /// The resolution the --fake-scan file was scanned at.
+    #[arg(long, hide = true, default_value_t = 800)]
+    fake_scan_dpi: u32,
 }
 
 fn main() -> Result<()> {
@@ -89,6 +99,14 @@ fn serve(args: ServeArgs) -> Result<()> {
         cookie: api::token_cookie(args.port),
         places: browse::Places::from_env(),
         docs: docs::Docs::default(),
+        station: holder::Station::new(match args.fake_scan {
+            Some(path) => Box::new(scanner::FileScanner {
+                path,
+                dpi: args.fake_scan_dpi,
+            }),
+            None => Box::new(scanner::Scanimage::new()),
+        }),
+        settings: settings::Store::open(&data)?,
     });
 
     let addr = SocketAddr::new(args.host, args.port);

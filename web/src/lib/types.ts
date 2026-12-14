@@ -46,10 +46,49 @@ export interface Develop {
   blacks: number;
 }
 
-/** A file's settings: how it converts and develops. */
+/** A frame's or file's settings: how it converts, develops and turns. */
 export interface Settings {
   conversion: Conversion;
   develop: Develop;
+  /** Quarter turns clockwise, 0 to 3, then a left-right flip. */
+  turns: number;
+  flip: boolean;
+}
+
+/** A frame on the holder (frames.rs, Frame): shares of the preview. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Which strip, from 1 at the top. */
+  strip: number;
+}
+
+/** The last holder preview (api.rs, HolderInfo). */
+export interface HolderInfo {
+  serial: number;
+  width: number;
+  height: number;
+  dpi: number;
+  frames: Box[];
+  /** Each strip's film base from its gaps, as linear light. */
+  bases: ([number, number, number] | null)[];
+}
+
+/** The scanner's job (holder.rs, Status). */
+export interface ScannerStatus {
+  job: string | null;
+  progress: number;
+  error: string | null;
+  holder: number | null;
+}
+
+/** settings.toml (settings.rs): what the hardware keys set. */
+export interface ScanSettings {
+  version: number;
+  film: 'color' | 'bw' | 'slide';
+  dpi: number;
 }
 
 export function defaultSettings(): Settings {
@@ -64,5 +103,7 @@ export function defaultSettings(): Settings {
       mix: [0.2126, 0.7152, 0.0722],
     },
     develop: { exposure: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 },
+    turns: 0,
+    flip: false,
   };
 }

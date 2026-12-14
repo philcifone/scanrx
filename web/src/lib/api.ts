@@ -1,6 +1,6 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
-import type { DocInfo, Listing, Settings } from './types';
+import type { Box, DocInfo, HolderInfo, Listing, ScannerStatus, ScanSettings, Settings } from './types';
 
 async function check(r: Response): Promise<Response> {
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status} ${r.statusText}`);
@@ -37,3 +37,44 @@ export const sampleBase = (id: number, x: number, y: number, sourceGamma: number
   post(`/api/docs/${id}/base`, { x, y, source_gamma: sourceGamma })
     .then((r) => r.json())
     .then((b: { base: [number, number, number] }) => b.base);
+
+// ---- The scanner and the holder ----------------------------------------
+
+export const scanner = (): Promise<ScannerStatus> => fetch('/api/scanner').then(check).then((r) => r.json());
+
+/** Start a holder preview; poll scanner() for its progress. */
+export const preview = (): Promise<unknown> => post('/api/preview', {});
+
+export const cancel = (): Promise<unknown> => post('/api/cancel', {});
+
+/** The last preview's frames and bases; null before the first. */
+export const holder = async (): Promise<HolderInfo | null> => {
+  const r = await fetch('/api/holder');
+  if (r.status === 404) return null;
+  return (await check(r)).json();
+};
+
+/** The preview as the eye sees it; the serial keeps the browser from
+ *  showing an older one. */
+export const holderImageUrl = (serial: number) => `/api/holder/image?v=${serial}`;
+
+/** One frame of the preview, converted with these settings. */
+export const renderFrame = (box: Box, s: Settings, negative: boolean, signal?: AbortSignal): Promise<Blob> =>
+  post('/api/holder/render', { area: box, strip: box.strip, ...s, negative }, signal).then((r) => r.blob());
+
+/** The film base's color at a point of the holder (shares of it). */
+export const holderBase = (x: number, y: number): Promise<[number, number, number]> =>
+  post('/api/holder/base', { x, y, source_gamma: 1.0 })
+    .then((r) => r.json())
+    .then((b: { base: [number, number, number] }) => b.base);
+
+export const scanSettings = (): Promise<ScanSettings> => fetch('/api/settings').then(check).then((r) => r.json());
+
+export const saveScanSettings = (s: ScanSettings): Promise<ScanSettings> =>
+  fetch('/api/settings', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(s),
+  })
+    .then(check)
+    .then((r) => r.json());

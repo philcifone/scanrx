@@ -25,8 +25,8 @@ Tests enforce these.
 3. **No network calls at runtime,** and no external fonts, scripts or analytics.
 4. **Formats are versioned.** `settings.toml` and the sidecar each carry a
    version, and newer builds read older ones.
-5. **One owner for the scanner.** Only the scan worker (`scanrx-scand`) talks to
-   libsane, and it runs one job at a time.
+5. **One owner for the scanner.** Only the `Station` (`holder.rs`) runs
+   `scanimage`, one job at a time, each in its own process.
 
 ## 3. Architecture
 
@@ -34,10 +34,13 @@ Tests enforce these.
 
 `scanrx serve` is an axum server with the Svelte app embedded in the binary
 (`build.rs` embeds `web/dist`, or a placeholder page when the app isn't built).
-It starts `scanrx-scand` as a child process when a scanner is needed and talks
-to it over stdin and stdout, one JSON message per line. If the worker crashes
-(the closed-source Epson plugin), the server reports the error and can start it
-again; the app stays up. *(planned: slice 4)*
+It scans by running SANE's `scanimage` as a child process, one per scan,
+behind a `Scanner` trait (`scanner.rs`): a crash in the closed-source Epson
+plugin ends that process, not the app, and cancel stops it. The TIFF comes on
+stdout and the progress on stderr. One job runs at a time (`holder.rs`,
+`Station`); a second gets 409. Tests use a fake `Scanner`, and
+`--fake-scan FILE` (hidden, with `--fake-scan-dpi`, default 800) serves a scan
+from a file, for working on the app without the lamp moving.
 
 The desktop app is a Tauri window around the same server, as
 `photorx-desktop`. *(planned: v0.2)*
@@ -45,10 +48,8 @@ The desktop app is a Tauri window around the same server, as
 ### 3.2 Repository layout
 
 ```
-crates/scanrx          server: routes, token guard, settings, export; embeds web/
+crates/scanrx          server: routes, token guard, scanner, frames, settings; embeds web/
 crates/rx-film         negative to positive conversion
-crates/scanrx-device   libsane wrapper, Scanner trait (planned: slice 4)
-crates/scanrx-scand    the scan worker (planned: slice 4)
 web/                   the Svelte app
 docs/briefs/           feature briefs
 docs/options/          options rounds and mockups
@@ -57,19 +58,25 @@ docs/options/          options rounds and mockups
 ### 3.3 Data folder
 
 `~/.local/share/scanrx` (`$XDG_DATA_HOME/scanrx`, or `--data`). It holds
-`settings.toml` and, for the desktop app, the token. ScanRx keeps no database
+`settings.toml` and, for the desktop app, the token.
+
+`settings.toml`, version 1: `version`, `film` (color, bw, slide; default
+color), `dpi` (1600, 2400, 3200, 6400; default 3200). Missing keys take their
+defaults; a file from a newer version is refused, not misread. Written whole
+and renamed into place. ScanRx keeps no database
 and no cache that matters: everything it makes goes where the user exports it.
 
-## 4. Scanner *(planned: slices 4 and 5)*
+## 4. Scanner
 
 The V600 runs through SANE's `epkowa` backend (iscan and Epson's non-free
 GT-X820 plugin). The `epsonscan2` backend offers neither the film unit nor 16
 bits, so it isn't used.
 
-- Persistent settings (hardware keys): source (Flatbed, Film), film (Negative,
-  Positive), mode (Color, Gray), bits (16, 8), focus (Glass, +2.5 mm), holder
-  (35 mm, 120, Slide, Document), resolution, output (As is, Positive, Both).
-- Defaults: Color, 16 bits, 3200 dpi. 6400 is offered but not the default: the
+- Persistent settings (hardware keys): film (Color, B&W, Slide) and
+  resolution, in `settings.toml`. Still to come: output (As is, Positive,
+  Both; slice 4), holder (35 mm, 120, Slide, Document) and source (slice 5).
+  Mode and bits are not offered: a scan is always 48-bit color (below).
+- Defaults: Color, 3200 dpi. 6400 is offered but not the default: the
   V600 resolves about 2300 to 2600 dpi, so 6400 adds size, not detail.
 - **Every scan keeps all the scanner's data:** 16 bits a channel, gamma 1.0
   (linear), an identity color matrix (`cct-1` to `cct-9`: 1 0 0 / 0 1 0 /
@@ -78,7 +85,38 @@ bits, so it isn't used.
   pulling blue, the weakest channel through an orange mask, toward zero; on a
   test frame the darkest blue fell from 0.0079 to 0.0011, where a denser
   frame clips. "As is" output is that data untouched.
+- The device is the first `epkowa:` line of `scanimage -L`, found once.
+- Errors in words a person can act on: iscan answers only "Invalid argument"
+  when the film unit can't start, most often because the white document mat
+  is still in the lid. Its focus option reads inactive with the film unit, so
+  ScanRx doesn't set it.
 
+### 4.1 Preview and frames
+
+**Preview** scans the whole film area at 800 dpi (about 50 s for the 35 mm
+holder; a frame shows about 1100 px wide), turns it a quarter left so the
+strips run across, and keeps it as the holder (`holder.rs`). The strip shows
+it gamma-encoded, 2000 px wide at most.
+
+**Frames are found** from the preview (`frames.rs`):
+1. strips: bands at least 15 mm tall where most of the width isn't the
+   holder's black;
+2. the film along each: from the first column that isn't black to the lamp
+   showing through an empty slot (clipped);
+3. gaps: the clear film between frames, the brightest columns that aren't
+   clipped, under 4 mm wide and away from the film's ends;
+4. frames: the stretches between gaps, about 36 mm wide; a stretch as wide as
+   two or more frames (a gap too faint to find) is split evenly; at most one
+   frame wide, the side next to a gap kept; a strip with no gaps is cut into
+   36 mm frames from its start. Each is inset 0.3 mm.
+
+Each strip's **film base** is the median color of its gaps: one holder can
+carry different films. A frame without a base of its own converts with its
+strip's.
+
+A frame renders as a crop of the preview, converted like an open file. Frames
+live in the page: drawn, moved, resized, kept or skipped there, and sent with
+each render. A new preview replaces them.
 ## 5. Opening files and conversion
 
 **Open** browses the server's folders from the server user's home (paths
@@ -120,7 +158,7 @@ server holds only previews. Opening a file while another shows starts it with
 that file's settings (a roll shares its film and base), and **Apply to all**
 copies the showing file's settings to every open file.
 
-## 6. Export *(planned: slice 3)*
+## 6. Export *(planned: slice 4)*
 
 glitchRx's Export sheet and folder picker: the user picks the folder (New
 folder included) and edits a suggested name. Name presets are saved. Output is
@@ -143,11 +181,40 @@ headings, Outfit text, Courier Prime mono, all self-hosted. Lucide icons at
 stroke 1.75.
 
 The main screen is the **Bench** (`docs/options/main-screen/`, option A):
-- top strip: the open files (and, from slice 5, the holder preview);
-- below it: the frame view, on neutral gray, with soft keys: show the
-  negative (N), negative and positive side by side, pick the film base (B),
-  apply to all. Arrow keys move between files; O opens.
-- right panel: the scanner's hardware keys, naming, and Adjust.
+- top strip: the holder preview with a numbered box on each frame
+  (`docs/options/frames/`, option A), or the open files. Holder and Files
+  switch when there are both. Click a box to choose it; drag the chosen box to
+  move it, its corners to resize; drag on empty film to draw one. A skipped
+  frame's box is dashed and dimmed; a dot marks a frame with settings of its
+  own. With the pipette on, a click on the strip samples the film base.
+- below it: the frame view, on neutral gray, with soft keys: keep (K) and
+  skip (X), show the negative (N), negative and positive side by side, turn a
+  quarter (R), pick the film base (B), Crop (C), remove the box (Delete).
+  **Crop** shows the frame's box zoomed in on the holder, a quarter of its
+  size around it, to drag its edges precisely; Escape or C closes it. Arrow
+  keys move between frames (by strip, then along it) or files; O opens.
+- right panel: the Scanner card (hardware keys for film and resolution,
+  Preview with its progress and Cancel, the scanner's errors) and Adjust.
+
+**Sliders** (photoRx's and glitchRx's): a tick marks the default and a drag
+snaps onto it; a double tap (or double click) resets; holding the name shows
+the picture at the default until let go. On touch screens, holding an icon
+key shows its name.
+
+**Phones, narrow and short windows** (under 820 px wide, or under 560 px tall):
+one column that scrolls as a whole, the panel under the frame view. Upright,
+the frame view is as tall as its picture; on its side, nearly the screen.
+Swiping up or down over the strip scrolls; across, it draws a box; the chosen
+box drags.
+
+**Roll and frame settings.** Adjust edits the **roll** or **one frame** (or,
+for open files, all files or this file). Every frame keeps its whole settings;
+what it has of its own is whatever differs from the roll. A change to the roll
+reaches each frame that still had the roll's value there, so a frame's own
+settings stay its own (`web/src/lib/roll.ts`). The pipette and the turn key
+act on whichever Adjust is editing. "Back to the roll" drops a frame's own
+settings. The Film hardware key sets the roll's film too. A new frame starts
+with the roll's settings.
 
 The green tab at the top right is the main action: Scan, with the count of kept
 frames.
@@ -161,8 +228,20 @@ frames.
 | `POST /api/open {path}` | read one file; returns `{id, name, width, height}` |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |
-| `POST /api/docs/{id}/render {conversion, develop, negative}` | the preview, JPEG |
+| `POST /api/docs/{id}/render {conversion, develop, turns, flip, negative}` | the preview, JPEG |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
+| `GET /api/scanner` | `{job, progress, error, holder}`: the running job, 0 to 1, the last failure, the holder preview's serial |
+| `POST /api/preview` | start a holder preview: 202, or 409 while the scanner is busy |
+| `POST /api/cancel` | stop the running job |
+| `GET /api/holder` | the last preview: `{serial, width, height, dpi, frames, bases}`; 404 before one |
+| `GET /api/holder/image` | the preview as the eye sees it, JPEG |
+| `POST /api/holder/render {area, strip, conversion, develop, turns, flip, negative}` | one frame of the preview, JPEG |
+| `POST /api/holder/base {x, y, source_gamma}` | the film base's color at a point of the holder |
+| `GET`, `PUT /api/settings` | `settings.toml` |
+
+Renders take `turns` (quarter turns clockwise) and `flip` (left to right,
+after the turns). Without `conversion.base`, a holder frame uses its strip's
+base. A negative render (`negative: true`) is gamma-encoded for the eye.
 
 ## 10. Testing and quality
 

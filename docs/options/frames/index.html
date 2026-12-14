@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: frames options</title>
+<style>
+/* Static mock for the options round: picking frames on the preview, and
+   how a frame's settings relate to the roll's. Not app code. The holder is
+   Phil's real 400 dpi preview; the positives are rx-film's Density renders. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --yellow: #fabd2f;
+  --stage: #262626;
+  --deck: #3c3836; --deck-edge: rgb(0 0 0 / 0.5);
+  --key: #504945; --key-top: rgb(255 255 255 / 0.07); --key-edge: #1d2021; --key-ink: #d5c4a1;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 Outfit, system-ui, sans-serif; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+h1, h2, h3 { font-family: 'Young Serif', serif; font-weight: 400; margin: 0; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- Mock switcher (not part of the proposal) ---- */
+.mock { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 12px; font-size: .85rem;
+  background: repeating-linear-gradient(45deg, var(--fill) 0 8px, transparent 8px 16px); border-bottom: 1px dashed var(--line); }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 10px; border-radius: 7px; min-height: 26px; }
+.seg button.on { background: #504945; box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.mock .note { color: var(--fg-dim); flex: 1; min-width: 300px; }
+
+/* ---- App frame ---- */
+.app { height: calc(100vh - 39px); display: grid; grid-template-rows: 44px minmax(0, 1fr); }
+.bar { display: flex; align-items: center; gap: 14px; background: #282828; border-bottom: 1px solid var(--line); }
+.name { background: #1d2021; color: #d5c4a1; font: 1.15rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 26px 4px 16px;
+  border-radius: 0 0 22px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
+.bar .dim { color: var(--fg-dim); font-size: .9rem; }
+.bar .grow { flex: 1; }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); font: 1.05rem 'Young Serif';
+  display: flex; align-items: center; gap: 8px; padding: 0 18px 4px 28px; border-radius: 0 0 0 22px; }
+.go small { font: 600 .8rem Outfit; }
+.pill { padding: 6px 12px; border-radius: 9px; background: var(--fill); font-size: .88rem; }
+.pill.mode { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+.main { display: grid; gap: 12px; padding: 12px; min-height: 0; }
+.stage { background: var(--stage); border-radius: 14px; position: relative; overflow: hidden; min-height: 0; }
+
+/* ---- The holder with its frame boxes ---- */
+.holder { position: relative; user-select: none; touch-action: none; }
+.holder img.scan { display: block; width: 100%; height: auto; pointer-events: none; }
+.box { position: absolute; border: 2px solid rgb(184 187 38 / .55); border-radius: 2px; cursor: move; }
+.box.cur { border-color: var(--accent); box-shadow: 0 0 0 9999px rgb(0 0 0 / .0), 0 0 0 1px #000 inset; }
+.box.skip { border-style: dashed; border-color: rgb(235 219 178 / .35); background: rgb(0 0 0 / .45); }
+.box .tag { position: absolute; left: 4px; top: 3px; font: 600 .72rem Outfit; color: #fff; text-shadow: 0 1px 2px #000; display: flex; gap: 4px; align-items: center; }
+.box .own { width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 4px var(--yellow); }
+.box .h { position: absolute; width: 12px; height: 12px; background: var(--accent); border: 2px solid #1d2021; border-radius: 3px; display: none; }
+.box.cur .h { display: block; }
+.h.nw { left: -7px; top: -7px; cursor: nwse-resize; } .h.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.h.sw { left: -7px; bottom: -7px; cursor: nesw-resize; } .h.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.draft { position: absolute; border: 2px dashed var(--accent); pointer-events: none; }
+.readonly .box { cursor: pointer; } .readonly .box .h { display: none !important; }
+.addgap { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--accent); color: var(--accent-fg);
+  display: grid; place-items: center; font-weight: 700; box-shadow: 0 2px 6px rgb(0 0 0 / .4); }
+
+/* ---- Frame view ---- */
+.frame { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.frame .pic { display: grid; place-items: center; padding: 16px; min-height: 0; }
+.frame .pic img { max-width: 100%; max-height: 100%; box-shadow: 0 4px 18px rgb(0 0 0 / .35); }
+.frame .crop { position: relative; height: 100%; aspect-ratio: auto; }
+.counter { position: absolute; left: 14px; top: 12px; font-size: .8rem; color: #fff; background: rgb(0 0 0 / .4); padding: 2px 9px; border-radius: 99px; z-index: 2; }
+.under { display: flex; justify-content: center; padding: 0 12px 14px; }
+.deck { display: flex; gap: 7px; padding: 9px 14px 11px; border-radius: 18px; background: var(--deck); box-shadow: 0 1px 0 var(--key-top) inset, 0 6px 20px var(--deck-edge); }
+.deck .gap { width: 11px; }
+.sk { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; color: var(--key-ink); background: var(--key);
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); }
+.sk.on { transform: translateY(1px); background: color-mix(in srgb, var(--tint, #fff) 16%, var(--key)); color: #fff; }
+.sk.skipk.on { --tint: var(--red); color: var(--red); }
+.hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 4px 12px; border-radius: 99px; background: rgb(40 40 40 / .75); color: #eee; font-size: .82rem; white-space: nowrap; z-index: 3; }
+
+/* C: crop in the frame view */
+.cropview { position: relative; overflow: hidden; }
+.cropview .win { position: absolute; border: 2px solid var(--accent); cursor: move; }
+.cropview .win .h { display: block; }
+
+/* ---- Panel ---- */
+.panel { overflow: auto; padding: 12px; display: grid; gap: 12px; align-content: start; border-left: 1px solid var(--line); }
+.card { background: var(--card); border-radius: 14px; padding: 12px 14px; display: grid; gap: 9px; }
+.card h3 { font-size: 1rem; display: flex; align-items: center; justify-content: space-between; }
+.row { display: flex; justify-content: space-between; align-items: center; font-size: .9rem; gap: 10px; }
+.sl { display: grid; grid-template-columns: 80px 1fr 34px; align-items: center; gap: 8px; font-size: .88rem; }
+.sl input { accent-color: var(--accent); width: 100%; }
+.sl output { text-align: right; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.sl.own span::after { content: ' \2022'; color: var(--yellow); }
+.small { font-size: .8rem; color: var(--fg-dim); margin: 0; }
+.link { color: var(--accent); font-size: .85rem; }
+
+/* ---- Layouts per option ---- */
+.A .main { grid-template-rows: auto minmax(0, 1fr); }
+.B .main { grid-template-rows: minmax(0, 1fr); }
+.B .main.adjusting { grid-template-rows: 150px minmax(0, 1fr); }
+.B .holder.big { margin: auto; }
+.thumbs { display: flex; gap: 10px; padding: 12px; overflow-x: auto; }
+.thumbs .t { flex: none; width: 170px; position: relative; outline: 2px solid transparent; outline-offset: 2px; border-radius: 3px; cursor: pointer; }
+.thumbs .t.cur { outline-color: var(--accent); }
+.thumbs .t img { width: 100%; height: 112px; object-fit: cover; display: block; border-radius: 3px; }
+.thumbs .t span { position: absolute; left: 4px; top: 2px; font: 600 .72rem Outfit; color: #fff; text-shadow: 0 1px 2px #000; }
+.C .main { grid-template-rows: auto minmax(0, 1fr); }
+.screen { display: none; } .screen.show { display: grid; }
+</style>
+</head>
+<body>
+<div class="mock">
+  <strong>Options round: frames</strong>
+  <div class="seg" id="opt"><button data-o="A" class="on">A. Boxes on the strip</button><button data-o="B">B. Frames mode</button><button data-o="C">C. Crop in the frame view</button></div>
+  <div class="seg" id="scope"><button data-s="roll" class="on">Settings: roll + frame</button><button data-s="each">Settings: each frame</button></div>
+  <span class="note" id="why"></span>
+</div>
+
+<!-- One app shell; the options change what's inside .body. -->
+<section class="app">
+  <header class="bar">
+    <div class="name">ScanRx</div>
+    <span class="dim">V600 ready · Film · Preview 400 dpi</span>
+    <span class="grow"></span>
+    <button class="pill" id="modeBtn" style="display:none">Frames</button>
+    <button class="pill">Preview</button>
+    <div class="go">Scan <small id="count"></small></div>
+  </header>
+  <div class="body" id="body"></div>
+</section>
+
+<script>
+// ---- Mock state --------------------------------------------------------------
+// Frames as boxes in the holder's own coordinates (0 to 1 across and down).
+// The eight found by detection are Phil's real frames: strip 1 B&W (upside
+// down on the glass), strip 2 color.
+const W = 3815, H = 1072; // the preview's pixels, for the aspect ratio
+const px = (x0, x1, y0, y1) => ({ x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H });
+let frames = [
+  { ...px(150, 722, 87, 458), img: 'bw-1', strip: 1 }, { ...px(749, 1322, 87, 458), img: 'bw-2', strip: 1 },
+  { ...px(1349, 1921, 87, 458), img: 'bw-3', strip: 1 }, { ...px(1948, 2507, 87, 458), img: 'bw-4', strip: 1 },
+  { ...px(155, 717, 665, 1035), img: 'color-1', strip: 2 }, { ...px(872, 1322, 665, 1035), img: 'color-2', strip: 2 },
+  { ...px(1360, 1921, 665, 1035), img: 'color-3', strip: 2 }, { ...px(1954, 2512, 665, 1035), img: 'color-4', strip: 2 },
+].map((f, i) => ({ ...f, id: i + 1, keep: true, own: {} }));
+let nextId = 9;
+let cur = 7;
+let opt = 'A', scope = 'roll', frameMode = true; // B: start in Frames mode
+const roll = { Exposure: 0, Warmth: 0, Tint: 0, Contrast: 1 };
+
+const label = (f) => {
+  const same = frames.filter((g) => g.strip === f.strip).sort((a, b) => a.x - b.x);
+  return `${f.strip}-${same.indexOf(f) + 1}`;
+};
+const curFrame = () => frames.find((f) => f.id === cur);
+const I = {
+  check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  rot: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  pip: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+};
+const icon = (d) => `<svg class="i" viewBox="0 0 24 24">${d}</svg>`;
+
+// ---- Pieces ------------------------------------------------------------------
+function holderHtml(editable, extra = '') {
+  return `<div class="holder ${editable ? '' : 'readonly'} ${extra}" data-holder>
+    <img class="scan" src="img/holder.jpg" alt="">
+    ${frames.map((f) => `<div class="box ${f.id === cur ? 'cur' : ''} ${f.keep ? '' : 'skip'}" data-id="${f.id}"
+      style="left:${f.x * 100}%;top:${f.y * 100}%;width:${f.w * 100}%;height:${f.h * 100}%">
+      <span class="tag">${label(f)}${Object.keys(f.own).length && scope === 'roll' ? '<i class="own"></i>' : ''}</span>
+      <i class="h nw" data-h="nw"></i><i class="h ne" data-h="ne"></i><i class="h sw" data-h="sw"></i><i class="h se" data-h="se"></i></div>`).join('')}
+  </div>`;
+}
+
+function framePic() {
+  const f = curFrame();
+  if (!f) return '<p class="small">No frame selected</p>';
+  // Detected frames have a real render; a drawn box shows "rendering".
+  return f.img ? `<img src="img/${f.img}.jpg" alt="">` : `<p class="small">Frame ${label(f)}: rendered after it is drawn</p>`;
+}
+
+function softKeys(withDelete) {
+  const f = curFrame();
+  return `<div class="deck">
+    <button class="sk ${f?.keep ? 'on' : ''}" data-act="keep" title="Scan this frame (K)">${icon(I.check)}</button>
+    <button class="sk skipk ${f && !f.keep ? 'on' : ''}" data-act="skip" title="Skip this frame (X)">${icon(I.x)}</button>
+    <span class="gap"></span>
+    <button class="sk" title="Rotate (R)">${icon(I.rot)}</button>
+    <button class="sk" title="Pick the film base (B)">${icon(I.pip)}</button>
+    ${scope === 'each' ? `<button class="sk" title="Give every frame these settings">${icon(I.copy)}</button>` : ''}
+    ${withDelete ? `<span class="gap"></span><button class="sk" data-act="del" title="Delete this box (Delete)" style="color:var(--red)">${icon(I.trash)}</button>` : ''}
+  </div>`;
+}
+
+function adjustCard() {
+  const f = curFrame();
+  if (!f) return '';
+  const val = (k) => (scope === 'roll' && !(k in f.own) ? roll[k] : f.own[k] ?? roll[k]);
+  const own = Object.keys(f.own).length;
+  const sliders = Object.keys(roll).map((k) => {
+    const [min, max, step] = k === 'Contrast' ? [0.5, 2, 0.05] : k === 'Exposure' ? [-3, 3, 0.05] : [-100, 100, 1];
+    return `<label class="sl ${scope === 'roll' && k in f.own ? 'own' : ''}"><span>${k}</span>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${val(k)}" data-k="${k}"><output>${(+val(k)).toFixed(step < 1 ? 2 : 0)}</output></label>`;
+  }).join('');
+  if (scope === 'roll') {
+    return `<div class="card"><h3>Adjust <span class="seg" id="target"><button class="${adjustTarget === 'roll' ? 'on' : ''}" data-t="roll">Roll</button><button class="${adjustTarget === 'frame' ? 'on' : ''}" data-t="frame">Frame ${label(f)}</button></span></h3>
+      ${sliders}
+      <p class="small">${adjustTarget === 'roll'
+        ? 'Changes every frame, except settings a frame has changed for itself (dot).'
+        : own ? `${own} setting${own > 1 ? 's' : ''} differ from the roll (dot). <button class="link" data-act="reset">Back to the roll</button>` : 'Same as the roll. A change here is for this frame only.'}</p></div>`;
+  }
+  return `<div class="card"><h3>Adjust: frame ${label(f)}</h3>${sliders}<p class="small">This frame only. The copy key gives every frame these settings.</p></div>`;
+}
+let adjustTarget = 'frame';
+
+const scannerCard = `<div class="card"><h3>Scanner</h3>
+  <div class="row"><span>Film</span><span class="small">Color · B&amp;W · Slide</span></div>
+  <div class="row"><span>Resolution</span><span class="small">3200 dpi</span></div>
+  <p class="small">The hardware keys go here (main-screen mockup).</p></div>`;
+
+// ---- Options -----------------------------------------------------------------
+const why = {
+  A: 'The Bench as chosen. Boxes sit on the holder strip: drag on empty film to draw one, drag a box to move it, its corners to resize, Delete to remove. Cost: the strip is small, so fine edges take care.',
+  B: 'A Frames mode: the holder fills the screen for drawing boxes precisely; Done goes to adjusting, with the frames as a strip. Cost: a mode to switch, and the holder isn\'t on screen while adjusting.',
+  C: 'Boxes on the strip come from detection (+ in a gap adds one); each frame\'s edges are fine-tuned in the big frame view, like a crop tool. Cost: two places touch a box; drawing a box from scratch is less direct.',
+};
+
+function render() {
+  const body = document.getElementById('body');
+  body.className = `body ${opt}`;
+  document.getElementById('modeBtn').style.display = opt === 'B' ? '' : 'none';
+  document.getElementById('modeBtn').className = `pill ${frameMode ? 'mode' : ''}`;
+  document.getElementById('modeBtn').textContent = frameMode ? 'Done' : 'Frames';
+  const f = curFrame();
+  let main;
+  if (opt === 'A') {
+    main = `<div class="main"><div class="stage" style="padding:12px">${holderHtml(true)}</div>
+      <div class="stage frame"><span class="counter">${f ? `Frame ${label(f)}` : ''}</span><div class="pic">${framePic()}</div><div class="under">${softKeys(true)}</div></div></div>`;
+  } else if (opt === 'B') {
+    main = frameMode
+      ? `<div class="main"><div class="stage" style="display:grid;place-items:center;padding:20px"><span class="hint">Drag on the film to add a frame · corners resize · Delete removes</span>${holderHtml(true, 'big')}</div></div>`
+      : `<div class="main adjusting"><div class="stage thumbs">${frames.filter((g) => g.keep).sort((a, b) => a.strip - b.strip || a.x - b.x).map((g) =>
+          `<div class="t ${g.id === cur ? 'cur' : ''}" data-id="${g.id}">${g.img ? `<img src="img/${g.img}.jpg" alt="">` : '<img alt="">'}<span>${label(g)}</span></div>`).join('')}</div>
+        <div class="stage frame"><span class="counter">${f ? `Frame ${label(f)}` : ''}</span><div class="pic">${framePic()}</div><div class="under">${softKeys(false)}</div></div></div>`;
+  } else {
+    main = `<div class="main"><div class="stage" style="padding:12px">${holderHtml(false)}${gapButtons()}</div>
+      <div class="stage frame"><span class="counter">${f ? `Frame ${label(f)} · drag the edges to fine-tune` : ''}</span><div class="pic">${cropView()}</div><div class="under">${softKeys(true)}</div></div></div>`;
+  }
+  body.innerHTML = main + `<aside class="panel">${scannerCard}${adjustCard()}</aside>`;
+  document.getElementById('count').textContent = frames.filter((g) => g.keep).length;
+  document.getElementById('why').textContent = why[opt];
+}
+
+// C: "+" in the gaps on each strip where a frame could go.
+function gapButtons() {
+  return [{ x: 0.66, y: 0.27, strip: 1 }, { x: 0.66, y: 0.79, strip: 2 }].map((g) =>
+    `<button class="addgap" data-add="${g.strip}" style="left:calc(12px + ${g.x} * (100% - 24px));top:calc(12px + ${g.y} * (100% - 24px))" title="Add a frame here">+</button>`).join('');
+}
+
+// C: the frame view shows the holder around the box, zoomed, with the box's
+// edges to drag.
+function cropView() {
+  const f = curFrame();
+  if (!f) return '';
+  // The view: the frame plus a margin on each side, as a share of its size.
+  const m = 0.25;
+  const vx = f.x - f.w * m, vy = f.y - f.h * m, vw = f.w * (1 + 2 * m), vh = f.h * (1 + 2 * m);
+  // The whole holder, scaled and shifted so that view fills the box; the
+  // frame's window is outlined and everything around it dimmed.
+  return `<div class="cropview" data-crop style="aspect-ratio:${(vw * W) / (vh * H)};height:100%;max-width:100%">
+    <img src="img/holder.jpg" alt="" style="position:absolute;width:${100 / vw}%;height:${100 / vh}%;left:${(-vx / vw) * 100}%;top:${(-vy / vh) * 100}%;max-width:none;max-height:none;box-shadow:none">
+    <div class="win box cur" data-id="${f.id}" data-cropwin style="left:${(m / (1 + 2 * m)) * 100}%;top:${(m / (1 + 2 * m)) * 100}%;width:${(1 / (1 + 2 * m)) * 100}%;height:${(1 / (1 + 2 * m)) * 100}%;box-shadow:0 0 0 9999px rgb(0 0 0 / .5)">
+      <i class="h nw" data-h="nw"></i><i class="h ne" data-h="ne"></i><i class="h sw" data-h="sw"></i><i class="h se" data-h="se"></i></div>
+  </div>`;
+}
+
+// ---- Interaction -------------------------------------------------------------
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target;
+  // C's crop window: its corners move the frame's edges, scaled to the zoom.
+  const win = t.closest('[data-cropwin]');
+  if (win) {
+    const f = curFrame(), r = win.parentElement.getBoundingClientRect(), m = 0.25;
+    const scale = { x: (f.w * (1 + 2 * m)) / r.width, y: (f.h * (1 + 2 * m)) / r.height };
+    drag = { kind: t.dataset.h || 'move', f, start: { ...f }, x0: e.clientX, y0: e.clientY, scale, crop: true };
+    e.preventDefault();
+    return;
+  }
+  const holder = t.closest('[data-holder]');
+  if (!holder) return;
+  const r = holder.getBoundingClientRect();
+  const scale = { x: 1 / r.width, y: 1 / r.height };
+  const box = t.closest('.box');
+  if (box) {
+    cur = +box.dataset.id;
+    if (holder.classList.contains('readonly')) { render(); return; }
+    const f = curFrame();
+    drag = { kind: t.dataset.h || 'move', f, start: { ...f }, x0: e.clientX, y0: e.clientY, scale };
+    render();
+  } else if (!holder.classList.contains('readonly')) {
+    // Draw a new box from here.
+    const x = (e.clientX - r.left) * scale.x, y = (e.clientY - r.top) * scale.y;
+    const f = { id: nextId++, x, y, w: 0, h: 0, strip: y < 0.5 ? 1 : 2, keep: true, own: {} };
+    frames.push(f);
+    cur = f.id;
+    drag = { kind: 'se', f, start: { ...f }, x0: e.clientX, y0: e.clientY, scale, fresh: true };
+    render();
+  }
+  e.preventDefault();
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const { f, start: s, scale } = drag;
+  const dx = (e.clientX - drag.x0) * scale.x, dy = (e.clientY - drag.y0) * scale.y;
+  const k = drag.kind;
+  if (k === 'move') { f.x = s.x + dx; f.y = s.y + dy; }
+  if (k.includes('w')) { f.x = s.x + dx; f.w = s.w - dx; }
+  if (k.includes('e')) { f.w = s.w + dx; }
+  if (k.includes('n')) { f.y = s.y + dy; f.h = s.h - dy; }
+  if (k.includes('s')) { f.h = s.h + dy; }
+  f.w = Math.max(0.005, f.w); f.h = Math.max(0.01, f.h);
+  render();
+});
+document.addEventListener('pointerup', () => {
+  if (drag?.fresh && (drag.f.w < 0.02 || drag.f.h < 0.05)) { frames = frames.filter((g) => g !== drag.f); cur = frames[0]?.id; render(); }
+  drag = null;
+});
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .t');
+  if (!t) return;
+  if (t.dataset.o) {
+    opt = t.dataset.o;
+    document.querySelectorAll('#opt button').forEach((b) => b.classList.toggle('on', b === t));
+  } else if (t.dataset.s) {
+    scope = t.dataset.s;
+    document.querySelectorAll('#scope button').forEach((b) => b.classList.toggle('on', b === t));
+  } else if (t.dataset.t) {
+    adjustTarget = t.dataset.t;
+  } else if (t.id === 'modeBtn') {
+    frameMode = !frameMode;
+  } else if (t.classList.contains('t')) {
+    cur = +t.dataset.id;
+  } else if (t.dataset.add) {
+    const strip = +t.dataset.add, y = strip === 1 ? 87 / H : 665 / H;
+    const f = { id: nextId++, ...px(2540, 3100, strip === 1 ? 87 : 665, strip === 1 ? 458 : 1035), strip, keep: true, own: {} };
+    frames.push(f); cur = f.id;
+  } else if (t.dataset.act === 'keep' || t.dataset.act === 'skip') {
+    curFrame().keep = t.dataset.act === 'keep';
+  } else if (t.dataset.act === 'del') {
+    frames = frames.filter((g) => g.id !== cur); cur = frames[0]?.id;
+  } else if (t.dataset.act === 'reset') {
+    curFrame().own = {};
+  } else return;
+  render();
+});
+
+// Sliders: to the roll, or to this frame only.
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset.k;
+  if (!k) return;
+  const v = +e.target.value, f = curFrame();
+  if (scope === 'roll' && adjustTarget === 'roll') roll[k] = v;
+  else f.own[k] = v;
+  e.target.nextElementSibling.textContent = v.toFixed(e.target.step < 1 ? 2 : 0);
+});
+document.addEventListener('change', (e) => { if (e.target.dataset.k) render(); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && opt !== 'B' || (opt === 'B' && frameMode && (e.key === 'Delete' || e.key === 'Backspace'))) {
+    frames = frames.filter((g) => g.id !== cur); cur = frames[0]?.id; render();
+  } else if (e.key === 'k' || e.key === 'x') { curFrame().keep = e.key === 'k'; render(); }
+});
+const start = document.querySelector(`#opt [data-o="${location.hash.slice(1)}"]`);
+if (start) start.click(); else render();
+</script>
+</body>
+</html>

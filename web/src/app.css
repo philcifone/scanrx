@@ -432,6 +432,91 @@ select {
   font-weight: 600;
 }
 
+/* Hardware keys (style C, ~/.claude/patterns/keys.md) for the scanner's
+   persistent settings: square caps on a 4 px edge, an LED bar above the
+   label that glows on the lit key. A set key stays 2 px down. */
+.hk {
+  position: relative;
+  min-width: 44px;
+  height: 44px;
+  padding: 8px 7px 0;
+  border-radius: 6px;
+  color: var(--key-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: linear-gradient(var(--key-top), transparent 45%), var(--key);
+  box-shadow:
+    0 4px 0 var(--key-edge),
+    0 6px 8px rgb(0 0 0 / 0.22);
+  transition:
+    transform 0.06s ease-out,
+    box-shadow 0.06s ease-out;
+  touch-action: manipulation;
+  user-select: none;
+  --led: var(--accent);
+}
+.hk::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 12px;
+  height: 3px;
+  margin-left: -6px;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 0.22);
+  transition:
+    background 0.1s,
+    box-shadow 0.1s;
+}
+.hk.on {
+  transform: translateY(2px);
+  box-shadow:
+    0 2px 0 var(--key-edge),
+    0 3px 5px rgb(0 0 0 / 0.2);
+}
+.hk.on::before {
+  background: var(--led);
+  box-shadow: 0 0 6px 1px var(--led);
+}
+.hk:active {
+  transform: translateY(4px);
+  box-shadow:
+    0 0 0 var(--key-edge),
+    0 1px 2px rgb(0 0 0 / 0.2);
+  transition-duration: 0.025s;
+}
+/* A setting to notice: 6400 dpi is slow and huge. */
+.hk.warn {
+  --led: var(--label-yellow);
+}
+/* The plate hardware keys sit on. */
+.hwdeck {
+  padding: 12px 14px 16px;
+  border-radius: 14px;
+  background: var(--deck);
+  background-image: linear-gradient(rgb(255 255 255 / 0.04), rgb(0 0 0 / 0.04));
+  box-shadow:
+    inset 0 1px 0 var(--key-top),
+    0 8px 24px var(--deck-shadow);
+}
+
+/* A held icon key's name, on touch screens (lib/hold.ts, tip; photoRx's
+   editor.css). */
+.tip-bubble {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
