@@ -1,6 +1,6 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
-import type { Box, DocInfo, Format, HolderInfo, Listing, Output, ScannerStatus, ScanSettings, Settings } from './types';
+import type { Box, DocInfo, Format, HolderInfo, Listing, Output, ScannerStatus, ScanSettings, Settings, Used } from './types';
 
 async function check(r: Response): Promise<Response> {
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status} ${r.statusText}`);
@@ -38,9 +38,21 @@ export const close = (id: number): Promise<unknown> => fetch(`/api/docs/${id}`, 
 
 export const thumbUrl = (id: number) => `/api/docs/${id}/thumb`;
 
-/** The preview with these settings, or the negative as it is. */
-export const render = (id: number, s: Settings, negative: boolean, signal?: AbortSignal): Promise<Blob> =>
-  post(`/api/docs/${id}/render`, { ...s, negative }, signal).then((r) => r.blob());
+/** A render, and what its conversion used (base and ends). */
+export interface Rendered {
+  blob: Blob;
+  used: Used | null;
+}
+
+async function rendered(r: Response): Promise<Rendered> {
+  const head = r.headers.get('x-conversion');
+  return { blob: await r.blob(), used: head ? (JSON.parse(head) as Used) : null };
+}
+
+/** The preview with these settings, or the negative as it is; `roll`, the
+ *  open files of its roll, for Balance Roll. */
+export const render = (id: number, s: Settings, negative: boolean, roll: number[], signal?: AbortSignal): Promise<Rendered> =>
+  post(`/api/docs/${id}/render`, { ...s, negative, roll }, signal).then(rendered);
 
 /** The film base's color at a point (0 to 1 across and down). */
 export const sampleBase = (id: number, x: number, y: number, sourceGamma: number): Promise<[number, number, number]> =>
@@ -68,9 +80,26 @@ export const holder = async (): Promise<HolderInfo | null> => {
  *  showing an older one. */
 export const holderImageUrl = (serial: number) => `/api/holder/image?v=${serial}`;
 
-/** One frame of the preview, converted with these settings. */
-export const renderFrame = (box: Box, s: Settings, negative: boolean, signal?: AbortSignal): Promise<Blob> =>
-  post('/api/holder/render', { area: box, strip: box.strip, ...s, negative }, signal).then((r) => r.blob());
+/** The holder's area of a box: its place only. */
+export const areaOf = (b: Box) => ({ x: b.x, y: b.y, w: b.w, h: b.h });
+
+/** One frame of the preview, converted with these settings; `roll`, the
+ *  frames of its roll, for Balance Roll. */
+export const renderFrame = (box: Box, s: Settings, negative: boolean, roll: Box[], signal?: AbortSignal): Promise<Rendered> =>
+  post('/api/holder/render', { area: areaOf(box), strip: box.strip, ...s, negative, roll: roll.map(areaOf) }, signal).then(rendered);
+
+/** One frame for the contact view. */
+export interface ContactFrame {
+  box: Box;
+  settings: Settings;
+  roll: Box[];
+}
+
+/** The holder with each frame shown as its positive, in place. */
+export const contact = (frames: ContactFrame[]): Promise<Blob> =>
+  post('/api/holder/contact', {
+    frames: frames.map((f) => ({ area: areaOf(f.box), strip: f.box.strip, ...f.settings, roll: f.roll.map(areaOf) })),
+  }).then((r) => r.blob());
 
 /** The film base's color at a point of the holder (shares of it). */
 export const holderBase = (x: number, y: number): Promise<[number, number, number]> =>
@@ -89,11 +118,12 @@ export const saveScanSettings = (s: ScanSettings): Promise<ScanSettings> =>
     .then(check)
     .then((r) => r.json());
 
-/** One frame for Scan: its box, its name, its settings. */
+/** One frame for Scan: its box, its name, its settings, its roll. */
 export interface ScanFrame extends Settings {
   area: Box;
   strip: number;
   name: string;
+  roll: { x: number; y: number; w: number; h: number }[];
 }
 
 /** Scan the frames and write them; rejects before the lamp moves when a

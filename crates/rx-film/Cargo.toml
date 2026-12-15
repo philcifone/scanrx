@@ -8,6 +8,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 # Only serde, so photoRx can take this crate up later as it is (as
-# rx-develop has no dependencies of its own).
+# photoRx's crates have no dependencies of their own).
 [dependencies]
 serde = { version = "1", features = ["derive"] }

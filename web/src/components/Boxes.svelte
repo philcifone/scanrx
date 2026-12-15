@@ -5,7 +5,8 @@
      Click a box to choose it. The chosen box moves by dragging and resizes
      by its corners (keeping its shape with `lock`), and carries a trash
      button (`ondelete`); with `draw`, dragging on empty film draws a new
-     one.
+     one. With `include`, each box has a checkbox: ticked, Scan takes it.
+     A double click opens the frame (`onopen`).
      Boxes are in the holder's own terms (shares of its width and height),
      so the same frames show on the strip and zoomed in. -->
 <script lang="ts" module>
@@ -32,7 +33,7 @@
 </script>
 
 <script lang="ts">
-  import { Trash2 } from '@lucide/svelte';
+  import { Check, Trash2 } from '@lucide/svelte';
 
   interface View {
     x: number;
@@ -58,7 +59,10 @@
     landing = false,
     reversed = {},
     lock = false,
+    shape = 1.5,
     ondelete,
+    include = false,
+    onopen,
   }: {
     src: string;
     /** The preview's size in pixels, for its shape. */
@@ -85,10 +89,17 @@
     landing?: boolean;
     /** Strips lying reversed in the holder: their frames count from the right. */
     reversed?: Record<number, boolean>;
-    /** Resizing keeps the box's shape (a new box takes its strip's). */
+    /** Resizing keeps the film format's shape, and a new box takes it. */
     lock?: boolean;
+    /** The film format's shape, width over height along the film: what
+     *  `lock` keeps (turned, for a box standing the other way). */
+    shape?: number;
     /** The chosen box's trash button; none without this. */
     ondelete?: () => void;
+    /** A checkbox on each box: Include (ticked) or skip. */
+    include?: boolean;
+    /** A double click on a box: open it in the Frame view. */
+    onopen?: () => void;
   } = $props();
 
   /** Each box's place in reading order (strip, then along it). */
@@ -120,16 +131,6 @@
     ratio: number;
   } | null = null;
 
-  /** A strip's usual frame shape (the middle one of its boxes), for a new
-   *  box drawn with `lock`; 3:2, a 35 mm frame, when it has none. */
-  function shapeOf(strip: number): number {
-    const r = frames
-      .filter((g) => g.strip === strip && g.w > 0 && g.h > 0)
-      .map((g) => (g.w * width) / (g.h * height))
-      .sort((a, b) => a - b);
-    return r.length ? r[Math.floor(r.length / 2)] : 1.5;
-  }
-
   /** A pointer position as a point of the holder. */
   function at(e: PointerEvent): [number, number] {
     const r = el.getBoundingClientRect();
@@ -144,8 +145,8 @@
       return;
     }
     const t = e.target as HTMLElement;
-    // The trash button takes its own click.
-    if (t.closest('.del')) return;
+    // The trash button and the checkbox take their own clicks.
+    if (t.closest('.del, .inc')) return;
     const boxEl = t.closest<HTMLElement>('[data-id]');
     let f: FrameBox | undefined;
     let handle: Handle = 'move';
@@ -172,7 +173,10 @@
       handle = 'se';
       fresh = true;
     } else return;
-    const ratio = fresh || !f.h ? shapeOf(f.strip) : (f.w * width) / (f.h * height);
+    // The format's shape, lying or standing as the box is (a new box lies
+    // along the film).
+    const now = f.w && f.h ? (f.w * width) / (f.h * height) : shape;
+    const ratio = Math.abs(Math.log(now / shape)) <= Math.abs(Math.log(now * shape)) ? shape : 1 / shape;
     drag = { f, handle, start: { x: f.x, y: f.y, w: f.w, h: f.h }, px: hx, py: hy, fresh, ratio };
     el.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -259,6 +263,9 @@
     style:top={pct(-view.y / view.h)}
   />
   {#each shown as f (f.id)}
+    <!-- A double click opens the frame: a mouse shortcut for the Frame
+         view's button and the 3 key. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="box"
       class:cur={f.id === current}
@@ -270,7 +277,14 @@
       style:height={pct(f.h / view.h)}
       style:--dim={only ? 'rgb(0 0 0 / 0.5)' : 'transparent'}
       style:--i={order.get(f.id) ?? 0}
+      ondblclick={() => onopen?.()}
     >
+      {#if include && !only}
+        <button class="inc" class:on={f.keep} onclick={() => (f.keep = !f.keep)} aria-pressed={f.keep}
+          title={f.keep ? 'Included: Scan takes this frame (K). Click to skip it (X)' : 'Skipped (X). Click to include it (K)'}
+          aria-label="Include {label(f, frames, reversed)}">{#if f.keep}<Check size={13} strokeWidth={3} />{/if}</button
+        >
+      {/if}
       {#if !only}
         <span class="tag">{label(f, frames, reversed)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
       {/if}
@@ -364,6 +378,27 @@
   /* The chosen box's trash button: a small round one just outside the box,
      in the gap between the strips (under a box in the upper half, over one
      in the lower), so it never covers the frame or its label. */
+  /* Include: a checkbox in the box's top-left corner, green when ticked. */
+  .inc {
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    z-index: 2;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: rgb(29 32 33 / 0.8);
+    border: 1.5px solid rgb(235 219 178 / 0.7);
+    color: var(--accent-fg, #1d2021);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .inc.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
   .del {
     position: absolute;
     left: 50%;

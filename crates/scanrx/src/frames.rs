@@ -1,4 +1,6 @@
-//! Finding the frames on a preview of the 35 mm holder (SPEC 4).
+//! Finding the frames on a preview of the holder (SPEC 4), for the film
+//! format the roll is set to: how long a frame is along the film, and the
+//! gap between frames, are the format's.
 //!
 //! The preview is turned to landscape, so the strips run across. Then:
 //!
@@ -10,14 +12,61 @@
 //!    a negative: the brightest columns that aren't clipped. Runs of
 //!    columns well above the strip's median are gaps.
 //! 4. **Frames:** the stretches between gaps (and the film's ends), kept
-//!    when about a frame wide (36 mm). A strip with no gaps found is cut
+//!    when about a frame wide (36 mm on 35 mm film). A strip with no gaps found is cut
 //!    into frames of that width from its start.
 //!
 //! A stretch as wide as two or more frames, whose gap was too faint to
 //! find, is split evenly. The gaps also give each strip's **film base**:
 //! their median color.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// The film's format (SPEC 5, Format): the frame's size, which sets the
+/// boxes' shape with Ratio and frame finding's frame length and gaps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Format {
+    #[default]
+    #[serde(rename = "35mm")]
+    Mm35,
+    #[serde(rename = "645")]
+    F645,
+    #[serde(rename = "6x6")]
+    F66,
+    #[serde(rename = "6x7")]
+    F67,
+    #[serde(rename = "6x8")]
+    F68,
+    #[serde(rename = "6x9")]
+    F69,
+    #[serde(rename = "4x5")]
+    F45,
+}
+
+impl Format {
+    /// The picture's length along the film, in millimeters (120 film's
+    /// pictures are 56 mm across; 4x5's sheet, about 96 by 120).
+    pub fn along_mm(self) -> f64 {
+        match self {
+            Format::Mm35 => 36.0,
+            Format::F645 => 41.5,
+            Format::F66 => 56.0,
+            Format::F67 => 70.0,
+            Format::F68 => 76.0,
+            Format::F69 => 84.0,
+            Format::F45 => 120.0,
+        }
+    }
+
+    /// The usual gap between frames, and the widest a gap is taken to be
+    /// (a wider bright run is a light frame). 120 cameras space their
+    /// frames less evenly than 35 mm ones.
+    fn gaps_mm(self) -> (f64, f64) {
+        match self {
+            Format::Mm35 => (2.0, 4.0),
+            _ => (4.0, 10.0),
+        }
+    }
+}
 
 /// A frame: left, top, width, height as shares of the preview (0 to 1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -39,10 +88,7 @@ pub struct Found {
     pub bases: Vec<Option<[f64; 3]>>,
 }
 
-/// A 35 mm frame's width, and the strips' least height, in millimeters.
-const FRAME_MM: f64 = 36.0;
-/// The usual gap between 35 mm frames.
-const GAP_MM: f64 = 2.0;
+/// The strips' least height, in millimeters.
 const STRIP_MIN_MM: f64 = 15.0;
 /// Below this (linear), a sample is the holder's black plastic.
 const BLACK: f64 = 0.02;
@@ -67,8 +113,10 @@ pub fn to_landscape(rgb: &[u16], width: usize, height: usize) -> (Vec<u16>, usiz
 }
 
 /// Find the frames on a landscape preview at `dpi`.
-pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32) -> Found {
+pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32, format: Format) -> Found {
     let mm = dpi as f64 / 25.4;
+    let frame_mm = format.along_mm();
+    let (gap_mm, gap_most_mm) = format.gaps_mm();
     // Each pixel's brightest channel: film shows through the orange mask.
     let lum: Vec<f64> = rgb
         .chunks_exact(3)
@@ -116,7 +164,7 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32) -> Found {
             continue;
         };
         let fx1 = (fx0..width).find(|&x| clipped[x]).unwrap_or(width);
-        if ((fx1 - fx0) as f64) < FRAME_MM * mm * 0.5 {
+        if ((fx1 - fx0) as f64) < frame_mm * mm * 0.5 {
             bases.push(None);
             continue;
         }
@@ -150,9 +198,9 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32) -> Found {
                 _ => {}
             }
         }
-        // A real gap is narrow (under 4 mm): a wide bright run is a light
-        // frame, not unexposed film.
-        gaps.retain(|&(a, b)| ((b - a) as f64) < 4.0 * mm && b > a);
+        // A real gap is narrow (under 4 mm on 35 mm film): a wide bright
+        // run is a light frame, not unexposed film.
+        gaps.retain(|&(a, b)| ((b - a) as f64) < gap_most_mm * mm && b > a);
 
         // This strip's film base: the median color of its gaps.
         let mut px: Vec<[u16; 3]> = Vec::new();
@@ -173,20 +221,21 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32) -> Found {
             edges.push(b);
         }
         edges.push(fx1);
-        let want = FRAME_MM * mm;
-        let pitch = want + GAP_MM * mm;
+        let want = frame_mm * mm;
+        let gap = gap_mm * mm;
+        let pitch = want + gap;
         let mut spans: Vec<(usize, usize)> = Vec::new();
         for p in edges.chunks_exact(2) {
             let (a, b) = (p[0], p[1]);
             let w = (b - a) as f64;
             // Two or more frames whose gap was too faint to see: as many
             // frame pitches wide, give or take, so split evenly.
-            let k = ((w + GAP_MM * mm) / pitch).round();
-            if k >= 2.0 && (w - (k * pitch - GAP_MM * mm)).abs() < pitch * 0.15 {
-                let each = (w + GAP_MM * mm) / k;
+            let k = ((w + gap) / pitch).round();
+            if k >= 2.0 && (w - (k * pitch - gap)).abs() < pitch * 0.15 {
+                let each = (w + gap) / k;
                 for i in 0..k as usize {
                     let s = a as f64 + each * i as f64;
-                    spans.push((s as usize, (s + each - GAP_MM * mm) as usize));
+                    spans.push((s as usize, (s + each - gap) as usize));
                 }
             } else if w > want * 0.6 && w < want * 1.25 {
                 spans.push((a, b));
@@ -198,7 +247,7 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32) -> Found {
             let mut x = fx0 as f64;
             while x + want * 0.6 <= fx1 as f64 {
                 spans.push((x as usize, ((x + want) as usize).min(fx1)));
-                x += want + 2.0 * mm;
+                x += want + gap;
             }
         }
         // No wider than a frame: the film's ends carry clear leader past
@@ -283,10 +332,50 @@ mod tests {
         (rgb, w, h)
     }
 
+    /// A landscape 120 holder at `dpi`: one strip, 61 mm tall, of `n`
+    /// frames `along` mm long, 56 mm across, `gap` mm apart.
+    fn holder_120(dpi: u32, n: usize, along: f64, gap: f64) -> (Vec<u16>, usize, usize) {
+        let mm = dpi as f64 / 25.4;
+        let (w, h) = ((260.0 * mm) as usize, (75.0 * mm) as usize);
+        let mut rgb = vec![0u16; w * h * 3];
+        let base = [52000u16, 30000, 16000];
+        let (y0, y1) = ((7.0 * mm) as usize, (68.0 * mm) as usize);
+        let x0 = (8.0 * mm) as usize;
+        let film_end = x0 + (n as f64 * (along + gap) * mm) as usize;
+        for y in y0..y1 {
+            for x in x0..(250.0 * mm) as usize {
+                let into = (x - x0) as f64 / mm % (along + gap);
+                // The picture is 56 mm of the film's 61; the rebate is base.
+                let rebate = y < y0 + (2.5 * mm) as usize || y > y1 - (2.5 * mm) as usize;
+                let c = if x >= film_end {
+                    [65535; 3]
+                } else if into >= along || rebate {
+                    base
+                } else {
+                    let k = 0.35 + 0.15 * (((x / 7 + y / 5) % 3) as f64);
+                    base.map(|b| (b as f64 * k) as u16)
+                };
+                rgb[(y * w + x) * 3..][..3].copy_from_slice(&c);
+            }
+        }
+        (rgb, w, h)
+    }
+
+    #[test]
+    fn finds_6x7_frames_on_a_120_strip() {
+        let (rgb, w, h) = holder_120(200, 3, 70.0, 5.0);
+        let found = detect(&rgb, w, h, 200, Format::F67);
+        assert_eq!(found.frames.len(), 3, "{:?}", found.frames);
+        for f in &found.frames {
+            let wmm = f.w * w as f64 / (200.0 / 25.4);
+            assert!((66.0..71.0).contains(&wmm), "{wmm} mm long");
+        }
+    }
+
     #[test]
     fn finds_each_frame_and_the_base() {
         let (rgb, w, h) = holder(400, [4, 3]);
-        let found = detect(&rgb, w, h, 400);
+        let found = detect(&rgb, w, h, 400, Format::Mm35);
         let per = |s| found.frames.iter().filter(|f| f.strip == s).count();
         assert_eq!((per(1), per(2)), (4, 3), "{:?}", found.frames);
         // Each about 36 mm wide and 25 mm tall.
@@ -314,7 +403,7 @@ mod tests {
                 rgb[(y * w + x) * 3..][..3].copy_from_slice(&[26000, 15000, 8000]);
             }
         }
-        let found = detect(&rgb, w, h, dpi);
+        let found = detect(&rgb, w, h, dpi, Format::Mm35);
         let strip1: Vec<_> = found.frames.iter().filter(|f| f.strip == 1).collect();
         assert_eq!(strip1.len(), 4, "{strip1:?}");
         // The split lands near the hidden gap.
@@ -325,7 +414,7 @@ mod tests {
     #[test]
     fn an_empty_holder_has_no_frames() {
         let (w, h) = (900, 300);
-        let found = detect(&vec![0u16; w * h * 3], w, h, 400);
+        let found = detect(&vec![0u16; w * h * 3], w, h, 400, Format::Mm35);
         assert!(found.frames.is_empty());
         assert!(found.bases.is_empty());
     }

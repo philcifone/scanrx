@@ -24,7 +24,8 @@
     min: number;
     max: number;
     step: number;
-    /** The default: where the tick sits, and what reset and peek show. */
+    /** The reset value (the level above's, or the default): where the tick
+     *  sits, and what reset and peek show. */
     fallback: number;
     /** The frame has this setting of its own (a dot by the name). */
     own?: boolean;
@@ -104,7 +105,7 @@
     class:own
     class:moved
     class:peeking={peeked !== null}
-    title="Hold to see the default"
+    title="Hold to see the reset value"
     {@attach hold(peek, { onend: unpeek })}>{label}</span
   >
   <span class="wrap">
@@ -123,7 +124,7 @@
       onpointerup={release}
       onpointercancel={release}
       aria-label={label}
-      title="Double tap for the default"
+      title="Double tap to reset"
     />
     <!-- The thumb is 22 px wide, so its centre runs from 11 px to 100% - 11 px. -->
     <span class="tick" style:left="calc(11px + (100% - 22px) * {fraction(fallback)})" aria-hidden="true"></span>

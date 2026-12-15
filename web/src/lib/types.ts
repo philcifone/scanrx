@@ -1,6 +1,8 @@
 // Shapes the server sends and takes (crates/scanrx/src/api.rs, docs.rs,
 // browse.rs, and rx-film's Conversion). Keep in step with the Rust.
 
+import type { FilmFormat } from './formats';
+
 export interface Entry {
   name: string;
   path: string;
@@ -23,33 +25,44 @@ export interface DocInfo {
   height: number;
 }
 
-/** rx-film's Conversion. */
+export type RGB = [number, number, number];
+
+/** Each channel's ends, as linear light (rx-film's Ends): the negative's
+ *  clearest part (the scene's shadows) and its densest (the highlights). */
+export interface Ends {
+  clear: RGB;
+  dense: RGB;
+}
+
+/** rx-film's Conversion: the lab's controls. */
 export interface Conversion {
   film: 'negative' | 'positive';
   method: 'density' | 'invert';
   source_gamma: number;
   /** The film base as linear light; null to estimate it. */
-  base: [number, number, number] | null;
+  base: RGB | null;
   contrast: number;
   bw: boolean;
-  mix: [number, number, number];
+  mix: RGB;
+  /** Whose statistics set the ends: each frame's own, or the roll's. */
+  balance: 'frame' | 'roll';
+  /** Each channel's ends set by hand; null to find them. */
+  ends: Ends | null;
+  /** The print's density, in density units: plus is darker, 0.3 a stop. */
+  density: number;
+  /** The print's cyan, magenta and yellow, in density units. */
+  cmy: RGB;
 }
 
-/** The rx-develop tools after conversion (docs.rs, Develop). */
-export interface Develop {
-  exposure: number;
-  temperature: number;
-  tint: number;
-  highlights: number;
-  shadows: number;
-  whites: number;
-  blacks: number;
+/** What a render's conversion used (the X-Conversion header). */
+export interface Used {
+  base: RGB | null;
+  ends: Ends | null;
 }
 
-/** A frame's or file's settings: how it converts, develops and turns. */
+/** A frame's or file's settings: how it converts and turns. */
 export interface Settings {
   conversion: Conversion;
-  develop: Develop;
   /** Quarter turns clockwise, 0 to 3, then a left-right flip. */
   turns: number;
   flip: boolean;
@@ -95,6 +108,8 @@ export interface ScannerStatus {
 export interface ScanSettings {
   version: number;
   film: 'color' | 'bw' | 'slide';
+  /** The film's format (lib/formats.ts). */
+  film_format: FilmFormat;
   dpi: number;
   /** What a scan writes. */
   output: Output;
@@ -124,8 +139,11 @@ export function defaultSettings(): Settings {
       contrast: 1.0,
       bw: false,
       mix: [0.2126, 0.7152, 0.0722],
+      balance: 'frame',
+      ends: null,
+      density: 0,
+      cmy: [0, 0, 0],
     },
-    develop: { exposure: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0 },
     turns: 0,
     flip: false,
   };

@@ -1,8 +1,12 @@
 //! rx-film: turn a scanned negative into a positive (ScanRx SPEC 5).
 //!
 //! Input is an RGB picture at 16 bits a sample, as the scanner (or a file)
-//! gave it. Output is an RGB picture at 16 bits in sRGB, ready for
-//! `rx-develop`'s tools and for export.
+//! gave it. Output is an RGB picture at 16 bits in sRGB, ready for export.
+//!
+//! The controls are a film lab's: the film base, each channel's ends (where
+//! the negative's clearest and densest parts land), contrast, and the
+//! print's density and color as density offsets, as a lab printer's density
+//! and C, M, Y keys.
 //!
 //! Every step is a curve applied to each channel on its own, once the
 //! picture's statistics are known (where its shadows and highlights fall).
@@ -23,7 +27,8 @@
 //!   channel, gamma-encoded, is turned upside down and auto-leveled between
 //!   its own darkest and lightest values.
 //!
-//! A positive (slide film) is passed through, only decoded to linear light.
+//! A positive (slide film) is passed through, only decoded to linear light
+//! (and given the print's density and color).
 
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +50,27 @@ const BORDER: f64 = 0.05;
 /// The range of the rebuilt scene, as a power of ten (2.0 is 100:1, about
 /// 6.6 stops), at contrast 1. A print from a negative shows about this.
 const SCENE_RANGE: f64 = 2.0;
+
+/// Whose statistics set each channel's ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Balance {
+    /// Each frame's own: every frame fills the range, whatever its scene.
+    #[default]
+    Frame,
+    /// The roll's, measured over all its frames by the caller: frames keep
+    /// their differences (a dark scene stays dark, a sunset warm).
+    Roll,
+}
+
+/// Each channel's ends, as linear light from 0 to 1: `clear`, the
+/// negative's clearest part (the scene's shadows), and `dense`, its densest
+/// (the highlights). Between them is the range the conversion stretches.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ends {
+    pub clear: [f64; 3],
+    pub dense: [f64; 3],
+}
 
 /// What kind of film was scanned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -85,6 +111,19 @@ pub struct Conversion {
     pub bw: bool,
     /// The B&W mix: each channel's weight (they needn't add up to 1).
     pub mix: [f64; 3],
+    /// Whose statistics set the ends when `ends` is None (the caller
+    /// passes the roll's for [`Balance::Roll`]).
+    pub balance: Balance,
+    /// Each channel's ends, set by hand or resolved; None: found from the
+    /// picture's statistics.
+    pub ends: Option<Ends>,
+    /// The print's density, in density units (log10): plus is a denser,
+    /// darker print, as on a lab printer; 0.3 is about a stop.
+    pub density: f64,
+    /// The print's color: cyan, magenta and yellow, each in density units.
+    /// Plus is more of that color in the picture (less red, green or blue
+    /// light).
+    pub cmy: [f64; 3],
 }
 
 impl Default for Conversion {
@@ -98,6 +137,10 @@ impl Default for Conversion {
             bw: false,
             // Luminance weights (Rec. 709): an ordinary panchromatic look.
             mix: [0.2126, 0.7152, 0.0722],
+            balance: Balance::Frame,
+            ends: None,
+            density: 0.0,
+            cmy: [0.0; 3],
         }
     }
 }
@@ -133,6 +176,26 @@ impl Stats {
             count += (x1 - x0) as u64;
         }
         Stats { hist, count }
+    }
+
+    /// Add another picture's samples: the statistics of both together, as
+    /// for a roll's frames.
+    pub fn merge(&mut self, other: &Stats) {
+        for c in 0..3 {
+            for (a, b) in self.hist[c].iter_mut().zip(&other.hist[c]) {
+                *a += b;
+            }
+        }
+        self.count += other.count;
+    }
+
+    /// Each channel's ends found here: its clearest and densest values,
+    /// leaving out [`CLIP`] of the samples at each end.
+    pub fn ends(&self, source_gamma: f64) -> Ends {
+        Ends {
+            clear: std::array::from_fn(|c| linear(self.percentile(c, 1.0 - CLIP), source_gamma)),
+            dense: std::array::from_fn(|c| linear(self.percentile(c, CLIP), source_gamma)),
+        }
     }
 
     /// The sample below which `share` of channel `c`'s samples lie.
@@ -207,28 +270,69 @@ pub struct Prepared {
     mix: Option<[f32; 3]>,
 }
 
+/// `conv` with what it leaves to the picture filled in from `stats`: the
+/// film base and each channel's ends. What [`prepare`] runs, and what a
+/// sidecar records, so the same positive can be made again.
+pub fn resolve(conv: &Conversion, stats: &Stats) -> Conversion {
+    let gamma = conv.source_gamma.clamp(0.5, 3.0);
+    Conversion {
+        base: Some(conv.base.unwrap_or_else(|| stats.auto_base(gamma))),
+        ends: Some(conv.ends.unwrap_or_else(|| stats.ends(gamma))),
+        ..conv.clone()
+    }
+}
+
+/// [`resolve`] for a frame of a roll: with [`Balance::Roll`], what the
+/// conversion leaves to the picture (each channel's ends, and the film base
+/// when none is set) comes from the roll's statistics, so its frames match.
+pub fn resolve_in_roll(conv: &Conversion, stats: &Stats, roll: Option<&Stats>) -> Conversion {
+    match roll {
+        Some(roll) if conv.balance == Balance::Roll => {
+            let whole = resolve(conv, roll);
+            resolve(
+                &Conversion {
+                    ends: whole.ends,
+                    base: whole.base,
+                    ..conv.clone()
+                },
+                stats,
+            )
+        }
+        _ => resolve(conv, stats),
+    }
+}
+
 /// Build the tables for `conv` on a picture with these statistics.
 pub fn prepare(conv: &Conversion, stats: &Stats) -> Prepared {
+    // Invert treats a picked base as the clear end; resolving fills one in.
+    let picked = conv.base.is_some();
+    let conv = resolve(conv, stats);
     let gamma = conv.source_gamma.clamp(0.5, 3.0);
     let contrast = conv.contrast.clamp(0.25, 4.0);
-    let base = conv.base.unwrap_or_else(|| stats.auto_base(gamma));
+    let base = conv.base.expect("resolved");
+    let ends = conv.ends.expect("resolved");
+    // The print: density and color as a gain on each channel's light.
+    let gain: [f64; 3] =
+        std::array::from_fn(|c| 10f64.powf(-(conv.density + conv.cmy[c]).clamp(-3.0, 3.0)));
     let to_light = std::array::from_fn(|c| {
-        // The channel's ends: its densest part (the scene's highlights,
-        // low samples) and its clearest (the shadows, high samples).
-        let dense = stats.percentile(c, CLIP);
-        let clear = stats.percentile(c, 1.0 - CLIP);
-        match (conv.film, conv.method) {
+        let light = match (conv.film, conv.method) {
             (Film::Positive, _) => table(|v| linear(v, gamma)),
-            (Film::Negative, Method::Density) => density_table(
+            (Film::Negative, Method::Density) => {
+                density_table(base[c], ends.dense[c], ends.clear[c], gamma, contrast)
+            }
+            (Film::Negative, Method::Invert) => invert_table(
                 base[c],
-                linear(dense, gamma),
-                linear(clear, gamma),
+                ends.dense[c],
+                ends.clear[c],
+                picked,
                 gamma,
                 contrast,
             ),
-            (Film::Negative, Method::Invert) => {
-                invert_table(base[c], dense, clear, conv.base.is_some(), gamma, contrast)
-            }
+        };
+        if gain[c] == 1.0 {
+            light
+        } else {
+            light.into_iter().map(|l| l * gain[c] as f32).collect()
         }
     });
     let mix = conv.bw.then(|| {
@@ -269,21 +373,17 @@ fn density_table(base: f64, dense: f64, clear: f64, gamma: f64, contrast: f64) -
 /// (the base, when one was picked, is the clear end), and auto-level.
 fn invert_table(
     base: f64,
-    dense: u16,
-    clear: u16,
+    dense: f64,
+    clear: f64,
     picked: bool,
     gamma: f64,
     contrast: f64,
 ) -> Vec<f32> {
     // Gamma 2.2 is how a person would see the scan on screen, which is
     // where this method is usually done by hand.
-    let encode = |t: f64| t.powf(1.0 / 2.2);
-    let top = if picked {
-        encode(base)
-    } else {
-        encode(linear(clear, gamma))
-    };
-    let bottom = encode(linear(dense, gamma)).min(top - 1e-3);
+    let encode = |t: f64| t.max(0.0).powf(1.0 / 2.2);
+    let top = if picked { encode(base) } else { encode(clear) };
+    let bottom = encode(dense).min(top - 1e-3);
     table(|v| {
         let p = ((top - encode(linear(v, gamma))) / (top - bottom)).clamp(0.0, 1.0);
         srgb_to_linear(p.powf(1.0 / contrast))
@@ -453,6 +553,71 @@ mod tests {
         assert_eq!(out[0], 0);
         assert_eq!(out[2], 65535);
         assert!((out[1] as i32 - 32768).abs() < 1200, "{}", out[1]);
+    }
+
+    #[test]
+    fn resolve_fills_in_base_and_ends_and_keeps_what_was_set() {
+        let n = 32;
+        let (neg, base) = ramp_negative(n);
+        let stats = Stats::of(&neg, n, n);
+        let r = resolve(&Conversion::default(), &stats);
+        let ends = r.ends.unwrap();
+        for c in 0..3 {
+            assert!(
+                ends.clear[c] > ends.dense[c],
+                "clear film lets more light through"
+            );
+        }
+        // Resolved, it converts exactly as before.
+        let mut a = vec![0u16; neg.len()];
+        let mut b = vec![0u16; neg.len()];
+        prepare(&Conversion::default(), &stats).apply(&neg, &mut a);
+        prepare(&r, &stats).apply(&neg, &mut b);
+        assert_eq!(a, b);
+        // What was set stays.
+        let set = Conversion {
+            base: Some(base),
+            ..Default::default()
+        };
+        assert_eq!(resolve(&set, &stats).base, Some(base));
+    }
+
+    #[test]
+    fn merged_stats_count_both_pictures() {
+        let a = Stats::of(&[0u16, 0, 0], 1, 1);
+        let mut m = Stats::of(&[65535u16, 65535, 65535], 1, 1);
+        m.merge(&a);
+        let e = m.ends(1.0);
+        assert_eq!(e.dense, [0.0; 3]);
+        assert_eq!(e.clear, [1.0; 3]);
+    }
+
+    #[test]
+    fn density_darkens_and_cyan_takes_red_away() {
+        let n = 32;
+        let (neg, _) = ramp_negative(n);
+        let plain = convert(&Conversion::default(), &neg, n);
+        let denser = convert(
+            &Conversion {
+                density: 0.3,
+                ..Default::default()
+            },
+            &neg,
+            n,
+        );
+        let cyan = convert(
+            &Conversion {
+                cmy: [0.2, 0.0, 0.0],
+                ..Default::default()
+            },
+            &neg,
+            n,
+        );
+        let mid = n / 2;
+        let (p, d, c) = (at(&plain, n, mid), at(&denser, n, mid), at(&cyan, n, mid));
+        assert!((0..3).all(|i| d[i] < p[i]), "{d:?} isn't darker than {p:?}");
+        assert!(c[0] < p[0], "less red");
+        assert_eq!((c[1], c[2]), (p[1], p[2]), "green and blue as they were");
     }
 
     #[test]

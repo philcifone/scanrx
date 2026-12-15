@@ -1,24 +1,29 @@
-<!-- ScanRx's one screen, the Bench (SPEC 8; docs/options/main-screen option
-     A, docs/options/frames option A with C's crop): the holder preview or
-     the open files across the top, the frame view below on a neutral gray
-     stage, and a panel at the right for the scanner and Adjust.
+<!-- ScanRx's one screen, the Bench (SPEC 8; the lab bench,
+     docs/options/lab option A): a view bar, one stage, and Adjust.
+
+     Three views of the holder: Holder (every frame as its positive, in
+     place), Strip (one strip, larger) and Frame (one frame, with Crop and
+     per-frame fixes). The view is what Adjust edits: the roll, the strip,
+     the frame. Open files have two: Files and File.
 
      Settings come in levels (lib/roll.ts): the roll, each strip, each
      frame. Each level follows the one above it, except for settings it has
-     of its own; Adjust edits any of them. The holder's frames and the open
-     files are two rolls (files have no strips). The server is told a
-     frame's settings with every render, so it keeps only the pictures. -->
+     of its own. The holder's frames and the open files are two rolls (files
+     have no strips). The server is told a frame's settings with every
+     render, so it keeps only the pictures. Every change to boxes and
+     settings can be undone. -->
 <script lang="ts">
   import {
     ArrowLeftRight,
-    ChevronDown,
     ChevronLeft,
     ChevronRight,
-    ChevronUp,
     Crop,
-    Pipette,
+    FlipHorizontal2,
+    Redo2,
+    RotateCw,
     SquareSplitHorizontal,
     Trash2,
+    Undo2,
     X,
   } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
@@ -27,16 +32,28 @@
   import LiveScan from './components/LiveScan.svelte';
   import NamingDialog from './components/NamingDialog.svelte';
   import WarmBulb from './components/WarmBulb.svelte';
+  import ZoomFrame from './components/ZoomFrame.svelte';
   import ScanSheet from './components/ScanSheet.svelte';
   import OpenDialog from './components/OpenDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import * as api from './lib/api';
+  import { shapeOf, type FilmFormat } from './lib/formats';
+  import { analyse, clipMask, type Histogram } from './lib/histogram';
   import { tip } from './lib/hold';
   import { advance, parseRange } from './lib/names';
   import { follow, own, unturn } from './lib/roll';
-  import { defaultSettings, type DocInfo, type HolderInfo, type ScannerStatus, type ScanSettings, type Settings } from './lib/types';
+  import {
+    defaultSettings,
+    type DocInfo,
+    type HolderInfo,
+    type ScannerStatus,
+    type ScanSettings,
+    type Settings,
+    type Used,
+  } from './lib/types';
 
   type Source = 'holder' | 'files';
+  type View = 'holder' | 'strip' | 'frame';
 
   // ---- The two rolls: the holder's frames and the open files -------------
 
@@ -59,7 +76,6 @@
   let files = $state<FileItem[]>([]);
   let currentFile = $state<number | null>(null);
 
-  /** The frames in reading order: by strip, then along it. */
   /** Strips lying reversed in the holder (turned 180 degrees, or flipped):
    *  their frames count from the right, on the holder's labels, in the
    *  Scan sheet's names and for Previous and Next. */
@@ -73,7 +89,7 @@
   const frame = $derived(frames.find((f) => f.id === currentFrame) ?? null);
   const file = $derived(files.find((f) => f.info.id === currentFile) ?? null);
 
-  /** The settings of what the frame view shows. */
+  /** The settings of the chosen frame (or file). */
   const shownSettings = $derived(
     source === 'holder' ? (frame ? frameSettings[frame.id] : null) : (file?.settings ?? null),
   );
@@ -95,7 +111,7 @@
 
   // A change to a roll reaches its frames (lib/roll.ts, follow). The roll
   // as it was is kept here, outside the page's state.
-  const before: Record<Source, Settings> = { holder: defaultSettings(), files: defaultSettings() };
+  let before: Record<Source, Settings> = { holder: defaultSettings(), files: defaultSettings() };
   $effect(() => {
     for (const src of ['holder', 'files'] as const) {
       const now = $state.snapshot(rolls[src]);
@@ -125,20 +141,12 @@
     }
   });
 
-  /** Frames with settings of their own, for the dot on the strip. */
+  /** Frames with settings of their own, for the dot on the holder. */
   const marks = $derived(
     Object.fromEntries(
       frames.map((f) => [f.id, frameSettings[f.id] ? own(frameSettings[f.id], parentOf(f)).length > 0 : false]),
     ),
   );
-
-  /** The holder (or files) view folded away to a bar, to give the frame
-   *  view its room; remembered in this browser. */
-  let folded = $state(localStorage.getItem('scanrx.folded') === '1');
-  $effect(() => {
-    if (folded) localStorage.setItem('scanrx.folded', '1');
-    else localStorage.removeItem('scanrx.folded');
-  });
 
   /** Ratio: resizing a box keeps its shape; remembered in this browser. On
    *  until turned off, since a frame's shape is the camera's. */
@@ -148,10 +156,23 @@
     else localStorage.setItem('scanrx.ratio', 'free');
   });
 
-  /** Adjust edits the roll, the showing frame's strip, or the frame.
-   *  Open files have no strips: there, Strip means the file. */
-  let chosenTarget = $state<'roll' | 'strip' | 'frame'>('roll');
-  const target = $derived(source === 'files' && chosenTarget === 'strip' ? 'frame' : chosenTarget);
+  // ---- Views ------------------------------------------------------------------
+
+  /** Holder (or Files), Strip, Frame (or File). */
+  let view = $state<View>('holder');
+
+  /** The view is what Adjust edits: the roll, the strip, the frame. Open
+   *  files have no strips: there the view is all files or one file. */
+  const target = $derived<'roll' | 'strip' | 'frame'>(
+    view === 'holder' ? 'roll' : view === 'strip' && source === 'holder' ? 'strip' : 'frame',
+  );
+
+  function setView(v: View) {
+    if (v === 'strip' && source !== 'holder') return;
+    view = v;
+    picking = false;
+    cropping = false;
+  }
 
   /** The settings Adjust and the deck's keys change now. */
   function edited(): Settings | null {
@@ -160,7 +181,7 @@
     return shownSettings;
   }
 
-  /** What the edited level follows, for its dots and "Back to". */
+  /** What the edited level follows, for its dots. */
   const parent = $derived(
     target === 'roll'
       ? null
@@ -177,13 +198,59 @@
     return s && parent ? own(s, parent) : [];
   });
 
-  /** Drop the edited level's own settings: it follows its parent again. */
-  function backToParent() {
-    if (!parent) return;
-    const copy = structuredClone($state.snapshot(parent));
-    if (target === 'strip' && frame) stripSettings[frame.strip] = copy;
-    else if (source === 'holder' && frame) frameSettings[frame.id] = copy;
-    else if (file) file.settings = copy;
+  // The Strip view: the chosen frame's strip, with a little film around it.
+  const strips = $derived([...new Set(frames.map((f) => f.strip))].sort((a, b) => a - b));
+  const stripNo = $derived(frame?.strip ?? strips[0] ?? null);
+  /** The strip's part of the holder: set when the strip is chosen, and
+   *  held while its boxes move, so the view doesn't jump. */
+  let stripRect = $state({ x: 0, y: 0, w: 1, h: 1 });
+  $effect(() => {
+    if (view !== 'strip' || stripNo === null) return;
+    const n = stripNo;
+    void holder?.serial;
+    untrack(() => {
+      const fs = frames.filter((f) => f.strip === n);
+      if (!fs.length) return;
+      const x0 = Math.min(...fs.map((f) => f.x));
+      const x1 = Math.max(...fs.map((f) => f.x + f.w));
+      const y0 = Math.min(...fs.map((f) => f.y));
+      const y1 = Math.max(...fs.map((f) => f.y + f.h));
+      const mx = 0.012;
+      const my = (y1 - y0) * 0.1;
+      const x = Math.max(0, x0 - mx);
+      const y = Math.max(0, y0 - my);
+      stripRect = { x, y, w: Math.min(1, x1 + mx) - x, h: Math.min(1, y1 + my) - y };
+    });
+  });
+
+  /** The strip before or after: its first frame is chosen. */
+  function stepStrip(by: number) {
+    if (stripNo === null) return;
+    const next = strips[strips.indexOf(stripNo) + by];
+    const first = ordered.find((f) => f.strip === next);
+    if (first) currentFrame = first.id;
+  }
+
+  // ---- Rolls, for Balance Roll ----------------------------------------------
+
+  /** Same film: a mixed holder's B&W strip is a roll of its own. */
+  const sameFilm = (a: Settings, b: Settings) =>
+    a.conversion.film === b.conversion.film && a.conversion.bw === b.conversion.bw;
+
+  /** The frames whose statistics set the ends under Balance Roll: the
+   *  included frames of the same film (all of them when none is included);
+   *  none under Balance Frame. */
+  function rollOf(s: Settings): FrameBox[] {
+    if (s.conversion.balance !== 'roll') return [];
+    const same = frames.filter((g) => frameSettings[g.id] && sameFilm(frameSettings[g.id], s));
+    const kept = same.filter((g) => g.keep);
+    return $state.snapshot(kept.length ? kept : same);
+  }
+
+  /** The same for open files: those of the same film. */
+  function fileRollOf(s: Settings): number[] {
+    if (s.conversion.balance !== 'roll') return [];
+    return files.filter((f) => sameFilm(f.settings, s)).map((f) => f.info.id);
   }
 
   // ---- The scanner and the holder -----------------------------------------
@@ -240,12 +307,17 @@
     frameSettings = Object.fromEntries(frames.map((f) => [f.id, structuredClone(roll)]));
     currentFrame = frames[0]?.id ?? null;
     source = 'holder';
+    view = 'holder';
+    // Undo doesn't reach back past a new preview: the old boxes were on
+    // another holder.
+    forget();
   }
 
   async function startPreview() {
     if (scan?.job) return;
     failure = null;
     source = 'holder';
+    view = 'holder';
     cropping = false;
     picking = false;
     try {
@@ -268,7 +340,7 @@
   function openSheet() {
     if (!holder || scan?.job) return;
     void sheet.show(
-      frames.map((f) => ({ ...f, settings: frameSettings[f.id] })),
+      frames.map((f) => ({ ...f, settings: frameSettings[f.id], roll: rollOf(frameSettings[f.id]) })),
       reversed,
     );
   }
@@ -326,10 +398,26 @@
     );
   });
 
+  /** The film's format (Adjust, on the holder's roll): the next preview's
+   *  frame finding and Ratio's shape; remembered in settings.toml. */
+  let filmFormat = $state<FilmFormat>('35mm');
+  $effect(() => {
+    const f = filmFormat;
+    const cfg = untrack(() => scanCfg);
+    if (!cfg || cfg.film_format === f) return;
+    scanCfg = { ...cfg, film_format: f };
+    api.saveScanSettings({ ...cfg, film_format: f }).then(
+      (s) => (scanCfg = s),
+      () => {},
+    );
+  });
+  const formatLabel = $derived(filmFormat === '35mm' ? '35 mm' : filmFormat);
+
   onMount(() => {
     api.scanSettings().then(
       (s) => {
         setRollFilm(s.film);
+        filmFormat = s.film_format;
         scanCfg = s;
       },
       () => {},
@@ -337,40 +425,151 @@
     void poll();
   });
 
+  // ---- Undo -------------------------------------------------------------------
+  //
+  // Every change to the boxes and the settings is a step back. The state is
+  // kept as JSON after each change settles (a slider's drag is one step),
+  // and a step back puts the last one back. A new preview starts afresh.
+
+  /** What undo puts back. */
+  function snapshot() {
+    return {
+      frames: $state.snapshot(frames),
+      frameSettings: $state.snapshot(frameSettings),
+      stripSettings: $state.snapshot(stripSettings),
+      rolls: $state.snapshot(rolls),
+      files: Object.fromEntries(files.map((f) => [f.info.id, $state.snapshot(f.settings)])),
+    };
+  }
+  type Snapshot = ReturnType<typeof snapshot>;
+
+  let past = $state<string[]>([]);
+  let future = $state<string[]>([]);
+  /** The state as it last settled, and what it held (the open files and
+   *  the holder): a change of those starts a new history, not a step. */
+  let settled = '';
+  let settledOf = '';
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  /** The most steps kept. */
+  const DEPTH = 100;
+
+  $effect(() => {
+    const now = JSON.stringify(snapshot());
+    const of = `${holder?.serial ?? 0}:${files.map((f) => f.info.id).join(',')}`;
+    untrack(() => {
+      if (now === settled) return;
+      // Nothing to undo before there is anything to work on, or when the
+      // holder or the open files changed.
+      if (!settled || of !== settledOf || (!holder && !files.length)) {
+        settled = now;
+        settledOf = of;
+        return;
+      }
+      clearTimeout(settling);
+      settling = setTimeout(() => {
+        past = [...past.slice(1 - DEPTH), settled];
+        future = [];
+        settled = now;
+      }, 350);
+    });
+  });
+
+  /** Make a change still settling a step of its own, now. */
+  function flush() {
+    if (settling === undefined) return;
+    clearTimeout(settling);
+    settling = undefined;
+    const now = JSON.stringify(snapshot());
+    if (now !== settled) {
+      past = [...past.slice(1 - DEPTH), settled];
+      future = [];
+      settled = now;
+    }
+  }
+
+  function forget() {
+    clearTimeout(settling);
+    settling = undefined;
+    past = [];
+    future = [];
+    settled = '';
+  }
+
+  /** Put a kept state back, and choose a box it brings back. */
+  function restore(json: string) {
+    const s = JSON.parse(json) as Snapshot;
+    const had = new Set(frames.map((f) => f.id));
+    frames = s.frames;
+    frameSettings = s.frameSettings;
+    stripSettings = s.stripSettings;
+    rolls = s.rolls;
+    for (const f of files) if (s.files[f.info.id]) f.settings = s.files[f.info.id];
+    // The follow effects see no change: what they compare with is put back
+    // too, so nothing spreads from the old values.
+    before = structuredClone(s.rolls);
+    beforeStrip = structuredClone(s.stripSettings);
+    settled = json;
+    const back = frames.find((f) => !had.has(f.id));
+    if (back) currentFrame = back.id;
+    else if (!frames.some((f) => f.id === currentFrame)) currentFrame = ordered[0]?.id ?? null;
+  }
+
+  function undo() {
+    flush();
+    const prev = past.at(-1);
+    if (prev === undefined) return;
+    future = [...future, settled];
+    past = past.slice(0, -1);
+    restore(prev);
+    toast = null;
+  }
+
+  function redo() {
+    flush();
+    const next = future.at(-1);
+    if (next === undefined) return;
+    past = [...past, settled];
+    future = future.slice(0, -1);
+    restore(next);
+  }
+
+  /** A short notice at the stage's foot, with Undo (a box removed). */
+  let toast = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string) {
+    toast = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 6000);
+  }
+
   // ---- The phone's bottom sheet ----------------------------------------------
   //
   // glitchRx's (App.svelte there): on an upright phone the panel is a sheet
-  // under the frame view. Its grabber follows the finger, the frame view
-  // growing or shrinking with it; on release it eases to the nearest of
-  // three places: pulled up, resting, or down to just its grabber. A tap
-  // pulls it up or lets it back down; from down, it brings it back.
+  // under the stage. Its grabber follows the finger, the stage growing or
+  // shrinking with it; on release it eases to the nearest of three places:
+  // pulled up, resting, or down to just its grabber. A tap pulls it up or
+  // lets it back down; from down, it brings it back.
   //
-  // Places are the frame view's share of the frame view and sheet together,
-  // in fr out of 100, which is how the rows are written in the styles.
+  // Places are the stage's share of the stage and sheet together, in fr out
+  // of 100, which is how the rows are written in the styles.
 
   type Place = 'expanded' | 'normal' | 'down';
-  // With the holder folded away there is more room, and the frame keeps a
-  // good part of it even with the sheet pulled up.
-  const SHARES: Record<'open' | 'folded', Record<Place, number>> = {
-    open: { expanded: 22, normal: 52, down: 100 },
-    folded: { expanded: 40, normal: 58, down: 100 },
-  };
-  const SHARE = $derived(SHARES[folded ? 'folded' : 'open']);
+  const SHARE: Record<Place, number> = { expanded: 30, normal: 56, down: 100 };
   const ORDER: Place[] = ['expanded', 'normal', 'down'];
   const SWIPE = 36;
   const TAP = 6;
   let place = $state<Place>('normal');
   let grab: { y: number; from: Place; share: number; span: number } | null = null;
-  /** The frame view's share while a finger drags the sheet. */
+  /** The stage's share while a finger drags the sheet. */
   let dragShare = $state<number | null>(null);
 
   function grabDown(e: PointerEvent) {
     const handle = e.currentTarget as HTMLElement;
-    const frameBox = document.querySelector('.bench > .frame')?.getBoundingClientRect();
+    const stageBox = document.querySelector('.bench > .stage')?.getBoundingClientRect();
     const sheetBox = handle.closest('.panel')?.getBoundingClientRect();
-    if (!frameBox || !sheetBox) return;
-    const span = frameBox.height + sheetBox.height;
-    grab = { y: e.clientY, from: place, share: (frameBox.height / span) * 100, span };
+    if (!stageBox || !sheetBox) return;
+    const span = stageBox.height + sheetBox.height;
+    grab = { y: e.clientY, from: place, share: (stageBox.height / span) * 100, span };
     handle.setPointerCapture(e.pointerId);
   }
 
@@ -415,11 +614,12 @@
   let openDialog: OpenDialog;
 
   /** Open files one after another, so each shows as soon as it is read.
-   *  Each starts with the files' roll. */
+   *  Each starts with the files' roll; the first shows in the File view. */
   async function openPaths(paths: string[]) {
     failure = null;
     opening += paths.length;
     source = 'files';
+    view = 'frame';
     for (const path of paths) {
       try {
         const info = await api.open(path);
@@ -441,6 +641,11 @@
     if (currentFile === id) currentFile = files[Math.min(i, files.length - 1)]?.info.id ?? null;
   }
 
+  function setSource(s: Source) {
+    source = s;
+    if (s === 'files' && view === 'strip') view = 'frame';
+  }
+
   // ---- Frame keys -------------------------------------------------------------
 
   /** Show the negative as it is, rather than converted. */
@@ -451,6 +656,7 @@
   let picking = $state(false);
   /** The Crop view: the frame's box, zoomed in on the holder. */
   let cropping = $state(false);
+  let zoomFrame = $state<ZoomFrame>();
   /** The Crop view's part of the holder, fixed while it is open so the
    *  view holds still as the box's edges move. */
   let cropView = $state({ x: 0, y: 0, w: 1, h: 1 });
@@ -468,6 +674,7 @@
       h: Math.min(1 - y, frame.h * (1 + 2 * m)),
     };
     picking = false;
+    view = 'frame';
     cropping = true;
   }
 
@@ -478,23 +685,44 @@
     untrack(() => (cropping = false));
   });
 
-  function rotate() {
+  /** A quarter turn right (R) or left (Shift+R), for the level the view edits. */
+  function rotate(by: 1 | -1) {
     const s = edited();
-    if (s) s.turns = (s.turns + 1) % 4;
+    if (s) s.turns = (s.turns + 4 + by) % 4;
+  }
+
+  /** The Strip view's Turn: end over end, for a strip loaded upside down. */
+  function turnStrip() {
+    const s = frame ? stripSettings[frame.strip] : null;
+    if (s) s.turns = (s.turns + 2) % 4;
+  }
+
+  /** The Strip view's Flip: left to right, for a strip loaded emulsion up. */
+  function flipStrip() {
+    const s = frame ? stripSettings[frame.strip] : null;
+    if (s) s.flip = !s.flip;
   }
 
   function setKeep(keep: boolean) {
     if (frame) frame.keep = keep;
   }
 
+  /** Include (or skip) every frame on the holder. */
+  function includeAll(keep: boolean) {
+    for (const f of frames) f.keep = keep;
+  }
+
   function deleteFrame() {
     if (!frame) return;
+    const name = label(frame, frames, reversed);
     const i = ordered.findIndex((f) => f.id === frame.id);
     const id = frame.id;
     frames = frames.filter((f) => f.id !== id);
     delete frameSettings[id];
     const rest = ordered.filter((f) => f.id !== id);
     currentFrame = rest[Math.min(i, rest.length - 1)]?.id ?? null;
+    cropping = false;
+    say(`Box ${name} removed`);
   }
 
   /** The film base from a point of the holder (shares of it). */
@@ -505,16 +733,11 @@
     s.conversion.base = await api.holderBase(x, y);
   }
 
-  /** The film base from a click on the frame view's picture. */
-  async function pickOnFrame(e: MouseEvent) {
+  /** The film base from a tap on the Frame view's picture, at a point of
+   *  it (0 to 1, as shown: turned and flipped). */
+  async function pickOnFrame(x: number, y: number) {
     if (!picking || !shownSettings) return;
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const [u, v] = unturn(
-      (e.clientX - r.left) / r.width,
-      (e.clientY - r.top) / r.height,
-      shownSettings.turns,
-      shownSettings.flip,
-    );
+    const [u, v] = unturn(x, y, shownSettings.turns, shownSettings.flip);
     if (source === 'holder' && frame) {
       await pickOnHolder(frame.x + u * frame.w, frame.y + v * frame.h);
     } else if (file) {
@@ -527,34 +750,41 @@
   // ---- Rendering --------------------------------------------------------------
 
   let frameUrl = $state<string | null>(null);
+  /** The shown render itself, for its histogram. */
+  let frameBlob = $state.raw<Blob | null>(null);
   let negativeUrl = $state<string | null>(null);
   let rendering = $state(false);
+  /** What the shown frame's conversion used: its base and channel ends. */
+  let used = $state<Used | null>(null);
 
-  /** One render in flight at a time; a change while it runs is rendered
-   *  when it returns, so a moving slider or box never queues a backlog. */
-  let inFlight = false;
-  let pending: (() => Promise<void>) | null = null;
-
-  function schedule(job: () => Promise<void>) {
-    pending = job;
-    if (!inFlight) void drain();
-  }
-
-  async function drain() {
-    while (pending) {
-      const job = pending;
-      pending = null;
-      inFlight = true;
-      rendering = true;
-      try {
-        await job();
-      } catch (e) {
-        failure = e instanceof Error ? e.message : String(e);
+  /** One job in flight at a time per queue; a change while it runs is
+   *  done when it returns, so a moving slider or box never queues a
+   *  backlog. */
+  function queue(busy: (b: boolean) => void) {
+    let inFlight = false;
+    let pending: (() => Promise<void>) | null = null;
+    async function drain() {
+      while (pending) {
+        const job = pending;
+        pending = null;
+        inFlight = true;
+        busy(true);
+        try {
+          await job();
+        } catch (e) {
+          failure = e instanceof Error ? e.message : String(e);
+        }
+        inFlight = false;
       }
-      inFlight = false;
+      busy(false);
     }
-    rendering = false;
+    return (job: () => Promise<void>) => {
+      pending = job;
+      if (!inFlight) void drain();
+    };
   }
+  const schedule = queue((b) => (rendering = b));
+  const scheduleContact = queue(() => {});
 
   /** What the latest render was for, so a late one for another frame is dropped. */
   let shownKey: string | null = null;
@@ -564,39 +794,178 @@
     return URL.createObjectURL(blob);
   }
 
-  // Render what the frame view shows whenever it or its settings change:
-  // a frame (its box too, as it is dragged) or an open file.
+  // Render the chosen frame (or file) whenever it or its settings change:
+  // shown in the Frame view, and its histogram and ends in Adjust.
   $effect(() => {
     const negative = showNegative;
-    const both = split && !negative;
     if (source === 'holder' && frame && shownSettings) {
       const box = $state.snapshot(frame);
       const s = $state.snapshot(shownSettings);
+      const roll = rollOf(shownSettings);
       const key = `f${box.id}`;
       shownKey = key;
       schedule(async () => {
-        const blob = await api.renderFrame(box, s, negative);
-        const neg = both ? await api.renderFrame(box, s, true) : null;
+        const r = await api.renderFrame(box, s, negative, roll);
         if (shownKey !== key) return;
-        frameUrl = swap(frameUrl, blob);
-        if (neg) negativeUrl = swap(negativeUrl, neg);
+        frameUrl = swap(frameUrl, r.blob);
+        frameBlob = r.blob;
+        if (r.used) used = r.used;
       });
     } else if (source === 'files' && file) {
       const id = file.info.id;
       const s = $state.snapshot(file.settings);
+      const roll = fileRollOf(file.settings);
       const key = `d${id}`;
       shownKey = key;
       schedule(async () => {
-        const blob = await api.render(id, s, negative);
-        const neg = both ? await api.render(id, s, true) : null;
+        const r = await api.render(id, s, negative, roll);
         if (shownKey !== key) return;
-        frameUrl = swap(frameUrl, blob);
-        if (neg) negativeUrl = swap(negativeUrl, neg);
+        frameUrl = swap(frameUrl, r.blob);
+        frameBlob = r.blob;
+        if (r.used) used = r.used;
       });
     } else {
       shownKey = null;
       frameUrl = null;
+      frameBlob = null;
+      used = null;
     }
+  });
+
+  // The negative, for the side-by-side view: rendered when it is on and
+  // the negative isn't the current one. It depends only on the box, the
+  // turn and how the file stores light.
+  const scheduleNegative = queue(() => {});
+  let negativeFor = '';
+  const negativeSig = $derived(
+    source === 'holder' && frame && shownSettings
+      ? JSON.stringify(['f', frame.id, frame.x, frame.y, frame.w, frame.h, shownSettings.turns, shownSettings.flip])
+      : source === 'files' && file
+        ? JSON.stringify(['d', file.info.id, file.settings.turns, file.settings.flip, file.settings.conversion.source_gamma])
+        : null,
+  );
+  $effect(() => {
+    const sig = negativeSig;
+    if (!sig || !split || showNegative || sig === negativeFor) return;
+    const box = frame && source === 'holder' ? $state.snapshot(frame) : null;
+    const s = $state.snapshot(shownSettings!);
+    const id = file?.info.id;
+    scheduleNegative(async () => {
+      const r = box ? await api.renderFrame(box, s, true, []) : await api.render(id!, s, true, []);
+      if (negativeSig !== sig) return;
+      negativeUrl = swap(negativeUrl, r.blob);
+      negativeFor = sig;
+    });
+  });
+  /** The negative, when it is the shown frame's. */
+  const currentNegative = $derived(negativeUrl && negativeFor === negativeSig ? negativeUrl : null);
+
+  // The default look, while the picture is held: the same film, base, turn
+  // and Balance, with the look's settings (Density, Contrast, C/M/Y, the
+  // ends, the B&W mix) at their defaults. So a hold shows what the edits did.
+  let holding = $state(false);
+  let defaultUrl = $state<string | null>(null);
+  const scheduleDefault = queue(() => {});
+  let defaultFor = '';
+  /** Settings with the look at its defaults. */
+  function defaultLook(s: Settings): Settings {
+    const d = defaultSettings().conversion;
+    return {
+      ...s,
+      conversion: { ...s.conversion, density: d.density, contrast: d.contrast, cmy: [...d.cmy], ends: null, mix: [...d.mix] },
+    };
+  }
+  const defaultSig = $derived(
+    source === 'holder' && frame && shownSettings
+      ? JSON.stringify(['f', $state.snapshot(frame), defaultLook($state.snapshot(shownSettings)), rollOf(shownSettings)])
+      : source === 'files' && file
+        ? JSON.stringify(['d', file.info.id, defaultLook($state.snapshot(file.settings)), fileRollOf(file.settings)])
+        : null,
+  );
+  $effect(() => {
+    const sig = defaultSig;
+    if (!sig || !holding || sig === defaultFor) return;
+    untrack(() => {
+      const box = frame && source === 'holder' ? $state.snapshot(frame) : null;
+      const s = defaultLook($state.snapshot(shownSettings!));
+      const roll = box ? rollOf(shownSettings!) : [];
+      const fileRoll = file ? fileRollOf(file.settings) : [];
+      const id = file?.info.id;
+      scheduleDefault(async () => {
+        const r = box ? await api.renderFrame(box, s, false, roll) : await api.render(id!, s, false, fileRoll);
+        if (defaultSig !== sig) return;
+        defaultUrl = swap(defaultUrl, r.blob);
+        defaultFor = sig;
+      });
+    });
+  });
+  /** The default look, when it is the shown frame's. */
+  const currentDefault = $derived(defaultUrl && defaultFor === defaultSig ? defaultUrl : null);
+
+  // The Holder and Strip views show every frame as its positive, in place
+  // (the contact render), whenever the boxes or their settings change.
+  let contactUrl = $state<string | null>(null);
+  let contactSerial = 0;
+  $effect(() => {
+    if (source !== 'holder' || !holder || view === 'frame' || showNegative || scan?.job) return;
+    const serial = holder.serial;
+    const list = frames
+      .filter((f) => frameSettings[f.id])
+      .map((f) => ({ box: $state.snapshot(f), settings: $state.snapshot(frameSettings[f.id]), roll: rollOf(frameSettings[f.id]) }));
+    scheduleContact(async () => {
+      const blob = await api.contact(list);
+      if (holder?.serial !== serial) return;
+      contactUrl = swap(contactUrl, blob);
+      contactSerial = serial;
+    });
+  });
+  /** The holder's picture for the Holder and Strip views. */
+  const holderSrc = $derived(
+    holder
+      ? !showNegative && contactUrl && contactSerial === holder.serial
+        ? contactUrl
+        : api.holderImageUrl(holder.serial)
+      : '',
+  );
+
+  // The shown frame's histogram, from its render.
+  let hist = $state<Histogram | null>(null);
+  $effect(() => {
+    const blob = frameBlob;
+    if (!blob || showNegative) {
+      hist = null;
+      return;
+    }
+    analyse(blob).then(
+      (h) => {
+        if (frameBlob === blob) hist = h;
+      },
+      () => {},
+    );
+  });
+
+  // Where the frame clips, over the picture in the Frame view, while the
+  // histogram's corners say so.
+  let showClipped = $state(false);
+  let clipUrl = $state<string | null>(null);
+  $effect(() => {
+    const blob = frameBlob;
+    const on = showClipped && view === 'frame' && !showNegative && !split && !cropping;
+    untrack(() => {
+      if (!on || !blob) {
+        if (clipUrl) URL.revokeObjectURL(clipUrl);
+        clipUrl = null;
+        return;
+      }
+      clipMask(blob).then(
+        (mask) => {
+          if (frameBlob !== blob || !showClipped) return URL.revokeObjectURL(mask);
+          if (clipUrl) URL.revokeObjectURL(clipUrl);
+          clipUrl = mask;
+        },
+        () => {},
+      );
+    });
   });
 
   // ---- Keys -------------------------------------------------------------------
@@ -620,32 +989,39 @@
     return { prev: i > 0, next: i >= 0 && i < list.length - 1 };
   });
 
-  // A swipe across the frame on a touch screen steps, as the arrows do:
-  // mostly sideways, and far enough not to be a tap.
-  let swipeFrom: { x: number; y: number } | null = null;
-  function swipeDown(e: PointerEvent) {
-    swipeFrom = e.pointerType === 'mouse' || picking || cropping ? null : { x: e.clientX, y: e.clientY };
-  }
-  function swipeUp(e: PointerEvent) {
-    if (!swipeFrom) return;
-    const dx = e.clientX - swipeFrom.x;
-    const dy = e.clientY - swipeFrom.y;
-    swipeFrom = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
-  }
-
   function onkeydown(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
-    if (t.closest('input, dialog, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    // Text fields and dialogs keep their own keys, undo included.
+    if (t.closest('input:not([type=range]), dialog, textarea')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      if (e.shiftKey) redo();
+      else undo();
+      e.preventDefault();
+      return;
+    }
+    if (mod && !e.altKey && e.key === 'y') {
+      redo();
+      e.preventDefault();
+      return;
+    }
+    if (mod || e.altKey || t.closest('input')) return;
     const onHolder = source === 'holder' && frame;
     if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === '1') setView('holder');
+    else if (e.key === '2') setView('strip');
+    else if (e.key === '3') setView('frame');
     else if (e.key === 'o') openDialog.show();
     else if (e.key === 'p') void startPreview();
     else if (e.key === 'n') showNegative = !showNegative;
     else if (e.key === 'b') picking = !picking;
-    else if (e.key === 'r') rotate();
+    else if (e.key === 'z' && view === 'frame') zoomFrame?.toggleZoom();
+    else if (e.key === 'r') rotate(1);
+    else if (e.key === 'R') rotate(-1);
     else if (e.key === 'k' && onHolder) setKeep(true);
+    else if (e.key === 'K' && source === 'holder' && holder) includeAll(true);
+    else if (e.key === 'X' && source === 'holder' && holder) includeAll(false);
     else if (e.key === 'l' && onHolder) lock = !lock;
     else if (e.key === 'x' && onHolder) setKeep(false);
     else if (e.key === 'c' && onHolder) cropping ? (cropping = false) : startCrop();
@@ -671,21 +1047,34 @@
             : `${scan.job === 'scan' ? 'Scanning the frames' : 'Previewing the holder'}... ${Math.round(scan.progress * 100)}%`
       : scan?.error
         ? scan.error
-      : opening > 0
-        ? `Reading ${opening} file${opening > 1 ? 's' : ''}...`
-        : failure
-          ? failure
-          : notice
-            ? notice
-            : source === 'holder' && holder
-            ? `${frames.length} frames, ${kept} to scan`
-            : files.length
-              ? `${files.length} open${file ? `: ${file.info.name}, ${file.info.width} x ${file.info.height}` : ''}`
-              : 'Preview the holder, or open negatives to convert them',
+        : opening > 0
+          ? `Reading ${opening} file${opening > 1 ? 's' : ''}...`
+          : failure
+            ? failure
+            : notice
+              ? notice
+              : source === 'holder' && holder
+                ? `${frames.length} frames, ${kept} to scan`
+                : files.length
+                  ? `${files.length} open${file ? `: ${file.info.name}, ${file.info.width} x ${file.info.height}` : ''}`
+                  : 'Preview the holder, or open negatives to convert them',
   );
 
   const shownLabel = $derived(
     source === 'holder' ? (frame ? `Frame ${label(frame, frames, reversed)}` : '') : (file?.info.name ?? ''),
+  );
+
+  /** What the scope chip in Adjust says. */
+  const scopeLabel = $derived(
+    target === 'roll'
+      ? source === 'holder'
+        ? 'Roll'
+        : 'All files'
+      : target === 'strip'
+        ? `Strip ${frame?.strip ?? ''}`
+        : source === 'holder'
+          ? shownLabel
+          : 'This file',
   );
 </script>
 
@@ -709,89 +1098,159 @@
     class="bench"
     class:expanded={place === 'expanded'}
     class:down={place === 'down'}
-    class:folded
     class:grabbing={dragShare !== null}
     style:grid-template-rows={dragRows}
   >
-    <!-- The top strip: the holder preview with its frames, or the open files. -->
-    <section class="strip stage" class:folded aria-label={source === 'holder' ? 'Holder' : 'Open files'}>
-      {#if folded}
-        <!-- Folded: a bar that says what is there; a tap opens it again. -->
-        <button class="unfold" onclick={() => (folded = false)} aria-expanded="false">
-          <span
-            >{source === 'holder'
-              ? scan?.job
-                ? 'Holder: the scanner is working'
-                : holder
-                  ? `Holder: ${frames.length} frame${frames.length === 1 ? '' : 's'}`
-                  : 'Holder: no preview yet'
-              : `Files: ${files.length} open`}</span
+    <!-- The view bar: which view, where in it, the input, and undo. -->
+    <nav class="viewbar" aria-label="Views">
+      <div class="segmented views">
+        <button class:on={view === 'holder'} onclick={() => setView('holder')}
+          title={source === 'holder' ? 'The whole holder: choose frames, set the roll (1)' : 'Every open file (1)'}
+          >{source === 'holder' ? 'Holder' : 'Files'}</button
+        >
+        {#if source === 'holder'}
+          <button class:on={view === 'strip'} onclick={() => setView('strip')} disabled={!frame}
+            title="One strip: turn or flip it, set its frames (2)">Strip</button
           >
-          <ChevronDown size={18} strokeWidth={1.75} />
-        </button>
-      {:else}
-      <!-- Fold the view away (a tab on its bottom edge). -->
-      <button class="fold" onclick={() => (folded = true)} aria-expanded="true" aria-label="Hide the {source === 'holder' ? 'holder' : 'files'}"
-        title="Hide the {source === 'holder' ? 'holder' : 'files'}"><ChevronUp size={16} strokeWidth={2} /></button>
+        {/if}
+        <button class:on={view === 'frame'} onclick={() => setView('frame')} disabled={source === 'holder' ? !frame : !file}
+          title={source === 'holder' ? 'One frame: crop and fix it (3)' : 'One file (3)'}>{source === 'holder' ? 'Frame' : 'File'}</button
+        >
+      </div>
+      {#if view === 'strip' && source === 'holder' && stripNo !== null}
+        <span class="ctx">
+          <button class="icon-btn" onclick={() => stepStrip(-1)} disabled={strips.indexOf(stripNo) <= 0}
+            title="The strip above" aria-label="The strip above"><ChevronLeft size={18} strokeWidth={1.75} /></button
+          >
+          <b>Strip {stripNo}</b><span class="of">&nbsp;of {strips.length}</span>
+          <button class="icon-btn" onclick={() => stepStrip(1)} disabled={strips.indexOf(stripNo) >= strips.length - 1}
+            title="The strip below" aria-label="The strip below"><ChevronRight size={18} strokeWidth={1.75} /></button
+          >
+        </span>
+      {/if}
+      <span class="grow"></span>
       {#if holder && files.length}
         <div class="segmented which">
-          <button class:on={source === 'holder'} onclick={() => (source = 'holder')}>Holder</button>
-          <button class:on={source === 'files'} onclick={() => (source = 'files')}>Files</button>
+          <button class:on={source === 'holder'} onclick={() => setSource('holder')}>Scanner</button>
+          <button class:on={source === 'files'} onclick={() => setSource('files')}>Files</button>
         </div>
       {/if}
-      {#if source === 'holder' && scan?.job}
-        <div class="holder-wrap">
-          <LiveScan status={scan} fit="26vh" oncancel={() => api.cancel()} />
-        </div>
-      {:else if source === 'holder' && holder}
-        <div class="holder-wrap">
-          <Boxes
-            src={api.holderImageUrl(holder.serial)}
-            width={holder.width}
-            height={holder.height}
-            bind:frames
-            bind:current={currentFrame}
-            draw
-            fit="26vh"
-            {marks}
-            {picking}
-            {landing}
-            {reversed}
-            {lock}
-            onpick={pickOnHolder}
-            ondelete={deleteFrame}
-          />
-        </div>
-        {#if picking}<p class="hint">Click clear film: between frames, or the rebate</p>{/if}
-      {:else if source === 'files' && files.length}
-        <ul>
-          {#each files as it (it.info.id)}
-            <li class:cur={it.info.id === currentFile}>
-              <button class="thumb" onclick={() => (currentFile = it.info.id)} title={it.info.name}>
-                <img src={api.thumbUrl(it.info.id)} alt="" />
-                <span class="name">{it.info.name}</span>
-              </button>
-              <button class="close" onclick={() => closeFile(it.info.id)} aria-label="Close {it.info.name}" title="Close">
-                <X size={14} strokeWidth={2} />
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {:else}
-        <div class="empty">
-          <p>{scan?.job ? 'Previewing...' : opening ? 'Reading...' : 'No preview yet'}</p>
-          <div class="actions">
-            <button class="button primary" onclick={startPreview} disabled={!!scan?.job}>Preview the holder</button>
-            <button class="button" onclick={() => openDialog.show()}>Open negatives</button>
-          </div>
-        </div>
-      {/if}
-      {/if}
-    </section>
+      <button {@attach tip} class="icon-btn" onclick={undo} disabled={!past.length} title="Undo (Ctrl+Z)" aria-label="Undo"
+        ><Undo2 size={20} strokeWidth={1.75} /></button
+      >
+      <button {@attach tip} class="icon-btn" onclick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"
+        ><Redo2 size={20} strokeWidth={1.75} /></button
+      >
+    </nav>
 
-    <!-- One frame, as large as fits; or, cropping, its box on the holder. -->
-    <section class="frame stage" aria-label="Frame">
-      {#if source === 'holder' && scan?.job}
+    <section class="stage" aria-label={view === 'frame' ? 'Frame' : view === 'strip' ? 'Strip' : source === 'holder' ? 'Holder' : 'Open files'}>
+      {#if view !== 'frame'}
+        <!-- The Holder (or Files) and Strip views. -->
+        {#if source === 'holder' && scan?.job}
+          <div class="fit">
+            <LiveScan status={scan} fit="100cqh" oncancel={() => api.cancel()} />
+          </div>
+          <div class="under words">
+            {#if scan.job === 'scan' && scan.phase !== 'warming'}
+              <p class="say">{scan.phase === 'writing' ? 'Writing the files' : 'Scanning the frames'}</p>
+              {#if scan.files.length}<p class="dim">{scan.files[scan.files.length - 1]}</p>{/if}
+            {:else if scan.phase === 'warming'}
+              <p class="say warm"><WarmBulb size={24} /> The lamp is warming up</p>
+              <p class="dim">About 25 seconds before it starts to move. The V600 does this before every scan.</p>
+            {/if}
+          </div>
+        {:else if source === 'holder' && holder}
+          <div class="fit">
+            <Boxes
+              src={holderSrc}
+              width={holder.width}
+              height={holder.height}
+              bind:frames
+              bind:current={currentFrame}
+              view={view === 'strip' ? stripRect : undefined}
+              draw
+              include
+              fit="100cqh"
+              {marks}
+              {picking}
+              {landing}
+              {reversed}
+              {lock}
+              shape={shapeOf(filmFormat)}
+              onpick={pickOnHolder}
+              ondelete={deleteFrame}
+              onopen={() => setView('frame')}
+            />
+          </div>
+          {#if picking}<p class="hint">Click clear film: between frames, or the rebate</p>{/if}
+          <div class="under">
+            <div class="deck keys">
+              {#if view === 'strip'}
+                <!-- A strip's own keys: loaded upside down, or emulsion up. -->
+                <button {@attach tip} class="key" class:on={frame ? stripSettings[frame.strip]?.turns % 4 === 2 : false} onclick={turnStrip}
+                  title="Turn the strip end over end (upside down in the holder)"><RotateCw size={20} strokeWidth={1.75} /></button
+                >
+                <button {@attach tip} class="key" class:on={frame ? stripSettings[frame.strip]?.flip : false} onclick={flipStrip}
+                  title="Flip the strip left to right (emulsion side up)"><FlipHorizontal2 size={20} strokeWidth={1.75} /></button
+                >
+                <span class="gap"></span>
+              {:else if frame}
+                <button class="hk include" class:on={frame.keep} onclick={() => setKeep(!frame.keep)} aria-pressed={frame.keep}
+                  title={frame.keep ? 'Included: Scan takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
+                  >Include</button
+                >
+                <!-- Every frame at once: soft keys, as they act rather than hold a state. -->
+                <button class="key text" onclick={() => includeAll(true)} disabled={kept === frames.length}
+                  title="Include every frame (Shift+K)">All</button
+                >
+                <button class="key text" onclick={() => includeAll(false)} disabled={kept === 0}
+                  title="Skip every frame (Shift+X)">None</button
+                >
+                <span class="gap"></span>
+              {/if}
+              <button {@attach tip} class="key" class:on={showNegative} onclick={() => (showNegative = !showNegative)}
+                title="Show the negative (N)" aria-pressed={showNegative}><ArrowLeftRight size={20} strokeWidth={1.75} /></button
+              >
+              {#if view === 'holder'}
+                <span class="gap"></span>
+                <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
+                  title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
+                  >Ratio</button
+                >
+                {#if frame}
+                  <span class="gap"></span>
+                  <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"
+                    ><Trash2 size={20} strokeWidth={1.75} /></button
+                  >
+                {/if}
+              {/if}
+            </div>
+          </div>
+        {:else if source === 'files' && files.length}
+          <ul class="files">
+            {#each files as it (it.info.id)}
+              <li class:cur={it.info.id === currentFile}>
+                <button class="thumb" onclick={() => (currentFile = it.info.id)} ondblclick={() => setView('frame')} title={it.info.name}>
+                  <img src={api.thumbUrl(it.info.id)} alt="" />
+                  <span class="name">{it.info.name}</span>
+                </button>
+                <button class="close" onclick={() => closeFile(it.info.id)} aria-label="Close {it.info.name}" title="Close">
+                  <X size={14} strokeWidth={2} />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <div class="empty">
+            <p class="say">{scan?.job ? 'Previewing...' : opening ? 'Reading...' : 'Nothing on the bench yet'}</p>
+            <div class="actions">
+              <button class="button primary" onclick={startPreview} disabled={!!scan?.job}>Preview the holder</button>
+              <button class="button" onclick={() => openDialog.show()}>Open negatives</button>
+            </div>
+          </div>
+        {/if}
+      {:else if source === 'holder' && scan?.job}
+        <!-- The Frame view while the scanner works. -->
         <div class="empty">
           {#if scan.job === 'scan' && scan.phase !== 'warming'}
             <p class="say">{scan.phase === 'writing' ? 'Writing the files' : 'Scanning the frames'}</p>
@@ -804,10 +1263,10 @@
           {/if}
         </div>
       {:else if shownSettings && (cropping ? holder && frame : frameUrl)}
+        <!-- The Frame view: one frame, as large as fits; or, cropping, its
+             box on the holder. -->
         <span class="counter">{shownLabel}{cropping ? ': drag the edges' : ''}{#if rendering}<i class="working" title="Rendering"></i>{/if}</span>
-        <!-- The swipe is a touch shortcut; the arrows and keys are the way in. -->
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="pic" class:picking class:crop={cropping} onpointerdown={swipeDown} onpointerup={swipeUp} onpointercancel={() => (swipeFrom = null)}>
+        <div class="pic" class:crop={cropping}>
           <!-- Previous and next, on the frame's edges (also the arrow keys,
                and a swipe on a touch screen). Not while cropping. -->
           {#if !cropping}
@@ -832,58 +1291,77 @@
               view={cropView}
               only
               {lock}
+              shape={shapeOf(filmFormat)}
               fit="100cqh"
             />
-          {:else if split && negativeUrl && !showNegative}
+          {:else if split && currentNegative && !showNegative}
             <div class="split">
-              <img src={negativeUrl} alt="The negative" />
+              <img src={currentNegative} alt="The negative" />
               <img src={frameUrl} alt="The positive" />
             </div>
-          {:else}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-            <img src={frameUrl} alt={shownLabel} onclick={pickOnFrame} />
+          {:else if frameUrl}
+            <!-- The picture, zoomable, held for the negative; over it where
+                 it clips (from the histogram). -->
+            <ZoomFrame
+              bind:this={zoomFrame}
+              src={frameUrl}
+              held={showNegative ? null : currentDefault}
+              overlay={clipUrl}
+              alt={shownLabel}
+              {picking}
+              reset={source === 'holder' ? currentFrame : currentFile}
+              onhold={(on) => (holding = on && !showNegative)}
+              onpick={pickOnFrame}
+              onstep={step}
+            />
           {/if}
         </div>
         {#if picking && !cropping}<p class="hint">Click the film base: clear film between frames, or the rebate</p>{/if}
         <div class="under">
           <div class="deck keys">
             {#if source === 'holder' && frame}
-              <!-- Keep is a hardware key (style C): its light is on while the
-                   frame is kept, a setting the frame holds. K keeps, X skips. -->
-              <button class="hk keep" class:on={frame.keep} onclick={() => setKeep(!frame.keep)}
-                title={frame.keep ? 'Kept: Scan takes this frame. Press to skip it (X)' : 'Skipped. Press to keep it (K)'}
-                aria-pressed={frame.keep}>Keep</button>
+              <!-- Include is a hardware key (style C): its light is on while
+                   Scan takes the frame. K includes, X skips. -->
+              <button class="hk include" class:on={frame.keep} onclick={() => setKeep(!frame.keep)}
+                title={frame.keep ? 'Included: Scan takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
+                aria-pressed={frame.keep}>Include</button
+              >
               <span class="gap"></span>
             {/if}
             <!-- The view keys: not while cropping, which shows the holder. -->
             {#if !cropping}
               <button {@attach tip} class="key" class:on={showNegative} onclick={() => (showNegative = !showNegative)}
-                title="Show the negative (N)" aria-pressed={showNegative}><ArrowLeftRight size={20} strokeWidth={1.75} /></button>
+                title="Show the negative (N)" aria-pressed={showNegative}><ArrowLeftRight size={20} strokeWidth={1.75} /></button
+              >
               <button {@attach tip} class="key" class:on={split} onclick={() => (split = !split)}
-                title="Negative and positive side by side" aria-pressed={split}><SquareSplitHorizontal size={20} strokeWidth={1.75} /></button>
+                title="Negative and positive side by side" aria-pressed={split}><SquareSplitHorizontal size={20} strokeWidth={1.75} /></button
+              >
               <span class="gap"></span>
             {/if}
-            <button {@attach tip} class="key" class:on={picking} onclick={() => (picking = !picking)}
-              title="Pick the film base (B)" aria-pressed={picking}><Pipette size={20} strokeWidth={1.75} /></button>
             {#if source === 'holder' && frame}
               <button {@attach tip} class="key" class:on={cropping} onclick={() => (cropping ? (cropping = false) : startCrop())}
-                title="Fine-tune the frame's edges (C)" aria-pressed={cropping}><Crop size={20} strokeWidth={1.75} /></button>
+                title="Fine-tune the frame's edges (C)" aria-pressed={cropping}><Crop size={20} strokeWidth={1.75} /></button
+              >
               <!-- Ratio: a hardware key, its light on while resizing keeps
                    the frame's shape (L). -->
               <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
-                title={lock ? "Resizing keeps the frame's shape. Press to resize freely (L)" : "Resizing is free. Press to keep the frame's shape (L)"}>Ratio</button>
-              <!-- Remove the box: while cropping, where the box is being edited. -->
-              {#if cropping}
-                <span class="gap"></span>
-                <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
-              {/if}
+                title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}>Ratio</button>
+              <span class="gap"></span>
+              <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
             {/if}
           </div>
         </div>
       {:else}
         <p class="empty">
-          {source === 'holder' ? (holder ? 'Drag on the film to add a frame' : 'The preview shows here') : files.length ? 'Rendering...' : 'Pick a file to see it here'}
+          {source === 'holder' ? (holder ? 'Choose a frame in the Holder view' : 'The preview shows here') : files.length ? 'Rendering...' : 'Pick a file to see it here'}
         </p>
+      {/if}
+
+      {#if toast}
+        <div class="toast" role="status">
+          <span>{toast}</span>
+          <button onclick={undo}>Undo</button>
+        </div>
       {/if}
     </section>
 
@@ -906,49 +1384,48 @@
         }}><span></span></button
       >
       <div class="panel-body">
-      <div class="card">
-        <div class="head">
-          <h2>Adjust</h2>
-          {#if shownSettings}
-            <div class="segmented">
-              <button class:on={target === 'roll'} onclick={() => (chosenTarget = 'roll')}>{source === 'holder' ? 'Roll' : 'All files'}</button>
-              {#if source === 'holder' && frame}
-                <button class:on={target === 'strip'} onclick={() => (chosenTarget = 'strip')}>Strip {frame.strip}</button>
+        <div class="card">
+          <div class="head">
+            <h2>Adjust</h2>
+            {#if shownSettings || (target === 'roll' && (holder || files.length))}
+              <span class="scope" class:roll={target === 'roll'}>{scopeLabel}</span>
+            {/if}
+          </div>
+          {#if shownSettings || (target === 'roll' && (holder || files.length))}
+            {#if target === 'roll'}
+              <p class="sub">
+                {source === 'holder' ? 'Every strip and frame; carries to the next holder load' : 'Every open file'}
+              </p>
+              {#if source === 'holder'}
+                <Adjust bind:settings={rolls.holder} level="roll" {used} {hist} bind:showClipped bind:picking bind:format={filmFormat} />
+              {:else}
+                <Adjust bind:settings={rolls.files} level="roll" files {used} {hist} bind:showClipped bind:picking />
               {/if}
-              <button class:on={target === 'frame'} onclick={() => (chosenTarget = 'frame')}>{source === 'holder' ? shownLabel : 'This file'}</button>
-            </div>
+            {:else}
+              {@const above = target === 'strip' || source === 'files' ? (source === 'files' ? 'all files' : 'the roll') : 'the strip'}
+              <p class="sub">
+                <span>
+                  {#if ownLeaves.length}
+                    {ownLeaves.length === 1 ? '1 setting differs' : `${ownLeaves.length} settings differ`} (dot)
+                  {:else if target === 'strip'}
+                    Its frames; same as the roll
+                  {:else}
+                    This {source === 'holder' ? 'frame' : 'file'} only; same as {above}
+                  {/if}
+                </span>
+              </p>
+              {#if target === 'strip' && frame && stripSettings[frame.strip]}
+                <Adjust bind:settings={stripSettings[frame.strip]} {parent} marks={ownLeaves} level="strip" {used} {hist} bind:showClipped bind:picking />
+              {:else if source === 'holder' && frame}
+                <Adjust bind:settings={frameSettings[frame.id]} {parent} marks={ownLeaves} level="frame" {used} {hist} bind:showClipped bind:picking />
+              {:else if file}
+                <Adjust bind:settings={file.settings} {parent} marks={ownLeaves} level="frame" files {used} {hist} bind:showClipped bind:picking />
+              {/if}
+            {/if}
+          {:else}
+            <p class="dim">Preview the holder or open a negative to adjust it.</p>
           {/if}
         </div>
-        {#if shownSettings}
-          {#if target === 'roll'}
-            <Adjust bind:settings={rolls[source]} />
-            <p class="note">
-              Every {source === 'holder' ? 'strip and frame' : 'file'} follows, except settings one has of its own (dot).
-            </p>
-          {:else if target === 'strip' && frame && stripSettings[frame.strip]}
-            <Adjust bind:settings={stripSettings[frame.strip]} marks={ownLeaves} />
-          {:else if source === 'holder' && frame}
-            <Adjust bind:settings={frameSettings[frame.id]} marks={ownLeaves} />
-          {:else if file}
-            <Adjust bind:settings={file.settings} marks={ownLeaves} />
-          {/if}
-          {#if target !== 'roll'}
-            {@const above = target === 'strip' || source === 'files' ? 'roll' : 'strip'}
-            <p class="note">
-              {#if ownLeaves.length}
-                {ownLeaves.length === 1 ? '1 setting differs' : `${ownLeaves.length} settings differ`} from the {above} (dot).
-                <button class="link" onclick={backToParent}>Back to the {above}</button>
-              {:else if target === 'strip'}
-                Same as the roll. A change here is for this strip's frames.
-              {:else}
-                Same as the {above}. A change here is for this {source === 'holder' ? 'frame' : 'file'} only.
-              {/if}
-            </p>
-          {/if}
-        {:else}
-          <p class="dim">Preview the holder or open a negative to adjust it.</p>
-        {/if}
-      </div>
       </div>
     </aside>
   </main>
@@ -966,8 +1443,8 @@
     grid-template-areas: 'bar' 'body';
   }
 
-  /* The strip and frame on the left, the panel at the right; the panel
-     scrolls on its own. */
+  /* The view bar and the stage on the left, the panel at the right; the
+     panel scrolls on its own. */
   .bench {
     grid-area: body;
     min-height: 0;
@@ -975,20 +1452,56 @@
     grid-template-columns: minmax(0, 1fr) 360px;
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-      'strip panel'
-      'frame panel';
-    gap: 12px;
+      'views panel'
+      'stage panel';
+    gap: 10px 12px;
     padding: 12px 0 0 12px;
   }
 
+  /* ---- The view bar ---- */
+  .viewbar {
+    grid-area: views;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .views button {
+    min-width: 64px;
+    font-size: 0.92rem;
+  }
+  .views button:disabled {
+    opacity: 0.45;
+  }
+  .ctx {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    font-size: 0.9rem;
+  }
+  .ctx .of {
+    color: var(--fg-dim);
+  }
+  .grow {
+    flex: 1;
+  }
+  .which button {
+    font-size: 0.85rem;
+  }
+
+  /* ---- The stage ---- */
   /* Pictures sit on neutral gray, never on the warm Gruvbox background. */
   .stage {
+    grid-area: stage;
+    margin-bottom: 12px;
     background: var(--stage);
     color: var(--stage-fg);
     border-radius: var(--radius-lg);
     min-height: 0;
     overflow: hidden;
     position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
   }
   .empty {
     margin: auto;
@@ -996,20 +1509,22 @@
     justify-items: center;
     gap: 10px;
     opacity: 0.8;
+    grid-row: 1 / -1;
   }
-  .empty p {
+  .empty p,
+  .words p {
     margin: 0;
   }
-  .empty .say {
+  .say {
     font-family: var(--font-head);
     font-size: 1.2rem;
   }
-  .empty .say.warm {
+  .say.warm {
     display: flex;
     align-items: center;
     gap: 12px;
   }
-  .empty .dim {
+  .dim {
     font-size: 0.88rem;
     max-width: 36ch;
     text-align: center;
@@ -1018,82 +1533,45 @@
     display: flex;
     gap: 8px;
   }
-
-  /* ---- The strip ---- */
-  .strip {
-    grid-area: strip;
-    display: grid;
-    min-height: 172px;
-  }
-  .holder-wrap {
-    padding: 12px;
-    display: grid;
-  }
-  /* Folded: only the bar, so the frame view below takes the room. */
-  .strip.folded {
+  /* The holder or a strip, as large as the stage allows: a size container,
+     so the boxes can measure it (100cqh). */
+  .fit {
     min-height: 0;
-  }
-  .unfold {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 36px;
-    width: 100%;
-    color: var(--stage-fg);
-    font-size: 0.85rem;
-    opacity: 0.85;
-  }
-  .unfold:hover {
-    opacity: 1;
-  }
-  /* The fold tab: a small glass pill on the view's bottom edge, in the
-     padding under the film. */
-  .fold {
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    z-index: 3;
-    width: 56px;
-    height: 18px;
-    margin-left: -28px;
+    margin: 16px;
+    container-type: size;
     display: grid;
     place-items: center;
-    border-radius: 9px 9px 0 0;
-    background: var(--glass);
-    color: #eee;
-    opacity: 0.8;
   }
-  .fold:hover,
-  .fold:focus-visible {
-    opacity: 1;
+  .words {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    opacity: 0.85;
   }
-  .which {
-    position: absolute;
-    right: 10px;
-    top: 8px;
-    z-index: 2;
-  }
-  .strip ul {
+
+  /* ---- Open files ---- */
+  .files {
     list-style: none;
     margin: 0;
-    padding: 12px;
-    display: flex;
-    gap: 10px;
-    overflow-x: auto;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+    align-content: start;
+    overflow-y: auto;
+    grid-row: 1 / -1;
   }
-  .strip li {
+  .files li {
     position: relative;
-    flex: none;
   }
   .thumb {
     display: grid;
     gap: 4px;
-    width: 160px;
+    width: 100%;
   }
   .thumb img {
-    width: 160px;
-    height: 120px;
+    width: 100%;
+    aspect-ratio: 4 / 3;
     object-fit: contain;
     background: rgb(0 0 0 / 0.25);
     border-radius: 4px;
@@ -1104,7 +1582,7 @@
     outline-color: var(--accent);
   }
   .thumb .name {
-    font-size: 0.75rem;
+    font-size: 0.78rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1115,8 +1593,8 @@
     right: 4px;
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: var(--glass);
     color: #eee;
@@ -1126,14 +1604,13 @@
   .close:focus-visible {
     opacity: 1;
   }
+  @media (hover: none) {
+    .close {
+      opacity: 0.85;
+    }
+  }
 
   /* ---- The frame ---- */
-  .frame {
-    grid-area: frame;
-    margin-bottom: 12px;
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
   .counter {
     position: absolute;
     left: 14px;
@@ -1152,19 +1629,8 @@
     min-height: 0;
     margin: 16px;
     container-type: size;
-    /* Sideways swipes are the app's (they step); up and down still scroll. */
-    touch-action: pan-y pinch-zoom;
     display: grid;
     place-items: center;
-  }
-  .pic img {
-    max-width: 100cqw;
-    max-height: 100cqh;
-    display: block;
-    box-shadow: 0 4px 18px rgb(0 0 0 / 0.3);
-  }
-  .picking img {
-    cursor: crosshair;
   }
   /* Previous and next: round glass buttons on the frame's edges, faint
      until pointed at, so they don't sit on the picture too hard. */
@@ -1232,16 +1698,51 @@
   .keys .gap {
     width: 11px;
   }
-  /* Keep sits level with the soft keys: the hardware key's 4 px edge
-     takes the place of their 2 px one. */
-  .hk.keep,
+  /* Include and Ratio sit level with the soft keys: the hardware key's
+     4 px edge takes the place of their 2 px one. */
+  .hk.include,
   .hk.ratio {
     min-width: 52px;
     height: 40px;
     margin-top: -2px;
   }
+  /* All and None: soft keys with a word rather than an icon. */
+  .key.text {
+    width: auto;
+    padding: 0 11px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+  .key.text:disabled {
+    opacity: 0.45;
+  }
   .key.danger {
     color: var(--label-red);
+  }
+  /* A removal's notice, with Undo, above the deck. */
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 84px;
+    z-index: 4;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 6px 6px 14px;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--fg);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+    white-space: nowrap;
+    font-size: 0.9rem;
+  }
+  .toast button {
+    padding: 5px 12px;
+    border-radius: 8px;
+    background: var(--fill);
+    color: var(--accent);
+    font-weight: 600;
   }
   /* A render under way: a dot in the label pulses (after a moment, so a
      quick render shows nothing). Never the picture itself: dimming it
@@ -1294,39 +1795,45 @@
     border-radius: var(--radius-lg);
     padding: 12px 14px;
   }
-  .card h2 {
-    font-size: 1rem;
-    margin-bottom: 8px;
-  }
   .head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
   }
   .head h2 {
     margin: 0;
+    font-size: 1rem;
   }
-  .head .segmented button {
-    font-size: 0.85rem;
+  /* The level Adjust edits, as the view chose it. */
+  .scope {
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--fill);
+    font-size: 0.8rem;
+    font-weight: 600;
     white-space: nowrap;
   }
-  .card p {
-    margin: 0;
-    font-size: 0.9rem;
+  .scope.roll {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
   }
-  .note {
-    margin-top: 10px !important;
-    font-size: 0.8rem !important;
+  .sub {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+    font-size: 0.8rem;
     color: var(--fg-dim);
   }
-  .link {
-    color: var(--accent);
+  .card p.dim {
+    margin: 0;
+    font-size: 0.9rem;
+    text-align: left;
   }
 
   /* Short windows (a phone on its side): one column that scrolls as a
-     whole, the panel under the frame, which gets a height of its own. */
+     whole, the panel under the stage, which gets a height of its own. */
   @media (max-height: 560px) {
     .bench {
       display: flex;
@@ -1337,22 +1844,17 @@
       padding: 10px 10px 0;
       gap: 10px;
     }
-    .strip,
-    .frame,
+    .viewbar,
+    .stage,
     .panel {
       flex: none;
     }
-    .strip:not(.folded) {
-      min-height: 120px;
-    }
-    .holder-wrap {
-      padding: 8px;
-    }
-    .frame {
-      height: clamp(340px, 72dvh, 680px);
+    .stage {
+      height: clamp(340px, 78dvh, 680px);
       margin-bottom: 0;
     }
-    .pic {
+    .pic,
+    .fit {
       margin: 10px;
     }
     .panel {
@@ -1363,53 +1865,47 @@
   }
 
   /* Upright phones and narrow windows: the panel is a bottom sheet under
-     the frame view (glitchRx's), resting, pulled up, or down to its
-     grabber. The rows animate between places; the drag sets them inline. */
+     the stage (glitchRx's), resting, pulled up, or down to its grabber.
+     The rows animate between places; the drag sets them inline. */
   @media (max-width: 820px) and (min-height: 561px) {
     .bench {
       --peek: calc(22px + env(safe-area-inset-bottom));
       --ease: cubic-bezier(0.32, 0.72, 0, 1); /* an iOS sheet's settle */
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 52fr) minmax(var(--peek), 48fr);
-      grid-template-areas: 'strip' 'frame' 'panel';
+      grid-template-rows: auto minmax(0, 56fr) minmax(var(--peek), 44fr);
+      grid-template-areas: 'views' 'stage' 'panel';
       gap: 8px;
       padding: 8px 8px 0;
       transition: grid-template-rows 0.38s var(--ease);
     }
     .bench.expanded {
-      grid-template-rows: auto minmax(0, 22fr) minmax(var(--peek), 78fr);
+      grid-template-rows: auto minmax(0, 30fr) minmax(var(--peek), 70fr);
     }
     .bench.down {
-      grid-template-rows: auto minmax(0, 100fr) minmax(var(--peek), 0fr);
-    }
-    /* The holder folded away: the same places, the frame keeping more
-       (SHARES in the script). */
-    .bench.folded {
-      grid-template-rows: auto minmax(0, 58fr) minmax(var(--peek), 42fr);
-    }
-    .bench.folded.expanded {
-      grid-template-rows: auto minmax(0, 40fr) minmax(var(--peek), 60fr);
-    }
-    .bench.folded.down {
       grid-template-rows: auto minmax(0, 100fr) minmax(var(--peek), 0fr);
     }
     .bench.grabbing {
       transition: none;
     }
-    .strip:not(.folded) {
-      min-height: 96px;
+    .views button {
+      min-width: 0;
+      padding-inline: 12px;
     }
-    .holder-wrap {
-      padding: 8px;
+    .ctx .of {
+      display: none;
     }
-    /* The sheet's rounded top overlaps the frame view by its radius; the
-       keys stay clear of it. */
-    .frame {
+    /* The sheet's rounded top overlaps the stage by its radius; the keys
+       stay clear of it. */
+    .stage {
       margin-bottom: 0;
       padding-bottom: var(--radius-lg);
     }
-    .pic {
+    .pic,
+    .fit {
       margin: 8px;
+    }
+    .toast {
+      bottom: calc(70px + var(--radius-lg));
     }
     .panel {
       position: relative;
@@ -1462,13 +1958,6 @@
     }
     .keys .gap {
       width: 4px;
-    }
-  }
-
-  /* A phone on its side: the frame view nearly fills the screen. */
-  @media (max-height: 560px) and (min-width: 561px) {
-    .frame {
-      height: calc(100dvh - 24px);
     }
   }
 </style>

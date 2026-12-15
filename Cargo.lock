@@ -626,11 +626,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rx-develop"
-version = "0.16.0"
-source = "git+https://github.com/philcifone/photorx.git?tag=v0.16.0#8f3f5e8668d1ab17168fef547953d197f8692a0a"
-
-[[package]]
 name = "rx-film"
 version = "0.1.0"
 dependencies = [
@@ -652,7 +647,6 @@ dependencies = [
  "clap",
  "if-addrs",
  "image",
- "rx-develop",
  "rx-film",
  "serde",
  "serde_json",

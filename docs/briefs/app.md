@@ -11,6 +11,29 @@ Size: **big feature** (a new app). This is the brief: the problem and its limits
 Next comes `SPEC.md` (how the app behaves), following photoRx's doc layout. The
 slice plan is in `ROADMAP.md`.
 
+## What ScanRx is
+
+- **The lab, not the darkroom.** ScanRx does what a film lab does: it scans
+  the film and makes a correct, consistent positive, with a lab's controls
+  (the film, its base, and per frame density, contrast and color). Creative
+  editing (looks, curves, HSL, local work) is photoRx's. A control belongs in
+  ScanRx when it is about the film; in photoRx when it is about the picture.
+- **Two ways in, one bench.** The scanner and files on disk are equal inputs.
+  Files cover re-converting ScanRx's own negatives, camera scans of negatives
+  (the copy-stand community), other software's scans, and cutting old strip
+  scans (negatives or finished positives) into frames. After the input, the
+  steps are the same: choose and frame, set the roll's look, fix exceptions,
+  save.
+- **The V600 first, other scanners later.** Everything specific to the V600
+  (its SANE backend, option names, film unit, color matrix) sits in one place
+  shaped like a scanner profile, so other SANE scanners can be added as
+  profiles, and scanners without SANE as drivers behind the `Scanner` trait.
+  No profile loading until someone needs it.
+- **Free software:** GPL-3.0-or-later, as the family. photoRx is public, so
+  its crates can be fetched by anyone who builds ScanRx.
+
+The bench's rework for this is `docs/briefs/lab.md`.
+
 ## Feasibility (checked on this machine, 2026-12-13)
 
 | Path | Status | Notes |
@@ -38,11 +61,12 @@ the app down), behind a `Scanner` trait, so another backend can replace it.
   with live adjustments. I pick frames, choose to save them as scanned, as
   positives, or both, and press Scan. I get the most bits and resolution the
   V600 can give, in a folder I pick. Or I open negatives already on disk and
-  convert them the same way.
+  convert them the same way, or open old strip scans and cut them into
+  frames with the same boxes and names.
 - **Must keep:** everything the scanner can do through iscan: resolution,
   16-bit, film type, focus position, and flatbed documents.
-- **Out of scope (v1):** other scanners, camera tethering (later), ADF and OCR,
-  infrared (ICE), Windows and macOS.
+- **Out of scope (v1):** other scanners (the seam is designed, not built),
+  camera tethering (later), ADF and OCR, infrared (ICE), Windows and macOS.
 - **Feel:** photoRx and glitchRx: the cull bar's soft keys for actions, and the
   family top bar, Gruvbox, and neutral gray behind images. Export, folders and
   file names work as in glitchRx. Nothing like Epson's modal dialogs.

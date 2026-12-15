@@ -12,6 +12,8 @@
     id: number;
     keep: boolean;
     settings: Settings;
+    /** The frames of its roll, for Balance Roll. */
+    roll: Box[];
   }
 </script>
 
@@ -31,7 +33,7 @@
     onstarted: (lastStrip: number) => void;
     /** Open the naming settings. */
     onnaming: () => void;
-    /** DPI, Output or Format changed (saved at once, as hardware keys are). */
+    /** DPI, Output or File changed (saved at once, as hardware keys are). */
     onsettings?: (s: ScanSettings) => void;
   } = $props();
 
@@ -173,6 +175,7 @@
           strip: f.strip,
           name: name(f),
           ...$state.snapshot(f.settings),
+          roll: f.roll.map(api.areaOf),
         })),
       );
       dialog.close();
@@ -223,7 +226,7 @@
             </div>
           </div>
           <div class="set">
-            <span>Format</span>
+            <span>File</span>
             <div class="row">
               {#each FORMATS as [f, label, title] (f)}
                 <button class="hk" class:on={settings.format === f} aria-pressed={settings.format === f} {title} onclick={() => setKey({ format: f })}

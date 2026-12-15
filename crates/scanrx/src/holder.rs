@@ -14,10 +14,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use image::DynamicImage;
-use rx_film::Stats;
+use rx_film::{Balance, Conversion, Stats};
 use serde::{Deserialize, Serialize};
 
-use crate::docs::{self, Render, View};
+use crate::docs::{self, Render, Used, View};
 use crate::export::{self, Format, Output, ScanInfo, Sidecar};
 use crate::frames::{self, Found};
 use crate::scanner::{Request, Scanner, Sink};
@@ -107,12 +107,12 @@ impl Station {
 
     /// Run a preview of the film holder (blocking: call on its own thread
     /// after [`Station::begin`]).
-    pub fn preview(&self) {
-        let result = self.preview_inner();
+    pub fn preview(&self, format: frames::Format) {
+        let result = self.preview_inner(format);
         self.end(result.err().map(|e| format!("{e:#}")));
     }
 
-    fn preview_inner(&self) -> Result<()> {
+    fn preview_inner(&self, format: frames::Format) -> Result<()> {
         let req = Request {
             film: true,
             dpi: PREVIEW_DPI,
@@ -125,7 +125,7 @@ impl Station {
         }
         self.status.lock().unwrap().phase = Some("finding".into());
         let (rgb, width, height) = frames::to_landscape(&gather.rgb, gather.width, gather.height);
-        let found = frames::detect(&rgb, width, height, req.dpi);
+        let found = frames::detect(&rgb, width, height, req.dpi, format);
         let display = display(&rgb, width, height)?;
         let serial = self
             .holder
@@ -163,6 +163,8 @@ pub struct JobFrame {
     pub strip: usize,
     pub name: String,
     pub render: Render,
+    /// The frames of its roll, for Balance Roll.
+    pub roll: Vec<Area>,
 }
 
 impl Station {
@@ -183,6 +185,17 @@ impl Station {
         if job.frames.is_empty() {
             bail!("No frames to scan.");
         }
+        // Each frame's conversion as the screen showed it: measured on the
+        // preview, so the scan comes out as it looked.
+        let convs = job
+            .frames
+            .iter()
+            .map(|f| {
+                holder
+                    .resolve(&f.area, Some(f.strip), &f.render.conversion, &f.roll)
+                    .map(|cut| cut.conversion)
+            })
+            .collect::<Result<Vec<Conversion>>>()?;
         // One pass over all the frames, with a millimeter to spare.
         let rects: Vec<[f64; 4]> = job
             .frames
@@ -254,23 +267,15 @@ impl Station {
             if !files.positive.is_empty() {
                 let mut render = frame.render.clone();
                 render.negative = false;
-                if render.conversion.base.is_none() {
-                    render.conversion.base = holder
-                        .found
-                        .bases
-                        .get(frame.strip.saturating_sub(1))
-                        .copied()
-                        .flatten();
-                }
+                render.conversion = convs[i].clone();
                 let stats = Stats::of(&rgb, w, h);
                 let view = View {
                     rgb: &rgb,
                     width: w,
                     height: h,
                     stats: &stats,
-                    scale: job.dpi as f64 / 3200.0,
                 };
-                let pos = docs::develop_view(&view, &render)?;
+                let pos = docs::convert_view(&view, &render)?;
                 for f in &files.positive {
                     put(f, &pos)?;
                 }
@@ -294,7 +299,6 @@ impl Station {
                         turns: render.turns,
                         flip: render.flip,
                         conversion: render.conversion.clone(),
-                        develop: render.develop.clone(),
                     };
                     export::write_text(&path(side), &toml::to_string(&car)?)?;
                     self.status.lock().unwrap().files.push(side.clone());
@@ -468,6 +472,28 @@ fn display(rgb: &[u16], width: usize, height: usize) -> Result<Vec<u8>> {
     docs::jpeg(&img.thumbnail(2000, 2000))
 }
 
+/// A frame of the preview, cut out and ready to convert: its pixels, their
+/// statistics, and the conversion with everything it leaves to the picture
+/// filled in.
+pub struct Cut {
+    pub rgb: Vec<u16>,
+    pub width: usize,
+    pub height: usize,
+    pub stats: Stats,
+    pub conversion: Conversion,
+}
+
+/// One frame of the contact view (the Holder view's positives in place).
+#[derive(Deserialize)]
+pub struct ContactFrame {
+    pub area: Area,
+    pub strip: Option<usize>,
+    #[serde(flatten)]
+    pub render: Render,
+    #[serde(default)]
+    pub roll: Vec<Area>,
+}
+
 /// A box on the holder: shares of its width and height.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct Area {
@@ -511,30 +537,125 @@ impl Holder {
         Some((out, w, h))
     }
 
-    /// Render the frame in `a` with these settings. Without a film base
-    /// of its own, a frame takes its strip's (1 at the top), when found.
-    pub fn render(&self, a: &Area, r: &Render, strip: Option<usize>) -> Result<Vec<u8>> {
-        let Some((rgb, w, h)) = self.crop(a) else {
+    /// The statistics of the frames in `roll` together; None for none.
+    fn roll_stats(&self, roll: &[Area]) -> Option<Stats> {
+        let mut all: Option<Stats> = None;
+        for (rgb, w, h) in roll.iter().filter_map(|a| self.crop(a)) {
+            let s = Stats::of(&rgb, w, h);
+            match &mut all {
+                Some(t) => t.merge(&s),
+                None => all = Some(s),
+            }
+        }
+        all
+    }
+
+    /// The frame in `a`, with its conversion as it runs: the film base (its
+    /// strip's, found in its gaps, unless set; 1 is the top strip) and each
+    /// channel's ends (the frame's own, or with Balance Roll those of the
+    /// frames in `roll`).
+    pub fn resolve(
+        &self,
+        a: &Area,
+        strip: Option<usize>,
+        conv: &Conversion,
+        roll: &[Area],
+    ) -> Result<Cut> {
+        let Some((rgb, width, height)) = self.crop(a) else {
             bail!("That frame is too small to show.");
         };
-        let mut r = r.clone();
-        if r.conversion.base.is_none() {
-            r.conversion.base = strip
+        let mut conv = conv.clone();
+        if conv.base.is_none() {
+            conv.base = strip
                 .and_then(|s| self.found.bases.get(s.checked_sub(1)?).copied())
                 .flatten();
         }
-        let stats = Stats::of(&rgb, w, h);
-        docs::render_view(
+        let stats = Stats::of(&rgb, width, height);
+        let roll = match conv.balance {
+            Balance::Roll => self.roll_stats(roll),
+            Balance::Frame => None,
+        };
+        let conversion = rx_film::resolve_in_roll(&conv, &stats, roll.as_ref());
+        Ok(Cut {
+            rgb,
+            width,
+            height,
+            stats,
+            conversion,
+        })
+    }
+
+    /// Render the frame in `a` with these settings, and say what the
+    /// conversion used.
+    pub fn render(
+        &self,
+        a: &Area,
+        r: &Render,
+        strip: Option<usize>,
+        roll: &[Area],
+    ) -> Result<(Vec<u8>, Used)> {
+        let cut = self.resolve(a, strip, &r.conversion, roll)?;
+        let r = Render {
+            conversion: cut.conversion,
+            ..r.clone()
+        };
+        let jpg = docs::render_view(
             &View {
-                rgb: &rgb,
-                width: w,
-                height: h,
-                stats: &stats,
-                // Against a full scan at 3200 dpi.
-                scale: self.dpi as f64 / 3200.0,
+                rgb: &cut.rgb,
+                width: cut.width,
+                height: cut.height,
+                stats: &cut.stats,
             },
             &r,
-        )
+        )?;
+        Ok((jpg, Used::of(&r.conversion)))
+    }
+
+    /// The holder as the eye sees it, each frame of `frames` shown as its
+    /// positive in its box (SPEC 8, the Holder view). A frame turned upside
+    /// down or flipped shows so; quarter turns are left out, as the frame
+    /// wouldn't fit its box.
+    pub fn contact(&self, frames: &[ContactFrame]) -> Result<Vec<u8>> {
+        use image::imageops::{self, FilterType};
+        let mut sheet = image::load_from_memory(&self.display)?.to_rgb8();
+        let (sw, sh) = (sheet.width(), sheet.height());
+        for f in frames {
+            let Ok(cut) = self.resolve(&f.area, f.strip, &f.render.conversion, &f.roll) else {
+                continue;
+            };
+            // The box on the sheet, in its pixels.
+            let x0 = ((f.area.x.clamp(0.0, 1.0) * sw as f64).round() as u32).min(sw);
+            let y0 = ((f.area.y.clamp(0.0, 1.0) * sh as f64).round() as u32).min(sh);
+            let bw = ((f.area.w * sw as f64).round() as u32).min(sw - x0);
+            let bh = ((f.area.h * sh as f64).round() as u32).min(sh - y0);
+            if bw < 2 || bh < 2 {
+                continue;
+            }
+            // Made small first, then converted with the tables of the
+            // whole frame, so it matches the frame's own render.
+            let whole = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
+                cut.width as u32,
+                cut.height as u32,
+                cut.rgb,
+            )
+            .expect("sized");
+            let small = imageops::resize(&whole, bw, bh, FilterType::Triangle);
+            let mut out = vec![0u16; small.len()];
+            rx_film::prepare(&cut.conversion, &cut.stats).apply(small.as_raw(), &mut out);
+            let mut pos =
+                image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(bw, bh, out).expect("sized");
+            if f.render.turns % 4 == 2 {
+                pos = imageops::rotate180(&pos);
+            }
+            if f.render.flip {
+                pos = imageops::flip_horizontal(&pos);
+            }
+            for (x, y, p) in pos.enumerate_pixels() {
+                let px = p.0.map(|v| ((v as u32 * 255 + 32767) / 65535) as u8);
+                sheet.put_pixel(x0 + x, y0 + y, image::Rgb(px));
+            }
+        }
+        docs::jpeg(&DynamicImage::ImageRgb8(sheet))
     }
 
     /// The film base's color around a point of the holder.
@@ -575,7 +696,7 @@ mod tests {
         st.begin("preview").unwrap();
         // One job at a time.
         assert!(st.begin("preview").is_err());
-        st.preview();
+        st.preview(frames::Format::Mm35);
         let status = st.status.lock().unwrap().clone();
         assert_eq!(status.job, None);
         assert_eq!(status.holder, Some(1));
@@ -587,19 +708,44 @@ mod tests {
         let h = st.holder.lock().unwrap().clone().unwrap();
         // Turned to landscape.
         assert_eq!((h.width, h.height), (300, 100));
-        let jpg = h
-            .render(
-                &Area {
-                    x: 0.1,
-                    y: 0.1,
-                    w: 0.5,
-                    h: 0.5,
-                },
-                &Render::default(),
-                Some(1),
-            )
-            .unwrap();
+        let area = Area {
+            x: 0.1,
+            y: 0.1,
+            w: 0.5,
+            h: 0.5,
+        };
+        let (jpg, used) = h.render(&area, &Render::default(), Some(1), &[]).unwrap();
         assert_eq!(&jpg[..2], &[0xff, 0xd8]);
+        assert!(used.ends.is_some(), "the render says its ends");
+
+        // Balance Roll: the ends come from the roll's frames together.
+        let other = Area { x: 0.6, ..area };
+        let mut roll = Render::default();
+        roll.conversion.balance = Balance::Roll;
+        let both = [area, other];
+        let a = h.resolve(&area, None, &roll.conversion, &both).unwrap();
+        let b = h.resolve(&other, None, &roll.conversion, &both).unwrap();
+        assert_eq!(
+            a.conversion.ends, b.conversion.ends,
+            "one roll, one set of ends"
+        );
+
+        // The contact view: the holder's picture, frames in place.
+        let sheet = h
+            .contact(&[ContactFrame {
+                area,
+                strip: Some(1),
+                render: Render::default(),
+                roll: vec![],
+            }])
+            .unwrap();
+        let img = image::load_from_memory(&sheet).unwrap();
+        let shown = image::load_from_memory(&h.display).unwrap();
+        assert_eq!(
+            (img.width(), img.height()),
+            (shown.width(), shown.height()),
+            "the size the holder shows at"
+        );
     }
 
     /// A fake scanner that serves a known portrait picture, cut to the
@@ -642,7 +788,7 @@ mod tests {
             dpi: PREVIEW_DPI,
         }));
         st.begin("preview").unwrap();
-        st.preview();
+        st.preview(frames::Format::Mm35);
         let holder = st.holder.lock().unwrap().clone().unwrap();
         // In the landscape preview the block is columns 100..160 and rows
         // (100 - 50)..(100 - 20) = 50..80.
@@ -670,6 +816,7 @@ mod tests {
                 strip: 1,
                 name: "T-1-1".into(),
                 render: Render::default(),
+                roll: vec![],
             }],
         });
         let status = st.status.lock().unwrap().clone();
@@ -694,7 +841,7 @@ mod tests {
         assert!(bright / (neg.width() * neg.height()) as f64 > 0.95);
         let side = std::fs::read_to_string(tmp.path().join("T-1-1.scanrx.toml")).unwrap();
         assert!(
-            side.contains("version = 1") && side.contains("negative = \"T-1-1-negative.tif\""),
+            side.contains("version = 2") && side.contains("negative = \"T-1-1-negative.tif\""),
             "{side}"
         );
 
@@ -710,6 +857,7 @@ mod tests {
                 strip: 1,
                 name: "T-1-1".into(),
                 render: Render::default(),
+                roll: vec![],
             }],
         });
         assert!(
@@ -748,7 +896,7 @@ mod tests {
     fn a_failure_is_reported_and_frees_the_scanner() {
         let st = Station::new(Box::new(Fake { fail: true }));
         st.begin("preview").unwrap();
-        st.preview();
+        st.preview(frames::Format::Mm35);
         let status = st.status.lock().unwrap().clone();
         assert!(status.error.unwrap().contains("film unit"));
         assert!(st.begin("preview").is_ok());

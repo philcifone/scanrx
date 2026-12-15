@@ -3,7 +3,7 @@
 //! picture isn't kept: export reads the file again (slice 3), so a 500 MB
 //! strip scan doesn't sit in memory.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use image::{DynamicImage, ImageFormat};
-use rx_film::{Conversion, Stats};
+use rx_film::{Conversion, Ends, Stats};
 use serde::{Deserialize, Serialize};
 
 /// The long side of a preview, in pixels: sharp on a large screen, small
@@ -137,59 +137,11 @@ pub fn jpeg(img: &DynamicImage) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-/// The adjustments after conversion, from photoRx's `rx-develop`. Each is
-/// one of its tools' settings; 0 changes nothing.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Develop {
-    pub exposure: f64,
-    pub temperature: f64,
-    pub tint: f64,
-    pub highlights: f64,
-    pub shadows: f64,
-    pub whites: f64,
-    pub blacks: f64,
-}
-
-impl Develop {
-    /// The tools to run, in rx-develop's order, leaving out those at 0.
-    fn tools(&self) -> Result<Vec<rx_develop::Prepared>> {
-        let mut steps = Vec::new();
-        let mut add = |id: &str, params: &[(&str, f64)]| -> Result<()> {
-            if params.iter().all(|(_, v)| *v == 0.0) {
-                return Ok(());
-            }
-            let given: BTreeMap<String, String> = params
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect();
-            steps.push(rx_develop::prepare(id, &given).map_err(|e| anyhow::anyhow!("{e}"))?);
-            Ok(())
-        };
-        add("exposure", &[("exposure", self.exposure)])?;
-        add(
-            "lighting",
-            &[
-                ("highlights", self.highlights),
-                ("shadows", self.shadows),
-                ("whites", self.whites),
-                ("blacks", self.blacks),
-            ],
-        )?;
-        add(
-            "whitebalance",
-            &[("temperature", self.temperature), ("tint", self.tint)],
-        )?;
-        Ok(steps)
-    }
-}
-
 /// What a render shows.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Render {
     pub conversion: Conversion,
-    pub develop: Develop,
     /// Show the negative as it is, without converting.
     pub negative: bool,
     /// Quarter turns clockwise, 0 to 3, then a left-right flip.
@@ -197,47 +149,62 @@ pub struct Render {
     pub flip: bool,
 }
 
-/// A picture to render: RGB at 16 bits, its statistics, and its scale as
-/// a share of the full picture (for tools that reach across pixels).
+/// A picture to render: RGB at 16 bits and its statistics.
 pub struct View<'a> {
     pub rgb: &'a [u16],
     pub width: usize,
     pub height: usize,
     pub stats: &'a Stats,
-    pub scale: f64,
 }
 
-/// Render a doc's preview as a JPEG.
-pub fn render(doc: &Doc, r: &Render) -> Result<Vec<u8>> {
-    render_view(
+/// What a render used, for the page to show (Adjust's channel ends): the
+/// film base and each channel's ends, as linear light.
+#[derive(Debug, Clone, Serialize)]
+pub struct Used {
+    pub base: Option<[f64; 3]>,
+    pub ends: Option<Ends>,
+}
+
+impl Used {
+    pub fn of(c: &Conversion) -> Used {
+        Used {
+            base: c.base,
+            ends: c.ends,
+        }
+    }
+}
+
+/// Render a doc's preview as a JPEG; `roll` is the roll's statistics, for
+/// Balance Roll. Also says what the conversion used.
+pub fn render(doc: &Doc, r: &Render, roll: Option<&Stats>) -> Result<(Vec<u8>, Used)> {
+    let mut r = r.clone();
+    r.conversion = rx_film::resolve_in_roll(&r.conversion, &doc.stats, roll);
+    let jpg = render_view(
         &View {
             rgb: &doc.rgb,
             width: doc.pw,
             height: doc.ph,
             stats: &doc.stats,
-            scale: doc.pw as f64 / doc.width as f64,
         },
-        r,
-    )
+        &r,
+    )?;
+    Ok((jpg, Used::of(&r.conversion)))
 }
 
-/// Convert, develop, turn and encode a picture for the screen.
+/// Convert, turn and encode a picture for the screen.
 pub fn render_view(v: &View, r: &Render) -> Result<Vec<u8>> {
-    jpeg(&develop_view(v, r)?)
+    jpeg(&convert_view(v, r)?)
 }
 
-/// Convert, develop and turn a picture, at 16 bits: what the screen shows
-/// and what Export writes are made the same way. The negative (`negative`)
-/// is gamma-encoded for the eye.
-pub fn develop_view(v: &View, r: &Render) -> Result<DynamicImage> {
+/// Convert and turn a picture, at 16 bits: what the screen shows and what
+/// Scan writes are made the same way. The negative (`negative`) is
+/// gamma-encoded for the eye.
+pub fn convert_view(v: &View, r: &Render) -> Result<DynamicImage> {
     let out = if r.negative {
         for_the_eye(v.rgb)
     } else {
         let mut out = vec![0u16; v.rgb.len()];
         rx_film::prepare(&r.conversion, v.stats).apply(v.rgb, &mut out);
-        for step in r.develop.tools()? {
-            step.apply(&mut out, v.width, v.height, v.scale);
-        }
         out
     };
     let buf =
@@ -282,24 +249,17 @@ mod tests {
         assert_eq!(doc.pw, PREVIEW_LONG as usize);
         assert_eq!(doc.name, "neg.tif");
         let r = Render {
-            develop: Develop {
-                exposure: 0.5,
+            conversion: Conversion {
+                density: 0.1,
                 ..Default::default()
             },
             ..Default::default()
         };
-        let jpg = render(&doc, &r).unwrap();
+        let (jpg, used) = render(&doc, &r, None).unwrap();
         assert_eq!(&jpg[..2], &[0xff, 0xd8], "a JPEG");
-    }
-
-    #[test]
-    fn develop_leaves_out_tools_at_zero() {
-        assert!(Develop::default().tools().unwrap().is_empty());
-        let d = Develop {
-            tint: 10.0,
-            shadows: 20.0,
-            ..Default::default()
-        };
-        assert_eq!(d.tools().unwrap().len(), 2);
+        assert!(
+            used.base.is_some() && used.ends.is_some(),
+            "says what it used"
+        );
     }
 }

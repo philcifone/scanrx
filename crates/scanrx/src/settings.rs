@@ -10,6 +10,8 @@ use std::sync::Mutex;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::frames::Format;
+
 /// This build's version of the file.
 pub const VERSION: u32 = 1;
 
@@ -19,6 +21,9 @@ pub struct Settings {
     pub version: u32,
     /// The film loaded: "color", "bw" or "slide".
     pub film: String,
+    /// The film's format, for frame finding and Ratio: "35mm", "645",
+    /// "6x6", "6x7", "6x8", "6x9" or "4x5".
+    pub film_format: Format,
     /// The resolution of a full scan.
     pub dpi: u32,
     /// What a scan writes: "as-is" (the negative), "positive" or "both".
@@ -42,6 +47,7 @@ impl Default for Settings {
         Settings {
             version: VERSION,
             film: "color".into(),
+            film_format: Format::default(),
             dpi: 3200,
             output: "both".into(),
             format: "tiff".into(),

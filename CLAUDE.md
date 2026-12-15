@@ -21,11 +21,14 @@ Precedence: this file, then `~/.claude/design.md`, then `~/.claude/CLAUDE.md`.
 
 Sister apps: **photoRx** (`~/coding/photoraxia`) and **glitchRx**
 (`~/coding/glitcharaxia`).
+- ScanRx is the lab, photoRx the darkroom (SPEC 1): a control about the film
+  belongs here, one about the picture in photoRx. Check new controls against it.
 - ScanRx copies photoRx's server shell (token guard, embedded assets, build.rs),
   design tokens and top bar, and glitchRx's Export sheet and folder picker.
   Read the original before changing a copy.
-- `rx-develop` and `rx-raw` come from photoRx as git dependencies pinned to a
-  tag, never changed for ScanRx's sake. When photoRx needs a change, tell Phil
+- Crates from photoRx (`rx-raw`, for copy-stand raws, when it comes) are git
+  dependencies pinned to a tag, never changed for ScanRx's sake. ScanRx uses
+  no `rx-develop`: picture edits are photoRx's. When photoRx needs a change, tell Phil
   "switch to photoRx now, and do X there". Pending items: ROADMAP, "To bring to
   photoRx".
 - Ports already in use: photoRx 7979 (dev) and 4242, glitchRx 7878. Don't touch

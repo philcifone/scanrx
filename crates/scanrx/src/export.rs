@@ -8,11 +8,12 @@ use anyhow::{Context, Result, bail};
 use image::DynamicImage;
 use serde::Serialize;
 
-use crate::docs::Develop;
 use rx_film::Conversion;
 
-/// The sidecar's format version (invariant 4).
-pub const SIDECAR_VERSION: u32 = 1;
+/// The sidecar's format version (invariant 4). Version 2: the conversion
+/// as it ran (base and each channel's ends filled in), and no develop
+/// table (the lab controls are in the conversion).
+pub const SIDECAR_VERSION: u32 = 2;
 
 /// What a scan writes for each frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,8 +225,8 @@ pub struct Sidecar {
     /// Quarter turns clockwise, then a left-right flip.
     pub turns: u8,
     pub flip: bool,
+    /// Resolved: the film base and each channel's ends it used.
     pub conversion: Conversion,
-    pub develop: Develop,
 }
 
 #[derive(Serialize)]

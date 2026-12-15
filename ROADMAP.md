@@ -26,21 +26,57 @@ preview, frames, scan, export.
    Scan sheet with glitchRx's folder picker and New folder; names as prefix,
    sheet strip and frame, from naming settings (ranges, next strip, advancing
    across holder loads); never overwriting. ● As is, Positive, or Both, as 16-bit
-   TIFF, JPEG, or both, with the sidecar. ○ Export for opened files. ○ A full scan checked
-   on the V600.
+   TIFF, JPEG, or both, with the sidecar. ○ A full scan checked on the V600.
+5. ◐ **The lab bench** (`docs/briefs/lab.md`, options round
+   `docs/options/lab/`). ● Holder, Strip and Frame views that set what Adjust
+   edits, the holder shown as positives in place. ● Lab controls in place of
+   the develop sliders (`rx-develop` dropped): Density, Contrast, Cyan,
+   Magenta, Yellow, Balance over each frame or the whole roll, the channel
+   ends by hand under Advanced; a histogram whose corners show clipping.
+   ● Source only for files, with its explanation. ● The Include checkbox and
+   key; trash in the deck; undo and redo. ● Sidecar version 2, resolved from
+   the preview so the file matches the screen. ● The film base's row with its
+   swatch and pipette; a slider's reset goes to the level above's value.
+   ● Zoom and hold for the negative in the Frame view (photoRx's ZoomStage).
+   ● **Format** at roll level (35, 645, 6x6, 6x7, 6x8, 6x9, 4x5): Ratio locks
+   to its shape, frame finding uses its frame size, remembered in
+   `settings.toml`. ○ Shown to Phil. ○ A scan with Balance Roll checked on
+   the V600.
+6. ○ **Files, first-class.** Export for opened files; Source from the sidecar
+   or color profile; Film **As is** (a crop copies the pixels); frames found
+   on opened strips, negative or positive, cut with the same boxes and names,
+   each strip decoded once.
+7. ○ **The scanner seam.** The V600's specifics (backend, option names, film
+   unit, matrix) gathered in one module shaped like a profile. Designed, not
+   loaded from files.
 
 ## v0.2
 
-5. ○ The 120 holder, and flatbed documents.
-6. ○ A contact sheet from the preview.
-7. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
+8. ○ The 120 holder (frame finding checked on a real 120 preview), and
+   flatbed documents.
+9. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
+   so the Frame view's zoom turns sharp (as photoRx's sharp patch) for
+   checking focus and grain before scanning the holder.
+10. ○ A contact sheet from the preview (the Holder view of positives, printed).
+11. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
 
 ## Later
+
+- ○ **Keep the V600 alive:** archive the iscan and `iscan-plugin-gt-x820`
+  PKGBUILDs, source tarballs and built packages. If the closed plugin ever
+  breaks, run `scanimage` in a container with an older distribution and USB
+  passed through; last resort, an open driver from recorded USB traffic.
+- ○ Scanner profiles loaded from files, for other SANE film scanners.
+- ○ The Flextight X1/X5 through Flexdrum's `flextight` crate (MIT, Rust),
+  once Flexdrum reports a working X5.
 
 - ○ **Camera tethering for copy-stand scanning**, through libgphoto2: live view,
   capture into the same conversion flow. Check first which of Phil's cameras
   libgphoto2 can drive.
 - ○ A focus test: scan one strip at each focus height and compare.
+- ○ 4x5 on the V600 in two passes, stitched. Most 4x5 will come in as files
+  instead: old V800 scans and copy-stand (DSLR) raws, through slice 6 and
+  `rx-raw`'s linear output.
 - ○ Multi-sampling, to cut noise in dense negatives.
 - ○ Software dust and scratch removal (no infrared channel on this backend).
 - ○ Film metadata (camera, stock, date) written to EXIF.
@@ -54,6 +90,6 @@ preview, frames, scan, export.
 
 ## Notes
 
-- License: GPL-3.0-or-later, as photoRx, because `rx-develop` comes from it.
+- License: GPL-3.0-or-later, as the rest of the family.
 - Before slice 1: `SPEC.md` (behavior, formats, the sidecar schema) and
   `CLAUDE.md`, following photoRx's layout.

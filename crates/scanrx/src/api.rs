@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::assets;
 use crate::browse::{BrowseError, Places};
-use crate::docs::{self, Docs, Render};
-use crate::holder::{Area, Station};
+use crate::docs::{self, Docs, Render, Used};
+use crate::holder::{Area, ContactFrame, Station};
 use crate::settings::{Settings, Store};
 
 /// Shared server state.
@@ -63,6 +63,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/holder", get(holder))
         .route("/api/holder/image", get(holder_image))
         .route("/api/holder/render", post(holder_render))
+        .route("/api/holder/contact", post(holder_contact))
         .route("/api/holder/base", post(holder_base))
         .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
@@ -177,6 +178,16 @@ async fn close(State(st): State<Shared>, Path(id): Path<u64>) -> StatusCode {
     }
 }
 
+/// A render, with what its conversion used in `X-Conversion` (JSON:
+/// the film base and each channel's ends), for Adjust to show.
+fn render_response(bytes: Vec<u8>, used: &Used) -> Response {
+    let mut r = jpeg_response(bytes);
+    if let Ok(v) = HeaderValue::from_str(&serde_json::to_string(used).unwrap_or_default()) {
+        r.headers_mut().insert("x-conversion", v);
+    }
+    r
+}
+
 fn jpeg_response(bytes: Vec<u8>) -> Response {
     (
         [
@@ -195,13 +206,38 @@ async fn thumb(State(st): State<Shared>, Path(id): Path<u64>) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct DocRender {
+    #[serde(flatten)]
+    render: Render,
+    /// The open files of its roll, for Balance Roll.
+    #[serde(default)]
+    roll: Vec<u64>,
+}
+
 /// The preview with these settings, as a JPEG.
-async fn render(State(st): State<Shared>, Path(id): Path<u64>, Json(r): Json<Render>) -> Response {
+async fn render(
+    State(st): State<Shared>,
+    Path(id): Path<u64>,
+    Json(b): Json<DocRender>,
+) -> Response {
     let Some(doc) = st.docs.get(id) else {
         return not_found();
     };
-    match tokio::task::spawn_blocking(move || docs::render(&doc, &r)).await {
-        Ok(Ok(jpg)) => jpeg_response(jpg),
+    let roll: Vec<_> = b.roll.iter().filter_map(|id| st.docs.get(*id)).collect();
+    let work = move || {
+        // The roll's statistics: its files' together.
+        let mut all: Option<rx_film::Stats> = None;
+        for d in &roll {
+            match &mut all {
+                Some(t) => t.merge(&d.stats),
+                None => all = Some(d.stats.clone()),
+            }
+        }
+        docs::render(&doc, &b.render, all.as_ref())
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok((jpg, used))) => render_response(jpg, &used),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -242,7 +278,9 @@ async fn preview(State(st): State<Shared>) -> Response {
     if let Err(e) = st.station.begin("preview") {
         return fail(StatusCode::CONFLICT, e.to_string());
     }
-    tokio::task::spawn_blocking(move || st.station.preview());
+    // Frame finding looks for frames of the roll's format.
+    let format = st.settings.current.lock().unwrap().film_format;
+    tokio::task::spawn_blocking(move || st.station.preview(format));
     StatusCode::ACCEPTED.into_response()
 }
 
@@ -269,6 +307,9 @@ struct ScanFrame {
     name: String,
     #[serde(flatten)]
     render: Render,
+    /// The frames of its roll, for Balance Roll.
+    #[serde(default)]
+    roll: Vec<Area>,
 }
 
 /// Scan the frames and write them: 202, or an error before the lamp
@@ -323,6 +364,7 @@ async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
                 strip: f.strip,
                 name,
                 render: f.render,
+                roll: f.roll,
             })
             .collect(),
     };
@@ -395,6 +437,9 @@ struct FrameRender {
     strip: Option<usize>,
     #[serde(flatten)]
     render: Render,
+    /// The frames of its roll, for Balance Roll.
+    #[serde(default)]
+    roll: Vec<Area>,
 }
 
 /// One frame of the preview, converted with these settings.
@@ -402,7 +447,25 @@ async fn holder_render(State(st): State<Shared>, Json(b): Json<FrameRender>) -> 
     let Some(h) = current_holder(&st) else {
         return not_found();
     };
-    match tokio::task::spawn_blocking(move || h.render(&b.area, &b.render, b.strip)).await {
+    match tokio::task::spawn_blocking(move || h.render(&b.area, &b.render, b.strip, &b.roll)).await
+    {
+        Ok(Ok((jpg, used))) => render_response(jpg, &used),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ContactBody {
+    frames: Vec<ContactFrame>,
+}
+
+/// The holder with each frame shown as its positive, in place.
+async fn holder_contact(State(st): State<Shared>, Json(b): Json<ContactBody>) -> Response {
+    let Some(h) = current_holder(&st) else {
+        return not_found();
+    };
+    match tokio::task::spawn_blocking(move || h.contact(&b.frames)).await {
         Ok(Ok(jpg)) => jpeg_response(jpg),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),

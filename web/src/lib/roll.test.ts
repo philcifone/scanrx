@@ -10,21 +10,21 @@ describe('roll and frame settings', () => {
   it('a roll change reaches frames, except what a frame made its own', () => {
     const before = defaultSettings();
     const after = defaultSettings();
-    after.develop.exposure = 0.5;
+    after.conversion.density = 0.5;
     after.conversion.contrast = 1.2;
 
     const plain = defaultSettings();
     const changed = defaultSettings();
-    changed.develop.exposure = -1;
+    changed.conversion.density = -1;
 
     follow(plain, before, after);
     follow(changed, before, after);
-    expect(plain.develop.exposure).toBe(0.5);
+    expect(plain.conversion.density).toBe(0.5);
     expect(plain.conversion.contrast).toBe(1.2);
-    // Its own exposure stays; the contrast it shared follows.
-    expect(changed.develop.exposure).toBe(-1);
+    // Its own density stays; the contrast it shared follows.
+    expect(changed.conversion.density).toBe(-1);
     expect(changed.conversion.contrast).toBe(1.2);
-    expect(own(changed, after)).toEqual(['develop.exposure']);
+    expect(own(changed, after)).toEqual(['conversion.density']);
   });
 
   it('arrays and the base compare by value and copy, not share', () => {
