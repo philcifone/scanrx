@@ -21,12 +21,12 @@ preview, frames, scan, export.
    boxes drawn, moved, resized, removed, kept or skipped on the strip, and
    fine-tuned in the Crop view. Roll and frame settings. Hardware keys for
    film and resolution in `settings.toml`.
-4. ◐ **Scan and export.** ● One pass over the kept frames at the DPI key's
+4. ● **Scan and export.** ● One pass over the kept frames at the DPI key's
    resolution, shown live, cut into frames, each with its own settings. ● The
    Scan sheet with glitchRx's folder picker and New folder; names as prefix,
    sheet strip and frame, from naming settings (ranges, next strip, advancing
    across holder loads); never overwriting. ● As is, Positive, or Both, as 16-bit
-   TIFF, JPEG, or both, with the sidecar. ○ A full scan checked on the V600.
+   TIFF, JPEG, or both, with the sidecar. ● Scanned on the V600.
 5. ● **The lab bench** (`docs/briefs/lab.md`, options round
    `docs/options/lab/`). ● Holder, Strip and Frame views that set what Adjust
    edits, the holder shown as positives in place. ● Lab controls in place of
@@ -41,11 +41,11 @@ preview, frames, scan, export.
    ● **Format** at roll level (35, 645, 6x6, 6x7, 6x8, 6x9, 4x5): Ratio locks
    to its shape, frame finding uses its frame size, remembered in
    `settings.toml`. ● Shown to Phil, a frame scanned on the V600.
-6. ◐ **The project, `.snrx`** (`docs/briefs/project.md`). ● One file per
+6. ● **The project, `.snrx`** (`docs/briefs/project.md`). ● One file per
    frame in the family's container: the negative, its conversion, the
    positive and a preview. ● Output: Project, Picture, Both. ● Opened in
-   ScanRx to convert again, and saved over after asking. ○ A project scanned
-   on the V600 and opened again. photoRx opens its positive (below).
+   ScanRx to convert again, and saved over after asking. ● Scanned on the
+   V600 and opened again. photoRx opens its positive (below).
 7. ○ **Files, first-class.** Export for opened files; Source from the sidecar
    or color profile; Film **As is** (a crop copies the pixels); frames found
    on opened strips, negative or positive, cut with the same boxes and names,
@@ -56,13 +56,13 @@ preview, frames, scan, export.
 
 ## v0.2
 
-9. ○ The 120 holder (frame finding checked on a real 120 preview), and
-   flatbed documents.
-10. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
+9. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
    so the Frame view's zoom turns sharp (as photoRx's sharp patch) for
    checking focus and grain before scanning the holder.
-11. ○ A contact sheet from the preview (the Holder view of positives, printed).
-12. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
+10. ○ A contact sheet from the preview (the Holder view of positives, printed).
+11. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package;
+   `.snrx` opens from the file manager.
+12. ○ Flatbed documents.
 
 ## Later
 
@@ -70,6 +70,9 @@ preview, frames, scan, export.
   PKGBUILDs, source tarballs and built packages. If the closed plugin ever
   breaks, run `scanimage` in a container with an older distribution and USB
   passed through; last resort, an open driver from recorded USB traffic.
+- ○ **The 120 holder:** frame finding checked on a real 120 preview, and
+  projects written to disk as they are made rather than built in memory
+  first (a 6x9 frame at 6400 dpi is several GB).
 - ○ Scanner profiles loaded from files, for other SANE film scanners.
 - ○ The Flextight X1/X5 through Flexdrum's `flextight` crate (MIT, Rust),
   once Flexdrum reports a working X5.
