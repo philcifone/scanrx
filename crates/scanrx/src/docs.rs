@@ -221,38 +221,49 @@ pub fn render(doc: &Doc, r: &Render) -> Result<Vec<u8>> {
     )
 }
 
-/// Convert, develop, turn and encode a picture.
+/// Convert, develop, turn and encode a picture for the screen.
 pub fn render_view(v: &View, r: &Render) -> Result<Vec<u8>> {
-    let mut out = vec![0u16; v.rgb.len()];
-    if r.negative {
-        // The negative as the eye would see it: linear light gamma-encoded,
-        // or a linear scan shows nearly black.
-        let table: Vec<u16> = (0..65536u32)
-            .map(|i| ((i as f64 / 65535.0).powf(1.0 / 2.2) * 65535.0).round() as u16)
-            .collect();
-        for (o, i) in out.iter_mut().zip(v.rgb) {
-            *o = table[*i as usize];
-        }
+    jpeg(&develop_view(v, r)?)
+}
+
+/// Convert, develop and turn a picture, at 16 bits: what the screen shows
+/// and what Export writes are made the same way. The negative (`negative`)
+/// is gamma-encoded for the eye.
+pub fn develop_view(v: &View, r: &Render) -> Result<DynamicImage> {
+    let out = if r.negative {
+        for_the_eye(v.rgb)
     } else {
+        let mut out = vec![0u16; v.rgb.len()];
         rx_film::prepare(&r.conversion, v.stats).apply(v.rgb, &mut out);
         for step in r.develop.tools()? {
             step.apply(&mut out, v.width, v.height, v.scale);
         }
-    }
+        out
+    };
     let buf =
         image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(v.width as u32, v.height as u32, out)
             .expect("sized");
-    let mut img = DynamicImage::ImageRgb16(buf);
-    img = match r.turns % 4 {
+    Ok(orient(DynamicImage::ImageRgb16(buf), r.turns, r.flip))
+}
+
+/// A negative as the eye would see it: linear light gamma-encoded, or a
+/// linear scan shows nearly black.
+pub fn for_the_eye(linear: &[u16]) -> Vec<u16> {
+    let table: Vec<u16> = (0..65536u32)
+        .map(|i| ((i as f64 / 65535.0).powf(1.0 / 2.2) * 65535.0).round() as u16)
+        .collect();
+    linear.iter().map(|i| table[*i as usize]).collect()
+}
+
+/// Quarter turns clockwise, then a left-right flip.
+pub fn orient(img: DynamicImage, turns: u8, flip: bool) -> DynamicImage {
+    let img = match turns % 4 {
         1 => img.rotate90(),
         2 => img.rotate180(),
         3 => img.rotate270(),
         _ => img,
     };
-    if r.flip {
-        img = img.fliph();
-    }
-    jpeg(&img)
+    if flip { img.fliph() } else { img }
 }
 
 #[cfg(test)]

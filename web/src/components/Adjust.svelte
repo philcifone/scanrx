@@ -1,5 +1,5 @@
-<!-- The Adjust card (SPEC 5): how a frame or file converts (film, source
-     encoding, film base, contrast, the B&W mix) and the rx-develop tools
+<!-- The Adjust card (SPEC 5): how a frame or file converts (film, turn,
+     source encoding, film base, contrast, the B&W mix) and the rx-develop tools
      after it. Edits the settings in place (the roll's or one frame's); App
      renders on change. Sliders (Slider.svelte) reset with a double tap and
      show their default while their name is held. A dot marks a setting the
@@ -62,6 +62,19 @@
     <div class="segmented">
       {#each FILMS as [kind, label] (kind)}
         <button class:on={film === kind} onclick={() => setFilm(kind)}>{label}</button>
+      {/each}
+    </div>
+  </div>
+
+  <!-- Turn: quarter turns clockwise, for the level Adjust edits (the roll,
+       a strip, a frame), as everything here. A strip loaded upside down
+       in the holder takes 180 on its own; its frames then number from the
+       right (lib/names.ts). -->
+  <div class="row" class:own={m('turns')}>
+    <span title="Turn clockwise. R turns a quarter more">Turn</span>
+    <div class="segmented">
+      {#each [0, 1, 2, 3] as t (t)}
+        <button class:on={settings.turns % 4 === t} onclick={() => (settings.turns = t)} aria-label="Turn {t * 90} degrees">{t * 90}&deg;</button>
       {/each}
     </div>
   </div>

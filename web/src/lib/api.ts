@@ -1,6 +1,6 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
-import type { Box, DocInfo, HolderInfo, Listing, ScannerStatus, ScanSettings, Settings } from './types';
+import type { Box, DocInfo, Format, HolderInfo, Listing, Output, ScannerStatus, ScanSettings, Settings } from './types';
 
 async function check(r: Response): Promise<Response> {
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status} ${r.statusText}`);
@@ -20,6 +20,16 @@ export const browse = (path: string): Promise<Listing> =>
   fetch(`/api/browse?files=true&path=${encodeURIComponent(path)}`)
     .then(check)
     .then((r) => r.json());
+
+/** A folder's folders only, for the folder picker. */
+export const folders = (path: string): Promise<Listing> =>
+  fetch(`/api/browse?path=${encodeURIComponent(path)}`)
+    .then(check)
+    .then((r) => r.json());
+
+/** New folder: make `name` in `path`; resolves with the new folder's listing. */
+export const newFolder = (path: string, name: string): Promise<Listing> =>
+  post('/api/mkdir', { path, name }).then((r) => r.json());
 
 /** Open one file; resolves when it is read (seconds for a big scan). */
 export const open = (path: string): Promise<DocInfo> => post('/api/open', { path }).then((r) => r.json());
@@ -78,3 +88,15 @@ export const saveScanSettings = (s: ScanSettings): Promise<ScanSettings> =>
   })
     .then(check)
     .then((r) => r.json());
+
+/** One frame for Scan: its box, its name, its settings. */
+export interface ScanFrame extends Settings {
+  area: Box;
+  strip: number;
+  name: string;
+}
+
+/** Scan the frames and write them; rejects before the lamp moves when a
+ *  name is bad or a file is already there. Poll scanner() for progress. */
+export const scan = (folder: string, output: Output, format: Format, frames: ScanFrame[]): Promise<unknown> =>
+  post('/api/scan', { folder, output, format, frames });

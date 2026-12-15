@@ -1,5 +1,6 @@
 //! `settings.toml` in the data folder (SPEC 3.3): the scanner's persistent
-//! settings, the ones the hardware keys set. Versioned (invariant 4): a
+//! settings (the hardware keys), and Scan's: the folder, the output, and
+//! naming (the prefix, the sheet's strips and frames, the next strip). Versioned (invariant 4): a
 //! file from an older version reads with defaults for what it lacks, and
 //! a newer version's file is refused rather than misread.
 
@@ -20,6 +21,20 @@ pub struct Settings {
     pub film: String,
     /// The resolution of a full scan.
     pub dpi: u32,
+    /// What a scan writes: "as-is" (the negative), "positive" or "both".
+    pub output: String,
+    /// What each picture is written as: "tiff" (16 bits), "jpeg" or "both".
+    pub format: String,
+    /// Where Scan writes, as the browse listing gives paths; None until
+    /// one is chosen.
+    pub folder: Option<String>,
+    /// The name before the strip and frame numbers: MB1068.
+    pub prefix: String,
+    /// The sheet's strips and frames, as ranges: "1-7", "1-5".
+    pub strips: String,
+    pub frames: String,
+    /// The sheet strip the next holder's first strip takes.
+    pub next_strip: u32,
 }
 
 impl Default for Settings {
@@ -28,6 +43,14 @@ impl Default for Settings {
             version: VERSION,
             film: "color".into(),
             dpi: 3200,
+            output: "both".into(),
+            format: "tiff".into(),
+            folder: None,
+            prefix: String::new(),
+            // A 35 mm sleeve page: 7 strips of 5 frames.
+            strips: "1-7".into(),
+            frames: "1-5".into(),
+            next_strip: 1,
         }
     }
 }
@@ -41,8 +64,40 @@ impl Settings {
         if ![1600, 2400, 3200, 6400].contains(&self.dpi) {
             bail!("dpi must be 1600, 2400, 3200 or 6400");
         }
+        if !["as-is", "positive", "both"].contains(&self.output.as_str()) {
+            bail!("output must be as-is, positive or both");
+        }
+        if !["tiff", "jpeg", "both"].contains(&self.format.as_str()) {
+            bail!("format must be tiff, jpeg or both");
+        }
+        range(&self.strips).map_err(|e| anyhow::anyhow!("strips: {e}"))?;
+        range(&self.frames).map_err(|e| anyhow::anyhow!("frames: {e}"))?;
+        crate::export::check_name(&self.prefix, true)?;
         Ok(())
     }
+}
+
+/// "1-7" as (1, 7); "3" as (3, 3). Numbers from 1, the first no more than
+/// the last.
+pub fn range(text: &str) -> Result<(u32, u32)> {
+    let num = |t: &str| -> Result<u32> {
+        let n: u32 = t
+            .trim()
+            .parse()
+            .map_err(|_| anyhow::anyhow!("{text:?} is not a range like 1-7"))?;
+        if n == 0 {
+            bail!("ranges start at 1");
+        }
+        Ok(n)
+    };
+    let (a, b) = match text.split_once('-') {
+        Some((a, b)) => (num(a)?, num(b)?),
+        None => (num(text)?, num(text)?),
+    };
+    if a > b {
+        bail!("{text:?} runs backwards");
+    }
+    Ok((a, b))
 }
 
 /// The settings and where they're kept.
@@ -128,6 +183,16 @@ mod tests {
         assert_eq!((s.film.as_str(), s.dpi), ("slide", 3200));
         std::fs::write(tmp.path().join("settings.toml"), "version = 99\n").unwrap();
         assert!(Store::open(tmp.path()).is_err());
+    }
+
+    #[test]
+    fn ranges_read() {
+        assert_eq!(range("1-7").unwrap(), (1, 7));
+        assert_eq!(range(" 2 - 5 ").unwrap(), (2, 5));
+        assert_eq!(range("3").unwrap(), (3, 3));
+        assert!(range("7-1").is_err());
+        assert!(range("0-4").is_err());
+        assert!(range("a").is_err());
     }
 
     #[test]

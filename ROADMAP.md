@@ -21,11 +21,13 @@ preview, frames, scan, export.
    boxes drawn, moved, resized, removed, kept or skipped on the strip, and
    fine-tuned in the Crop view. Roll and frame settings. Hardware keys for
    film and resolution in `settings.toml`.
-4. ○ **Scan and export.** Full-resolution scans of the selected frames, with
-   progress and cancel, in one queue, each with its own settings. glitchRx's
-   Export sheet and folder picker: folder, New folder, editable names, name
-   presets, never overwriting a file. As is, Positive, or Both, with the
-   sidecar. Export for opened files too.
+4. ◐ **Scan and export.** ● One pass over the kept frames at the DPI key's
+   resolution, shown live, cut into frames, each with its own settings. ● The
+   Scan sheet with glitchRx's folder picker and New folder; names as prefix,
+   sheet strip and frame, from naming settings (ranges, next strip, advancing
+   across holder loads); never overwriting. ● As is, Positive, or Both, as 16-bit
+   TIFF, JPEG, or both, with the sidecar. ○ Export for opened files. ○ A full scan checked
+   on the V600.
 
 ## v0.2
 

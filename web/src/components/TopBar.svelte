@@ -1,28 +1,45 @@
 <!-- The family top bar (~/.claude/patterns/top-bar.md), copied from
      photoRx's TopBar.svelte: "ScanRx" in a dark tab hanging from the
-     top-left corner, a frosted bar with the status, Open and the theme
+     top-left corner, a frosted bar with the status, Preview (Cancel while
+     the scanner works, filling with its progress), Open and the theme
      toggle, and at the right the name tab's mirror image in green: the main
      action, Scan, with the count of frames it will scan.
 
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
-  import { FolderOpen, Moon, ScanLine, Sun } from '@lucide/svelte';
+  import { FolderOpen, Moon, ScanEye, ScanLine, Settings, Sun, X } from '@lucide/svelte';
   import { hangingCurve, hangingPath } from '../lib/edgetab';
   import { setTheme, theme } from '../lib/theme.svelte';
 
   let {
     status,
     count,
+    dpi = null,
     onscan,
     onopen,
+    onpreview,
+    oncancel,
+    onsettings,
+    busy = false,
+    progress = 0,
   }: {
     /** One line about the scanner or the open files. */
     status: string;
     /** Frames the Scan tab will scan; the tab is off at 0. */
     count: number;
+    /** The resolution Scan will use, shown on the tab beside the count. */
+    dpi?: number | null;
     onscan: () => void;
     /** Open negatives from the server's folders. */
     onopen: () => void;
+    /** Preview the holder; stop the scanner's job. */
+    onpreview: () => void;
+    oncancel: () => void;
+    /** Open the naming settings. */
+    onsettings: () => void;
+    /** The scanner is working, and how far (0 to 1). */
+    busy?: boolean;
+    progress?: number;
   } = $props();
 
   // The tabs are measured, because their depth changes in a home-screen app
@@ -55,8 +72,22 @@
 
   <div class="middle">
     <span class="where" title={status}>{status}</span>
+    <button
+      class="preview"
+      class:busy
+      onclick={busy ? oncancel : onpreview}
+      title={busy ? 'Stop the scanner' : 'Preview the holder (P)'}
+      aria-label={busy ? 'Cancel' : 'Preview'}
+    >
+      <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
+      {#if busy}<X size={18} strokeWidth={1.75} />{:else}<ScanEye size={18} strokeWidth={1.75} />{/if}
+      <span class="label">{busy ? 'Cancel' : 'Preview'}</span>
+    </button>
     <button class="icon-btn" aria-label="Open" title="Open negatives (O)" onclick={onopen}>
       <FolderOpen size={20} strokeWidth={1.75} />
+    </button>
+    <button class="icon-btn" aria-label="Naming settings" title="Naming settings" onclick={onsettings}>
+      <Settings size={20} strokeWidth={1.75} />
     </button>
     <button
       class="icon-btn theme"
@@ -79,7 +110,7 @@
     bind:clientHeight={tabH}
     disabled={count === 0}
     onclick={onscan}
-    title={count === 0 ? 'No frames to scan' : `Scan ${count} frames`}
+    title={count === 0 ? 'No frames to scan' : `Scan ${count} frames${dpi ? ` at ${dpi} dpi` : ''}`}
     aria-label="Scan"
   >
     <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
@@ -87,7 +118,7 @@
     >
     <span class="in">
       <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
-      {#if count > 0}<span class="count">{count}</span>{/if}
+      {#if count > 0}<span class="count">{count}</span>{#if dpi}<span class="dpi">· {dpi}</span>{/if}{/if}
     </span>
   </button>
 </header>
@@ -96,7 +127,7 @@
   header {
     /* The name tab is sized for its word; --bar-h comes from app.css. */
     --name-w: 140px;
-    --end-w: 140px;
+    --end-w: 172px; /* room for "Scan 8 · 3200" */
     --safe-top: env(safe-area-inset-top);
     --safe-left: env(safe-area-inset-left);
     --safe-right: env(safe-area-inset-right);
@@ -276,6 +307,14 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* The resolution after the count, quieter; not on phones. */
+  .dpi {
+    font-size: 0.72rem;
+    font-weight: 600;
+    opacity: 0.65;
+    font-variant-numeric: tabular-nums;
+  }
+
   /* ---- Phones ------------------------------------------------------ */
 
   /* Phones: Scan becomes a narrower tab around its icon and count. */
@@ -284,7 +323,8 @@
       --name-w: 122px;
       --end-w: 84px;
     }
-    .label {
+    .label,
+    .dpi {
       display: none;
     }
   }
@@ -305,6 +345,44 @@
     }
     .name h1 {
       font-size: 0.98rem;
+    }
+  }
+  /* Preview: a soft pill; while the scanner works it reads Cancel and
+     fills with the job's progress. Phones show only its icon. */
+  .preview {
+    position: relative;
+    overflow: hidden;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius);
+    background: var(--fill);
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .preview:hover {
+    background: var(--fill-strong);
+  }
+  .preview .fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    transition: width 0.3s linear;
+    pointer-events: none;
+  }
+  .preview > :global(svg),
+  .preview .label {
+    position: relative;
+  }
+  @media (max-width: 599px) {
+    .preview .label {
+      display: none;
+    }
+    .preview {
+      padding: 0 9px;
     }
   }
 </style>

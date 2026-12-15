@@ -9,19 +9,10 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-
-/// A picture from the scanner: RGB, 16 bits a sample, as the scanner
-/// gave it (portrait: the holder's strips run down the picture).
-pub struct Scan {
-    pub rgb: Vec<u16>,
-    pub width: usize,
-    pub height: usize,
-    pub dpi: u32,
-}
 
 /// What to scan.
 #[derive(Debug, Clone)]
@@ -34,10 +25,19 @@ pub struct Request {
     pub area: Option<[f64; 4]>,
 }
 
-/// Something that scans. `progress` is called with 0 to 1 as it goes;
-/// `cancel` set to true stops it with an error.
+/// Where a scan goes as it comes: its size first, then its rows in order,
+/// RGB at 16 bits, as the scanner gives them (portrait: the holder's
+/// strips run down the picture).
+pub trait Sink {
+    fn start(&mut self, width: usize, height: usize);
+    /// The next whole rows.
+    fn rows(&mut self, rgb: &[u16]);
+}
+
+/// Something that scans into a sink. `cancel` set to true stops it with
+/// an error.
 pub trait Scanner: Send + Sync {
-    fn scan(&self, req: &Request, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<Scan>;
+    fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()>;
 }
 
 /// The V600 through `scanimage` and the `epkowa` backend.
@@ -104,7 +104,7 @@ fn raw_options() -> Vec<String> {
 }
 
 impl Scanner for Scanimage {
-    fn scan(&self, req: &Request, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<Scan> {
+    fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
         let device = self.device()?;
         let mut args = vec!["-d".to_string(), device];
         if req.film {
@@ -129,7 +129,9 @@ impl Scanner for Scanimage {
                 args.extend([flag.to_string(), format!("{v:.2}")]);
             }
         }
-        args.extend(["--format=tiff", "-p"].map(String::from));
+        // PNM, not TIFF: a header, then the rows as the lamp passes them,
+        // so they can be shown and kept as they come.
+        args.push("--format=pnm".to_string());
 
         let mut child = Command::new("scanimage")
             .args(&args)
@@ -137,75 +139,110 @@ impl Scanner for Scanimage {
             .stderr(Stdio::piped())
             .spawn()
             .context("running scanimage")?;
-
-        // stderr: "Progress: 42.5%" lines, separated by \r, then any error.
-        let mut stderr = child.stderr.take().expect("piped");
-        let err_text = Arc::new(Mutex::new(String::new()));
-        let (tx, rx) = std::sync::mpsc::channel::<f64>();
-        let errs = err_text.clone();
-        let reader = std::thread::spawn(move || {
-            let mut buf = [0u8; 512];
-            let mut line = String::new();
-            while let Ok(n) = stderr.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                for ch in String::from_utf8_lossy(&buf[..n]).chars() {
-                    if ch == '\r' || ch == '\n' {
-                        if let Some(p) = parse_progress(&line) {
-                            let _ = tx.send(p);
-                        } else if !line.trim().is_empty() {
-                            errs.lock().unwrap().push_str(line.trim());
-                            errs.lock().unwrap().push('\n');
-                        }
-                        line.clear();
-                    } else {
-                        line.push(ch);
-                    }
-                }
-            }
-        });
-
-        // stdout: the TIFF, read on its own thread so progress keeps coming.
         let mut stdout = child.stdout.take().expect("piped");
-        let tiff = std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            stdout.read_to_end(&mut bytes).map(|_| bytes)
+        let mut stderr = child.stderr.take().expect("piped");
+        let child = Mutex::new(child);
+
+        // stderr: any error, read on its own thread so the pipe never fills.
+        let errors = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            text
         });
 
-        // Wait, passing progress on and watching for cancel.
-        let status = loop {
-            while let Ok(p) = rx.try_recv() {
-                progress(p);
-            }
-            if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
-                bail!("Canceled");
-            }
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        };
-        let _ = reader.join();
-        let bytes = tiff
-            .join()
-            .map_err(|_| anyhow::anyhow!("reading the scan"))??;
-        if !status.success() || bytes.is_empty() {
-            let msg = err_text.lock().unwrap().clone();
-            bail!("{}", explain(&msg, req.film));
+        // Cancel: a watcher kills scanimage, which ends its output, since
+        // reading the output blocks (for half a minute while the lamp
+        // warms). A scoped thread, so it may borrow `cancel`; it ends when
+        // the read does.
+        let done = AtomicBool::new(false);
+        let read = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = child.lock().unwrap().kill();
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+            });
+            let read = read_pnm(&mut stdout, sink);
+            done.store(true, Ordering::Relaxed);
+            read
+        });
+        let status = child.lock().unwrap().wait()?;
+        let err_text = errors.join().unwrap_or_default();
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Canceled");
         }
-        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Tiff)
-            .context("reading the scan")?
-            .to_rgb16();
-        Ok(Scan {
-            width: img.width() as usize,
-            height: img.height() as usize,
-            rgb: img.into_raw(),
-            dpi: req.dpi,
-        })
+        if !status.success() || read.is_err() {
+            if err_text.trim().is_empty() {
+                read?;
+            }
+            bail!("{}", explain(&err_text, req.film));
+        }
+        Ok(())
     }
+}
+
+/// Read a PNM (P6, 8 or 16 bits) from `r` into `sink`, a few rows at a
+/// time as they arrive. 16-bit samples are big-endian.
+pub fn read_pnm(r: &mut impl Read, sink: &mut dyn Sink) -> Result<()> {
+    // The header: P6, width, height, maxval, each after whitespace or a
+    // comment line, then exactly one whitespace byte.
+    let mut tokens: Vec<String> = Vec::new();
+    let mut tok = String::new();
+    let mut byte = [0u8; 1];
+    while tokens.len() < 4 {
+        r.read_exact(&mut byte)
+            .context("reading the scan's header")?;
+        let c = byte[0] as char;
+        if c == '#' && tok.is_empty() {
+            // A comment: to the end of the line.
+            while byte[0] != b'\n' {
+                r.read_exact(&mut byte)?;
+            }
+        } else if c.is_ascii_whitespace() {
+            if !tok.is_empty() {
+                tokens.push(std::mem::take(&mut tok));
+            }
+        } else {
+            tok.push(c);
+        }
+    }
+    if tokens[0] != "P6" {
+        bail!("the scan came as {}, not color", tokens[0]);
+    }
+    let width: usize = tokens[1].parse().context("the scan's width")?;
+    let height: usize = tokens[2].parse().context("the scan's height")?;
+    let maxval: u32 = tokens[3].parse().context("the scan's depth")?;
+    let wide = maxval > 255;
+    let row_bytes = width * 3 * if wide { 2 } else { 1 };
+    sink.start(width, height);
+
+    // Rows in small batches: about 16 at a time.
+    const BATCH: usize = 16;
+    let mut buf = vec![0u8; row_bytes * BATCH];
+    let mut samples: Vec<u16> = Vec::with_capacity(width * 3 * BATCH);
+    let mut left = height;
+    while left > 0 {
+        let n = left.min(BATCH);
+        let bytes = &mut buf[..row_bytes * n];
+        r.read_exact(bytes).context("reading the scan")?;
+        samples.clear();
+        if wide {
+            samples.extend(
+                bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_be_bytes([b[0], b[1]])),
+            );
+        } else {
+            // 8 bits stretched to 16: 255 becomes 65535.
+            samples.extend(bytes.iter().map(|&b| b as u16 * 257));
+        }
+        sink.rows(&samples);
+        left -= n;
+    }
+    Ok(())
 }
 
 /// A scanner that reads a scan from a file: for working on the app
@@ -217,32 +254,42 @@ pub struct FileScanner {
 }
 
 impl Scanner for FileScanner {
-    fn scan(&self, _req: &Request, progress: &dyn Fn(f64), cancel: &AtomicBool) -> Result<Scan> {
-        // A few steps of progress, so the page's progress shows.
-        for i in 1..=10 {
+    fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
+        let mut img = image::open(&self.path)
+            .with_context(|| format!("reading {}", self.path.display()))?
+            .to_rgb16();
+        // Part of the glass: cut from the file at its own resolution (the
+        // request's resolution is not imitated).
+        if let Some([l, t, w, h]) = req.area {
+            let px = |mm: f64| (mm / 25.4 * self.dpi as f64).round().max(0.0) as u32;
+            let (x, y) = (px(l).min(img.width() - 1), px(t).min(img.height() - 1));
+            let (w, h) = (
+                px(w).min(img.width() - x).max(1),
+                px(h).min(img.height() - y).max(1),
+            );
+            img = image::imageops::crop_imm(&img, x, y, w, h).to_image();
+        }
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let wait = |ms: u64| -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 bail!("Canceled");
             }
-            progress(i as f64 / 10.0);
-            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            Ok(())
+        };
+        // A short warm-up with no rows, as the V600's, then the rows in
+        // about 40 steps, so the page's live view has something to show.
+        for _ in 0..12 {
+            wait(100)?;
         }
-        let img = image::open(&self.path)
-            .with_context(|| format!("reading {}", self.path.display()))?
-            .to_rgb16();
-        Ok(Scan {
-            width: img.width() as usize,
-            height: img.height() as usize,
-            rgb: img.into_raw(),
-            dpi: self.dpi,
-        })
+        sink.start(w, h);
+        let step = h.div_ceil(40);
+        for chunk in img.as_raw().chunks(step * w * 3) {
+            wait(60)?;
+            sink.rows(chunk);
+        }
+        Ok(())
     }
-}
-
-/// "Progress: 42.5%" as 0.425.
-fn parse_progress(line: &str) -> Option<f64> {
-    let rest = line.trim().strip_prefix("Progress:")?;
-    let pct: f64 = rest.trim().trim_end_matches('%').parse().ok()?;
-    Some((pct / 100.0).clamp(0.0, 1.0))
 }
 
 /// scanimage's error as a person can act on it. iscan says "Invalid
@@ -279,14 +326,46 @@ mod tests {
         assert_eq!(find_epkowa("No scanners were identified."), None);
     }
 
+    /// Collects what a scan sends.
+    #[derive(Default)]
+    struct Collect {
+        size: (usize, usize),
+        rgb: Vec<u16>,
+        batches: usize,
+    }
+    impl Sink for Collect {
+        fn start(&mut self, width: usize, height: usize) {
+            self.size = (width, height);
+        }
+        fn rows(&mut self, rgb: &[u16]) {
+            self.rgb.extend_from_slice(rgb);
+            self.batches += 1;
+        }
+    }
+
     #[test]
-    fn reads_progress() {
-        assert_eq!(parse_progress("Progress: 42.5%"), Some(0.425));
-        assert_eq!(parse_progress("Progress: 100.0%"), Some(1.0));
-        assert_eq!(
-            parse_progress("scanimage: sane_start: Invalid argument"),
-            None
-        );
+    fn reads_a_16_bit_pnm_in_batches() {
+        // 2 wide, 40 tall, with a comment in the header, as scanimage writes.
+        let (w, h) = (2usize, 40usize);
+        let mut bytes = format!("P6\n# SANE data follows\n{w} {h}\n65535\n").into_bytes();
+        let want: Vec<u16> = (0..w * h * 3).map(|i| (i * 300) as u16).collect();
+        for v in &want {
+            bytes.extend_from_slice(&v.to_be_bytes());
+        }
+        let mut sink = Collect::default();
+        read_pnm(&mut bytes.as_slice(), &mut sink).unwrap();
+        assert_eq!(sink.size, (w, h));
+        assert_eq!(sink.rgb, want);
+        // 40 rows come in batches of 16: 16, 16, 8.
+        assert_eq!(sink.batches, 3);
+    }
+
+    #[test]
+    fn a_cut_off_pnm_is_an_error() {
+        let mut bytes = b"P6 4 4 65535\n".to_vec();
+        bytes.extend_from_slice(&[0u8; 10]);
+        assert!(read_pnm(&mut bytes.as_slice(), &mut Collect::default()).is_err());
+        assert!(read_pnm(&mut &b"P5 4 4 255\n"[..], &mut Collect::default()).is_err());
     }
 
     #[test]

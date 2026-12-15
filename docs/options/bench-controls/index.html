@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: bench controls options</title>
+<style>
+/* Static mock for the options round: where the scanner's settings (film,
+   resolution, output) and the frame's keys live on the Bench, and the
+   Adjust panel as glitchRx's bottom sheet on phones. Not app code. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08); --fill-strong: rgb(235 219 178 / 0.16);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --stage: #262626;
+  --key: #3c3836; --key-top: rgb(255 255 255 / .06); --key-edge: #1d2021; --key-ink: #ebdbb2; --deck: #32302f;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---- Mock switcher (not part of the proposal) ---- */
+.mock { position: sticky; top: 0; z-index: 20; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 12px; font-size: .85rem;
+  background: #1d2021 repeating-linear-gradient(45deg, var(--fill) 0 8px, transparent 8px 16px); border-bottom: 1px dashed var(--line); }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 10px; border-radius: 7px; min-height: 26px; }
+.seg button.on { background: #504945; box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.why { padding: 10px 14px; max-width: 980px; color: var(--fg-dim); font-size: .9rem; }
+.why b { color: var(--fg); }
+.why ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* ---- Keys (the app's styles, from app.css) ---- */
+.deck { background: var(--deck); box-shadow: inset 0 1px 0 var(--key-top), 0 6px 20px rgb(0 0 0 / .3); border-radius: 14px; padding: 8px; display: flex; gap: 6px; align-items: center; }
+.key { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--key); color: var(--key-ink);
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); flex: none; }
+.key.on { transform: translateY(1px); background: color-mix(in srgb, var(--accent) 16%, var(--key)); box-shadow: inset 0 1px 2px rgb(0 0 0 / .18), 0 1px 0 var(--key-edge); }
+.key.danger { color: var(--red); }
+.key.wide { width: auto; padding: 0 12px; gap: 6px; display: flex; font-size: .88rem; font-weight: 600; }
+.gap { width: 8px; flex: none; }
+.hk { position: relative; min-width: 44px; height: 44px; padding: 8px 7px 0; border-radius: 6px; color: var(--key-ink); font-size: .78rem; font-weight: 600;
+  background: linear-gradient(var(--key-top), transparent 45%), var(--key); box-shadow: 0 4px 0 var(--key-edge), 0 6px 8px rgb(0 0 0 / .22); flex: none; }
+.hk::before { content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 2px; background: rgb(0 0 0 / .22); }
+.hk.on { transform: translateY(2px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / .2); }
+.hk.on::before { background: var(--accent); box-shadow: 0 0 6px 1px var(--accent); }
+.hk.sm { min-width: 38px; height: 36px; padding-top: 7px; font-size: .72rem; }
+.hwrow { display: flex; gap: 8px; }
+.hwset { display: grid; gap: 6px; }
+.hwset > span { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); }
+.hwdeck { background: #3a3634; border-radius: 12px; padding: 10px 12px 14px; display: flex; flex-wrap: wrap; gap: 12px 18px; }
+
+/* ---- App ---- */
+.app { display: grid; grid-template-rows: 44px minmax(0, 1fr); background: var(--bg); }
+.bar { display: flex; align-items: center; gap: 12px; background: #282828; border-bottom: 1px solid var(--line); position: relative; z-index: 2; }
+.name { background: #1d2021; color: #d5c4a1; font: 1.15rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 22px 4px 16px; border-radius: 0 0 22px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); flex: none; }
+.status { color: var(--fg-dim); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.grow { flex: 1; }
+.pill { height: 30px; padding: 0 12px; border-radius: 9px; background: var(--fill); font-size: .9rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex: none; }
+.ib { color: var(--accent); display: grid; place-items: center; width: 34px; height: 34px; flex: none; }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); font: 1.05rem 'Young Serif'; display: flex; align-items: center; gap: 8px; padding: 0 16px 4px 24px; border-radius: 0 0 0 22px; flex: none; }
+.go small { font: 600 .78rem Outfit; opacity: .75; }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+.main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 12px; min-height: 0; }
+.stage { background: var(--stage); border-radius: 14px; position: relative; min-height: 0; }
+.strip { padding: 10px 12px; display: grid; gap: 8px; }
+.holder { aspect-ratio: 2000 / 562; width: 100%; max-width: 760px; margin: 0 auto; background: #0b0b0b url(img/holder.jpg) center / 100% 100%; position: relative; }
+.holder i { position: absolute; border: 2px solid rgb(184 187 38 / .75); border-radius: 2px; }
+.holder i.cur { border-color: var(--accent); box-shadow: 0 0 0 1px #000; }
+.frameview { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; justify-items: center; gap: 10px; padding: 12px; }
+.frameview .lab { justify-self: start; font-size: .88rem; color: var(--fg); background: rgb(40 40 40 / .7); padding: 2px 10px; border-radius: 99px; }
+.pic { width: 100%; height: 100%; min-height: 0; background: url(img/frame.jpg) center / contain no-repeat; }
+.panel { padding: 12px; display: grid; gap: 12px; align-content: start; border-left: 1px solid var(--line); overflow: auto; }
+.card { background: var(--card); border-radius: 14px; padding: 12px 14px; }
+.card h3 { font: 400 1.05rem 'Young Serif'; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tabs { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; font: 500 .82rem Outfit; }
+.tabs span { padding: 3px 9px; border-radius: 7px; white-space: nowrap; }
+.tabs span.on { background: #504945; font-weight: 600; }
+.row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: .9rem; min-height: 34px; }
+.row .v { text-align: right; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.track { height: 4px; border-radius: 2px; background: var(--fill-strong); position: relative; }
+.track::after { content: ''; position: absolute; left: var(--k, 50%); top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #d5c4a1; box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+.chips { grid-column: 2 / 4; justify-self: end; }
+.note { font-size: .8rem; color: var(--fg-dim); margin: 8px 0 0; }
+.cap { font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); }
+.mark { outline: 2px dashed rgb(250 189 47 / .8); outline-offset: 4px; border-radius: 12px; }
+.tag { position: absolute; z-index: 4; background: #fabd2f; color: #1d2021; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 99px; white-space: nowrap; }
+
+/* Desktop frame */
+.desk { margin: 0 14px 30px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; height: 760px; }
+.desk .app { height: 100%; }
+
+/* ---- Phone ---- */
+.phones { display: flex; gap: 28px; flex-wrap: wrap; padding: 0 14px 40px; align-items: flex-start; }
+.phonewrap { display: grid; gap: 8px; justify-items: center; }
+.phonewrap > span { color: var(--fg-dim); font-size: .85rem; }
+.phone { width: 390px; height: 800px; border-radius: 44px; border: 10px solid #111; overflow: hidden; position: relative; background: var(--bg); box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
+.phone .app { height: 100%; grid-template-rows: 44px minmax(0, var(--stage-fr)) minmax(22px, var(--sheet-fr)); transition: grid-template-rows .38s var(--ease); }
+.phone .name { padding: 0 14px 4px 12px; font-size: 1rem; }
+.phone .go { padding: 0 12px 4px 18px; }
+.phone .ib { width: 30px; }
+.phone .pill { padding: 0 8px; }
+.phone .stagecol { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 8px; min-height: 0; overflow: hidden; }
+.phone .frameview { padding: 8px; gap: 8px; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.phone .frameview .lab { position: absolute; left: 14px; top: 12px; }
+.phone .deck { padding: 6px; gap: 5px; }
+.phone .key { width: 38px; height: 38px; }
+.phone .gap { width: 4px; }
+/* glitchRx's sheet: rounded top over the stage, a grabber, three places. */
+.sheet { background: var(--bg); border-radius: 16px 16px 0 0; margin-top: -16px; box-shadow: 0 -4px 20px rgb(0 0 0 / .35); position: relative; z-index: 3; display: grid; grid-template-rows: 22px minmax(0, 1fr); min-height: 0; }
+.grab { display: grid; place-items: center; }
+.grab span { width: 36px; height: 5px; border-radius: 3px; background: var(--fill-strong); }
+.sheet .in { overflow: auto; padding: 0 10px 10px; display: grid; gap: 10px; align-content: start; }
+.sheet .card { padding: 10px 12px; }
+.sheet .row { grid-template-columns: 84px minmax(0, 1fr) 36px; }
+/* A: the Scan sheet on a phone (the real one's layout, with DPI and Output on top). */
+.dlg { position: absolute; inset: 44px 0 0; background: rgb(0 0 0 / .45); display: grid; align-items: end; z-index: 5; }
+.dlg .box { background: var(--card); border-radius: 16px 16px 0 0; max-height: 100%; overflow: auto; }
+.dlg .head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.dlg .head h2 { font: 400 1.05rem 'Young Serif'; margin: 0; text-align: center; }
+.dlg .btnp { background: var(--accent); color: var(--accent-fg); font-weight: 600; padding: 6px 14px; border-radius: 9px; }
+.dlg .bd { padding: 14px; display: grid; gap: 16px; }
+.dlg h4 { margin: 0 0 8px; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); font-weight: 600; }
+.dlg .hwdeck { gap: 12px 16px; }
+.dlg .line { display: flex; align-items: center; gap: 10px; font-size: .92rem; }
+.dlg .soft { background: var(--fill); padding: 6px 12px; border-radius: 9px; font-weight: 600; font-size: .88rem; }
+.dlg .mono { font-family: 'Courier New', monospace; font-size: .85rem; }
+.dlg .num { display: inline-block; min-width: 34px; text-align: center; background: var(--fill); border-radius: 7px; padding: 3px 6px; margin: 0 2px; }
+.dlg .stripbox { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; font-size: .88rem; }
+</style>
+</head>
+<body>
+<div class="mock">
+  <strong>Options round: bench controls</strong>
+  <div class="seg" id="opt">
+    <button data-o="A" class="on">A. Each setting where it acts</button>
+    <button data-o="B">B. Scanner bar on the holder</button>
+    <button data-o="C">C. Panel tabs</button>
+  </div>
+  <div class="seg" id="view"><button data-v="desk" class="on">Desktop</button><button data-v="phone">Phone</button></div>
+</div>
+<div class="why" id="why"></div>
+<div id="out"></div>
+
+<script>
+// Lucide icons (stroke 1.75), inline.
+const P = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  neg: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  split: '<path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><path d="M12 4v16"/>',
+  turn: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  pip: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+  eye: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.9 12.3a1 1 0 0 0 0-.7 7.5 7.5 0 0 0-13.8 0 1 1 0 0 0 0 .7 7.5 7.5 0 0 0 13.8 0"/>',
+  open: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+};
+const ic = (n) => `<svg class="i" viewBox="0 0 24 24">${P[n]}</svg>`;
+const key = (n, cls = '') => `<button class="key ${cls}">${ic(n)}</button>`;
+const hk = (label, on, sm) => `<button class="hk ${on ? 'on' : ''} ${sm ? 'sm' : ''}">${label}</button>`;
+const hwset = (cap, keys, sm) => `<div class="hwset"><span>${cap}</span><div class="hwrow">${keys.map(([l, o]) => hk(l, o, sm)).join('')}</div></div>`;
+const FILM = [['Color', true], ['B&amp;W'], ['Slide']];
+const DPI = [['1600'], ['2400'], ['3200', true], ['6400']];
+const OUT = [['As is'], ['Pos'], ['Both', true]];
+
+// The holder's boxes (fractions), strip 1 and strip 2.
+const boxes = [[.04,.08],[.196,.08],[.352,.08],[.508,.08],[.043,.615],[.199,.615],[.355,.615],[.511,.615]];
+const holder = () => `<div class="holder">${boxes.map(([x, y], i) => `<i class="${i === 4 ? 'cur' : ''}" style="left:${x*100}%;top:${y*100}%;width:14.6%;height:35%"></i>`).join('')}</div>`;
+
+const sliders = (names) => names.map(([n, k, v]) => `<div class="row"><span>${n}</span><div class="track" style="--k:${k}%"></div><span class="v">${v}</span></div>`).join('');
+const adjust = (filmHere) => `<div class="card"><h3>Adjust <span class="tabs"><span class="on">Roll</span><span>Strip 2</span><span>Frame 2-1</span></span></h3>
+  ${filmHere ? `<div class="row"><span>Film</span><span class="chips tabs"><span class="on">Color</span><span>B&amp;W</span><span>Slide</span></span></div>` : ''}
+  <div class="row"><span>Source</span><span class="chips tabs"><span class="on">Linear</span><span>1.8</span><span>2.2</span></span></div>
+  ${sliders([['Contrast', 40, '1.00'], ['Exposure', 50, '0.00'], ['Warmth', 50, '0'], ['Tint', 50, '0'], ['Highlights', 50, '0'], ['Shadows', 50, '0'], ['Whites', 50, '0'], ['Blacks', 50, '0']])}</div>`;
+
+// The decks. Today's (C keeps it, in two tiers on phones) and the new one
+// (A and B): Keep as one hardware key with its light, Delete inside Crop.
+const deckNew = (tag) => `<div class="deck ${tag ? 'mark' : ''}" style="position:relative">${tag ? '<span class="tag" style="top:-26px;left:0">Keep lights up; Delete moves into Crop</span>' : ''}
+  <button class="hk on">Keep</button><span class="gap"></span>${key('neg')}${key('split')}<span class="gap"></span>${key('turn')}${key('pip')}${key('crop')}</div>`;
+const deckOld = (phone) => phone
+  ? `<div style="display:grid;gap:6px;justify-items:center"><div class="deck"><button class="key wide on">${ic('check')}Keep</button><button class="key wide">${ic('x')}Skip</button></div>
+     <div class="deck">${key('neg')}${key('split')}<span class="gap"></span>${key('turn')}${key('pip')}${key('crop')}<span class="gap"></span>${key('trash', 'danger')}</div></div>`
+  : `<div class="deck"><button class="key wide on">${ic('check')}Keep</button><button class="key wide">${ic('x')}Skip</button><span class="gap"></span>${key('neg')}${key('split')}<span class="gap"></span>${key('turn')}${key('pip')}${key('crop')}<span class="gap"></span>${key('trash', 'danger')}</div>`;
+
+function topbar(o, phone) {
+  const scanTab = o === 'A' ? `<div class="go">${ic('scan')}${phone ? '8' : 'Scan 8'} ${phone ? '' : '<small>· 3200</small>'}</div>` : `<div class="go">${ic('scan')}${phone ? '8' : 'Scan 8'}</div>`;
+  return `<header class="bar"><div class="name">ScanRx</div>${phone ? '' : '<span class="status">8 frames, 8 to scan</span>'}<span class="grow"></span>
+    <button class="pill">${ic('eye')}${phone ? '' : 'Preview'}</button><span class="ib">${ic('open')}</span><span class="ib">${ic('gear')}</span>${phone ? '' : `<span class="ib">${ic('sun')}</span>`}${scanTab}</header>`;
+}
+
+// B: the scanner's settings in a bar on the holder's stage.
+const scannerBar = (phone) => `<div class="mark" style="position:relative;display:flex;gap:${phone ? 10 : 18}px;align-items:end;${phone ? 'overflow-x:auto;padding-bottom:6px' : 'justify-content:center'}">
+  <span class="tag" style="top:-12px;right:0">The scanner, with the holder it scans</span>
+  ${hwset('Film', FILM, true)}${hwset('DPI', DPI, true)}${hwset('Output', OUT, true)}</div>`;
+
+function desk(o) {
+  const panel = o === 'A' ? adjust(true)
+    : o === 'B' ? adjust(true)
+    : `<div class="card mark" style="position:relative"><span class="tag" style="top:-12px;right:10px">Two tabs: Adjust is open</span>
+        <h3><span class="tabs" style="font-size:.9rem"><span class="on">Adjust</span><span>Scanner</span></span></h3>
+        <div class="row"><span>Source</span><span class="chips tabs"><span class="on">Linear</span><span>1.8</span><span>2.2</span></span></div>
+        ${sliders([['Contrast', 40, '1.00'], ['Exposure', 50, '0.00'], ['Warmth', 50, '0'], ['Tint', 50, '0'], ['Highlights', 50, '0']])}
+        <p class="note">The Scanner tab holds Film, DPI and Output keys and the scanner's messages.</p></div>`;
+  const strip = o === 'B' ? `<div class="stage strip">${scannerBar(false)}${holder()}</div>` : `<div class="stage strip">${holder()}</div>`;
+  return `<div class="desk"><div class="app">${topbar(o, false)}<div class="body"><div class="main">${strip}
+    <div class="stage frameview"><span class="lab">Frame 2-1</span><div class="pic"></div>${o === 'C' ? deckOld(false) : deckNew(true)}</div></div>
+    <aside class="panel">${panel}${o === 'A' ? sheetPreview() : ''}</aside></div></div></div>`;
+}
+
+// A: what the Scan sheet gains (DPI and Output as hardware keys).
+const sheetPreview = () => `<div class="card mark" style="position:relative"><span class="tag" style="top:-12px;right:10px">Inside the Scan sheet, not on the Bench</span>
+  <h3>Scan 8 frames</h3><div class="hwdeck">${hwset('DPI', DPI)}${hwset('Output', OUT)}</div>
+  <p class="note">3200 dpi, 16 bits a channel: about 82 MB a frame. Then the folder and the names, as now.</p></div>`;
+
+function phone(o, place) {
+  const fr = { normal: ['52fr', '48fr'], expanded: ['22fr', '78fr'], down: ['100fr', '0fr'] }[place];
+  const sheetBody = o === 'C'
+    ? `<div class="card"><h3><span class="tabs" style="font-size:.9rem"><span class="on">Adjust</span><span>Scanner</span></span><span class="tabs"><span class="on">Roll</span><span>Strip</span><span>Frame</span></span></h3>
+       <div class="row"><span>Source</span><span class="chips tabs"><span class="on">Linear</span><span>1.8</span><span>2.2</span></span></div>${sliders([['Contrast', 40, '1.00'], ['Exposure', 50, '0.00'], ['Warmth', 50, '0'], ['Tint', 50, '0'], ['Highlights', 50, '0'], ['Shadows', 50, '0']])}</div>`
+    : adjust(true);
+  const strip = o === 'B' ? `<div class="stage strip" style="padding:8px">${scannerBar(true)}${holder()}</div>` : `<div class="stage strip" style="padding:8px">${holder()}</div>`;
+  return `<div class="phone"><div class="app" style="--stage-fr:${fr[0]};--sheet-fr:${fr[1]}">${topbar(o, true)}
+    <div class="stagecol">${strip}<div class="stage frameview"><span class="lab">Frame 2-1</span><div class="pic"></div>${o === 'C' ? deckOld(true) : deckNew(false)}</div></div>
+    <aside class="sheet"><div class="grab"><span></span></div><div class="in">${sheetBody}</div></aside></div></div>`;
+}
+
+function scanPhone() {
+  const names = [1, 2, 3, 4].map((n) => `<span class="mono">MB1068-3-<span class="num">${n}</span>.tif</span>`).join(' ');
+  return `<div class="phone"><div class="app" style="--stage-fr:52fr;--sheet-fr:48fr">${topbar('A', true)}
+    <div class="stagecol"><div class="stage strip" style="padding:8px">${holder()}</div><div class="stage frameview"><div class="pic"></div></div></div>
+    <aside class="sheet"><div class="grab"><span></span></div></aside></div>
+    <div class="dlg"><div class="box">
+      <div class="head"><span class="ib">${ic('x')}</span><h2>Scan 8 frames</h2><button class="btnp">Scan</button></div>
+      <div class="bd">
+        <section class="mark" style="position:relative;padding:2px"><span class="tag" style="top:-14px;right:4px">New: from the Scanner card</span>
+          <div class="hwdeck">${hwset('DPI', DPI)}${hwset('Output', OUT)}</div>
+          <p class="note">3200 dpi, 16 bits a channel: about 82 MB a frame. One pass of the lamp over all of them.</p></section>
+        <section><h4>Folder</h4><div class="line">${ic('open')}<span style="flex:1">~/MB1068</span><span class="soft">Change</span></div></section>
+        <section><h4>Names</h4><div class="stripbox"><span>Holder strip 1 is sheet strip <span class="num">3</span></span><div>${names}</div></div></section>
+      </div></div></div></div>`;
+}
+
+const WHY = {
+  A: `<b>A. Each setting where it acts</b> (recommended). The Scanner card goes. <b>Film</b> is already in Adjust (the roll's film), so the hardware key was a second copy of it: the scanner itself always reads film the same way, and Film only changes the conversion. <b>DPI and Output</b> only matter when you scan, so they move into the Scan sheet as hardware keys, next to the size they cost; the Scan tab shows the DPI. The panel is Adjust alone, which is what the phone sheet holds.
+     <ul><li>The frame deck becomes one row: <b>Keep</b> is a hardware key whose light is on for a kept frame (K and X still work), and <b>Delete</b> moves into Crop, where you are already editing the box. Seven keys fit a phone in one row.</li>
+     <li>Costs: DPI is not on screen until you press Scan (the tab says it).</li></ul>`,
+  B: `<b>B. Scanner bar on the holder.</b> Film, DPI and Output stay together as small hardware keys in a bar on the holder's stage: the scanner's settings sit with the holder they scan, the frame's keys with the frame, Adjust in the panel.
+     <ul><li>Same new deck as A.</li><li>Costs: the holder's stage gets taller; on a phone the bar scrolls sideways. Film is still in two places (the bar and Adjust).</li></ul>`,
+  C: `<b>C. Panel tabs</b> (least change). The panel gets two tabs, Adjust and Scanner; the Scanner card moves into the second. The deck keeps today's keys, with Keep and Skip given words; on a phone they get their own row above the tools.
+     <ul><li>Costs: one more tap to see the scanner's settings; two decks on a phone; Film still in two places.</li></ul>`,
+};
+
+let o = 'A', v = 'desk';
+function draw() {
+  document.getElementById('why').innerHTML = WHY[o];
+  document.getElementById('out').innerHTML = v === 'desk' ? desk(o)
+    : `<div class="phones">${o === 'A' ? `<div class="phonewrap"><span>Scan pressed: the Scan sheet</span>${scanPhone()}</div>` : ''}${['normal', 'expanded', 'down'].map((p) => `<div class="phonewrap"><span>Sheet: ${p === 'normal' ? 'resting' : p === 'expanded' ? 'pulled up' : 'pushed down to its grabber'}</span>${phone(o, p)}</div>`).join('')}</div>`;
+}
+for (const [id, set] of [['opt', (b) => (o = b.dataset.o)], ['view', (b) => (v = b.dataset.v)]]) {
+  document.getElementById(id).addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll(`#${id} button`).forEach((x) => x.classList.toggle('on', x === b));
+    set(b); draw();
+  });
+}
+draw();
+</script>
+</body>
+</html>

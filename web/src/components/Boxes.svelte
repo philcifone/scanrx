@@ -3,7 +3,9 @@
      one frame and its margin in the Crop view), scaled to fit `fit` tall.
 
      Click a box to choose it. The chosen box moves by dragging and resizes
-     by its corners; with `draw`, dragging on empty film draws a new one.
+     by its corners (keeping its shape with `lock`), and carries a trash
+     button (`ondelete`); with `draw`, dragging on empty film draws a new
+     one.
      Boxes are in the holder's own terms (shares of its width and height),
      so the same frames show on the strip and zoomed in. -->
 <script lang="ts" module>
@@ -18,14 +20,20 @@
     keep: boolean;
   }
 
-  /** "2-3": the strip, then the frame's place along it. */
-  export function label(f: FrameBox, all: FrameBox[]): string {
-    const same = all.filter((g) => g.strip === f.strip).sort((a, b) => a.x - b.x);
+  /** "2-3": the strip, then the frame's place along it, from the left, or
+   *  from the right on a strip lying reversed in the holder (`reversed`,
+   *  by strip: turned 180 degrees), as the Scan sheet numbers them. */
+  export function label(f: FrameBox, all: FrameBox[], reversed: Record<number, boolean> = {}): string {
+    const same = all
+      .filter((g) => g.strip === f.strip)
+      .sort((a, b) => (reversed[f.strip] ? b.x - a.x : a.x - b.x));
     return `${f.strip}-${same.indexOf(f) + 1}`;
   }
 </script>
 
 <script lang="ts">
+  import { Trash2 } from '@lucide/svelte';
+
   interface View {
     x: number;
     y: number;
@@ -47,6 +55,10 @@
     onchange,
     onpick,
     picking = false,
+    landing = false,
+    reversed = {},
+    lock = false,
+    ondelete,
   }: {
     src: string;
     /** The preview's size in pixels, for its shape. */
@@ -69,7 +81,24 @@
      *  (shares of the holder). */
     onpick?: (x: number, y: number) => void;
     picking?: boolean;
+    /** Just found: the boxes land one after another, in reading order. */
+    landing?: boolean;
+    /** Strips lying reversed in the holder: their frames count from the right. */
+    reversed?: Record<number, boolean>;
+    /** Resizing keeps the box's shape (a new box takes its strip's). */
+    lock?: boolean;
+    /** The chosen box's trash button; none without this. */
+    ondelete?: () => void;
   } = $props();
+
+  /** Each box's place in reading order (strip, then along it). */
+  const order = $derived(
+    new Map(
+      [...frames]
+        .sort((a, b) => a.strip - b.strip || (reversed[a.strip] ? b.x - a.x : a.x - b.x))
+        .map((f, i) => [f.id, i]),
+    ),
+  );
 
   const aspect = $derived((view.w * width) / (view.h * height));
   const shown = $derived(only ? frames.filter((f) => f.id === current) : frames);
@@ -87,7 +116,19 @@
     px: number;
     py: number;
     fresh: boolean;
+    /** The shape to keep, width over height in pixels, with `lock`. */
+    ratio: number;
   } | null = null;
+
+  /** A strip's usual frame shape (the middle one of its boxes), for a new
+   *  box drawn with `lock`; 3:2, a 35 mm frame, when it has none. */
+  function shapeOf(strip: number): number {
+    const r = frames
+      .filter((g) => g.strip === strip && g.w > 0 && g.h > 0)
+      .map((g) => (g.w * width) / (g.h * height))
+      .sort((a, b) => a - b);
+    return r.length ? r[Math.floor(r.length / 2)] : 1.5;
+  }
 
   /** A pointer position as a point of the holder. */
   function at(e: PointerEvent): [number, number] {
@@ -103,6 +144,8 @@
       return;
     }
     const t = e.target as HTMLElement;
+    // The trash button takes its own click.
+    if (t.closest('.del')) return;
     const boxEl = t.closest<HTMLElement>('[data-id]');
     let f: FrameBox | undefined;
     let handle: Handle = 'move';
@@ -129,7 +172,8 @@
       handle = 'se';
       fresh = true;
     } else return;
-    drag = { f, handle, start: { x: f.x, y: f.y, w: f.w, h: f.h }, px: hx, py: hy, fresh };
+    const ratio = fresh || !f.h ? shapeOf(f.strip) : (f.w * width) / (f.h * height);
+    drag = { f, handle, start: { x: f.x, y: f.y, w: f.w, h: f.h }, px: hx, py: hy, fresh, ratio };
     el.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
@@ -155,6 +199,16 @@
       h -= dy;
     }
     if (k === 'sw' || k === 'se') h += dy;
+    if (lock && k !== 'move') {
+      // Keep the shape: whichever side the pointer pulled further sets the
+      // size, and the corner across from the one dragged stays put.
+      const [x1, y1] = [k === 'nw' || k === 'sw' ? s.x + s.w : s.x, k === 'nw' || k === 'ne' ? s.y + s.h : s.y];
+      const wpx = Math.max(Math.abs(w) * width, Math.abs(h) * height * drag.ratio, 1);
+      w = wpx / width;
+      h = wpx / drag.ratio / height;
+      x = k === 'nw' || k === 'sw' ? x1 - w : x1;
+      y = k === 'nw' || k === 'ne' ? y1 - h : y1;
+    }
     // A box dragged past its far corner turns inside out: keep it upright.
     if (w < 0) [x, w] = [x + w, -w];
     if (h < 0) [y, h] = [y + h, -h];
@@ -184,6 +238,7 @@
   class="holder"
   class:picking
   class:draw
+  class:landing
   bind:this={el}
   style:aspect-ratio={aspect}
   style:width="min(100%, calc({fit} * {aspect}))"
@@ -214,9 +269,15 @@
       style:width={pct(f.w / view.w)}
       style:height={pct(f.h / view.h)}
       style:--dim={only ? 'rgb(0 0 0 / 0.5)' : 'transparent'}
+      style:--i={order.get(f.id) ?? 0}
     >
       {#if !only}
-        <span class="tag">{label(f, frames)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
+        <span class="tag">{label(f, frames, reversed)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
+      {/if}
+      {#if f.id === current && ondelete && !only}
+        <button class="del" class:above={f.y + f.h / 2 > 0.5} onclick={ondelete} title="Remove this box (Delete)" aria-label="Remove this box"
+          ><Trash2 size={13} strokeWidth={2} /></button
+        >
       {/if}
       {#if f.id === current}
         <i class="h nw" data-h="nw"></i><i class="h ne" data-h="ne"></i>
@@ -254,6 +315,22 @@
     /* The Crop view dims the film around the frame. */
     box-shadow: 0 0 0 9999px var(--dim);
   }
+  /* Found by a preview: each box lands in turn. */
+  .landing .box {
+    animation: land 0.28s ease-out both;
+    animation-delay: calc(var(--i) * 110ms);
+  }
+  @keyframes land {
+    from {
+      opacity: 0;
+      transform: scale(1.06);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .landing .box {
+      animation: none;
+    }
+  }
   .box.cur {
     border-color: var(--label-green);
     cursor: move;
@@ -283,6 +360,30 @@
     border-radius: 50%;
     background: var(--label-yellow);
     box-shadow: 0 0 4px var(--label-yellow);
+  }
+  /* The chosen box's trash button: a small round one just outside the box,
+     in the gap between the strips (under a box in the upper half, over one
+     in the lower), so it never covers the frame or its label. */
+  .del {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 3px);
+    width: 22px;
+    height: 22px;
+    margin-left: -11px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: rgb(29 32 33 / 0.8);
+    color: var(--label-red);
+    cursor: pointer;
+  }
+  .del.above {
+    top: auto;
+    bottom: calc(100% + 3px);
+  }
+  .del:hover {
+    background: #1d2021;
   }
   /* Corner handles, big enough for a finger on the Crop view. */
   .h {

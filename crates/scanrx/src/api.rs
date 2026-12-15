@@ -50,13 +50,16 @@ pub fn router(state: Shared) -> Router {
         .route("/api/status", get(status))
         .route("/api/browse", get(browse))
         .route("/api/open", post(open))
+        .route("/api/mkdir", post(mkdir))
         .route("/api/docs/{id}", axum::routing::delete(close))
         .route("/api/docs/{id}/thumb", get(thumb))
         .route("/api/docs/{id}/render", post(render))
         .route("/api/docs/{id}/base", post(base))
         .route("/api/scanner", get(scanner))
         .route("/api/preview", post(preview))
+        .route("/api/scan", post(scan))
         .route("/api/cancel", post(cancel))
+        .route("/api/live", get(live))
         .route("/api/holder", get(holder))
         .route("/api/holder/image", get(holder_image))
         .route("/api/holder/render", post(holder_render))
@@ -103,6 +106,42 @@ struct BrowseQuery {
 
 async fn browse(State(st): State<Shared>, Query(q): Query<BrowseQuery>) -> Response {
     match st.places.list(&q.path, q.files) {
+        Ok(l) => Json(l).into_response(),
+        Err(BrowseError::NotFound) => not_found(),
+        Err(BrowseError::Io(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct MkdirBody {
+    /// The folder to make it in, as the browse listing gave it.
+    path: String,
+    name: String,
+}
+
+/// New folder (the folder picker's): make one, and list the new folder.
+async fn mkdir(State(st): State<Shared>, Json(b): Json<MkdirBody>) -> Response {
+    let Ok(parent) = st.places.resolve(&b.path) else {
+        return not_found();
+    };
+    let name = b.name.trim();
+    if let Err(e) = crate::export::check_name(name, false) {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+    }
+    let dir = parent.join(name);
+    if let Err(e) = std::fs::create_dir(&dir) {
+        let msg = if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{name} is already there")
+        } else {
+            format!("making {name}: {e}")
+        };
+        return fail(StatusCode::CONFLICT, msg);
+    }
+    let wire = st
+        .places
+        .wire(&dir.canonicalize().unwrap_or(dir))
+        .unwrap_or_default();
+    match st.places.list(&wire, false) {
         Ok(l) => Json(l).into_response(),
         Err(BrowseError::NotFound) => not_found(),
         Err(BrowseError::Io(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -207,12 +246,109 @@ async fn preview(State(st): State<Shared>) -> Response {
     StatusCode::ACCEPTED.into_response()
 }
 
+#[derive(Deserialize)]
+struct ScanBody {
+    /// Where to write, as the browse listing gave it.
+    folder: String,
+    /// as-is, positive or both.
+    output: String,
+    /// tiff, jpeg or both; tiff when left out.
+    #[serde(default = "tiff")]
+    format: String,
+    frames: Vec<ScanFrame>,
+}
+
+fn tiff() -> String {
+    "tiff".into()
+}
+
+#[derive(Deserialize)]
+struct ScanFrame {
+    area: Area,
+    strip: usize,
+    name: String,
+    #[serde(flatten)]
+    render: Render,
+}
+
+/// Scan the frames and write them: 202, or an error before the lamp
+/// moves (no preview, a bad folder or name, a file already there).
+async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
+    use crate::export::{Format, Output, check_name, conflicts};
+    if st.station.holder.lock().unwrap().is_none() {
+        return fail(StatusCode::CONFLICT, "Preview the holder first.");
+    }
+    if b.frames.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "No frames to scan.");
+    }
+    let output = match Output::parse(&b.output) {
+        Ok(o) => o,
+        Err(e) => return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+    };
+    let format = match Format::parse(&b.format) {
+        Ok(f) => f,
+        Err(e) => return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+    };
+    let Ok(folder) = st.places.resolve(&b.folder) else {
+        return fail(StatusCode::NOT_FOUND, "That folder isn't there any more.");
+    };
+    if !folder.is_dir() {
+        return fail(StatusCode::NOT_FOUND, "That isn't a folder.");
+    }
+    let names: Vec<String> = b.frames.iter().map(|f| f.name.trim().to_string()).collect();
+    for n in &names {
+        if let Err(e) = check_name(n, false) {
+            return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+        }
+    }
+    let taken = conflicts(&folder, &names, output, format);
+    if !taken.is_empty() {
+        let shown = st.places.shown(&folder);
+        return fail(
+            StatusCode::CONFLICT,
+            format!("Already in {shown}, or named twice: {}", taken.join(", ")),
+        );
+    }
+    let job = crate::holder::ScanJob {
+        folder,
+        output,
+        format,
+        dpi: st.settings.current.lock().unwrap().dpi,
+        frames: b
+            .frames
+            .into_iter()
+            .zip(names)
+            .map(|(f, name)| crate::holder::JobFrame {
+                area: f.area,
+                strip: f.strip,
+                name,
+                render: f.render,
+            })
+            .collect(),
+    };
+    if let Err(e) = st.station.begin("scan") {
+        return fail(StatusCode::CONFLICT, e.to_string());
+    }
+    tokio::task::spawn_blocking(move || st.station.scan_frames(job));
+    StatusCode::ACCEPTED.into_response()
+}
+
 /// Stop the running job.
 async fn cancel(State(st): State<Shared>) -> StatusCode {
     st.station
         .cancel
         .store(true, std::sync::atomic::Ordering::Relaxed);
     StatusCode::NO_CONTENT
+}
+
+/// The running scan so far, as the eye sees it: a JPEG, 404 when none.
+async fn live(State(st): State<Shared>) -> Response {
+    let jpg = st.station.live.lock().unwrap().as_ref().map(|l| l.jpeg());
+    match jpg {
+        Some(Ok(bytes)) => jpeg_response(bytes),
+        Some(Err(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
+        None => not_found(),
+    }
 }
 
 #[derive(Serialize)]
@@ -351,7 +487,7 @@ input{background:var(--fill);color:var(--fg);padding:0 12px;font-size:16px}
 button{margin-top:10px;background:var(--accent);color:var(--on);font-weight:600}
 </style></head>
 <body><main>
-<img src="/favicon.svg" alt="">
+<img src="/apple-touch-icon.png" alt="">
 <h1>ScanRx</h1>
 <p>Paste the access token: the part after <code>?token=</code> in the address <code>scanrx serve</code> printed.</p>
 <form method="get" action="">
@@ -393,9 +529,20 @@ async fn guard(State(st): State<Shared>, req: Request, next: Next) -> Response {
     res
 }
 
-/// Files that need no token: the icon and the sign-in page's font. They are
-/// static and say nothing about the user's pictures.
-const PUBLIC: &[&str] = &["/favicon.svg", "/fonts/young-serif.woff2"];
+/// Files that need no token: the web app manifest, its icons and the
+/// sign-in page's font. Browsers fetch a manifest without cookies, and iOS
+/// fetches the home-screen icon on its own, so these must be public. They
+/// are static and say nothing about the user's pictures. (As photoRx.)
+const PUBLIC: &[&str] = &[
+    "/manifest.webmanifest",
+    "/favicon.svg",
+    "/icon.svg",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/icon-maskable-512.png",
+    "/apple-touch-icon.png",
+    "/fonts/young-serif.woff2",
+];
 
 async fn check_token(st: &Shared, req: Request, next: Next) -> Response {
     if let Some(token) = &st.token {
@@ -486,6 +633,26 @@ mod tests {
         // The icon is public.
         let res = get(app(Some("s3cret")), "/favicon.svg", &[]).await;
         assert_ne!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// Every public path is a real file in the embedded frontend, and none
+    /// is under /api. (Skipped when the frontend was not built: the
+    /// placeholder build has no icons.) As photoRx.
+    #[test]
+    fn public_paths_are_static_icons() {
+        let built = crate::assets::ASSETS
+            .iter()
+            .any(|(p, _, _)| *p == "manifest.webmanifest");
+        for path in PUBLIC {
+            assert!(!path.starts_with("/api"), "{path}");
+            if built {
+                let name = path.trim_start_matches('/');
+                assert!(
+                    crate::assets::ASSETS.iter().any(|(p, _, _)| *p == name),
+                    "{path} is public but not in the build"
+                );
+            }
+        }
     }
 
     #[tokio::test]

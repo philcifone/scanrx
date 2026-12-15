@@ -341,7 +341,9 @@ input[type='checkbox'].switch:checked::before {
   }
 }
 
-input[type='text'] {
+input[type='text'],
+input[type='number'],
+input:not([type]) {
   font: inherit;
   color: inherit;
   /* Browsers reset word spacing on form controls; take the page's. */
@@ -352,6 +354,27 @@ input[type='text'] {
   border: none;
   border-radius: 8px;
   background: var(--fill);
+  font-variant-numeric: tabular-nums;
+}
+
+input[type='text']:focus,
+input[type='number']:focus,
+input:not([type]):focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* No spinner arrows (glitchRx's): they took about 15 px of a narrow box
+   and cut values off. Firefox reads `appearance`; Chrome and Safari need
+   their own pseudo-elements. */
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* A dropdown, filled like a text field. */

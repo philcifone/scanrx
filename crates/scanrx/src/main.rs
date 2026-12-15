@@ -14,6 +14,7 @@ mod api;
 mod assets;
 mod browse;
 mod docs;
+mod export;
 mod frames;
 mod holder;
 mod scanner;

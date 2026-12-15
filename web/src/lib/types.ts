@@ -79,7 +79,14 @@ export interface HolderInfo {
 /** The scanner's job (holder.rs, Status). */
 export interface ScannerStatus {
   job: string | null;
+  /** warming (no rows yet), scanning, finding (frames, after a preview). */
+  phase: 'warming' | 'scanning' | 'finding' | 'writing' | null;
+  /** 0 to 1: the share of rows scanned. */
   progress: number;
+  /** The live picture's size (landscape), once rows come. */
+  live: [number, number] | null;
+  /** The files the last scan wrote, as they are written. */
+  files: string[];
   error: string | null;
   holder: number | null;
 }
@@ -89,7 +96,23 @@ export interface ScanSettings {
   version: number;
   film: 'color' | 'bw' | 'slide';
   dpi: number;
+  /** What a scan writes. */
+  output: Output;
+  /** What each picture is written as: 16-bit TIFF, 8-bit JPEG, or both. */
+  format: Format;
+  /** Where Scan writes (as browse gives paths); null until chosen. */
+  folder: string | null;
+  /** The name before the strip and frame numbers. */
+  prefix: string;
+  /** The sheet's strips and frames, as ranges: "1-7", "1-5". */
+  strips: string;
+  frames: string;
+  /** The sheet strip the next holder's first strip takes. */
+  next_strip: number;
 }
+
+export type Output = 'as-is' | 'positive' | 'both';
+export type Format = 'tiff' | 'jpeg' | 'both';
 
 export function defaultSettings(): Settings {
   return {

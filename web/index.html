@@ -7,6 +7,19 @@
     <title>ScanRx</title>
     <meta name="description" content="Scan film and convert negatives from any browser." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!-- Installable app (a PWA): the manifest (Android, desktop) and the iOS
+         equivalents, which Safari reads from meta tags instead. No service
+         worker: browsers allow one only over HTTPS or on localhost, and this
+         is served over plain HTTP on the LAN. (As photoRx.) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ScanRx" />
+    <!-- "default" keeps the status bar legible on both themes; iOS reads it
+         once at launch, so it cannot follow the theme toggle. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#fbf7ec" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#282828" media="(prefers-color-scheme: dark)" />
   </head>

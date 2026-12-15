@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: preview loading options</title>
+<style>
+/* Static mock for the options round: what the Bench shows while the
+   scanner previews the holder. Not app code. A real preview takes about
+   56 s: about 25 s warming up (no data), about 30 s of the lamp moving,
+   then finding frames. Here it plays in about 12 s. The holder is Phil's
+   real 800 dpi preview. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08);
+  --accent: #b8bb26; --accent-fg: #1d2021; --yellow: #fabd2f;
+  --stage: #262626; --glass: rgb(40 40 40 / .72);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 Outfit, system-ui, sans-serif; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+h2 { font: 400 1rem 'Young Serif', serif; margin: 0 0 8px; }
+
+/* ---- Mock switcher (not part of the proposal) ---- */
+.mock { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 12px; font-size: .85rem;
+  background: repeating-linear-gradient(45deg, var(--fill) 0 8px, transparent 8px 16px); border-bottom: 1px dashed var(--line); }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 10px; border-radius: 7px; min-height: 26px; }
+.seg button.on { background: #504945; box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.mock .note { color: var(--fg-dim); flex: 1; min-width: 300px; }
+
+/* ---- App frame ---- */
+.app { height: calc(100vh - 39px); display: grid; grid-template-rows: 44px minmax(0, 1fr); position: relative; }
+.bar { display: flex; align-items: center; gap: 14px; background: #282828; border-bottom: 1px solid var(--line); position: relative; }
+.name { background: #1d2021; color: #d5c4a1; font: 1.15rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 26px 4px 16px;
+  border-radius: 0 0 22px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
+.status { color: var(--fg-dim); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.grow { flex: 1; }
+/* Preview, now in the top bar: a pill; while scanning, it fills with progress. */
+.pv { position: relative; overflow: hidden; height: 30px; padding: 0 14px; border-radius: 9px; background: var(--fill); font-size: .9rem; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.pv .fillbar { position: absolute; inset: 0 auto 0 0; background: rgb(184 187 38 / .28); width: 0; transition: width .25s linear; }
+.pv span { position: relative; }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); font: 1.05rem 'Young Serif';
+  display: flex; align-items: center; gap: 8px; padding: 0 18px 4px 28px; border-radius: 0 0 0 22px; opacity: .45; }
+/* The family's working line (photoRx D-80): a green segment gliding under the bar. */
+.working { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s; }
+.working.on { opacity: 1; }
+.working i { position: absolute; top: 0; width: 18%; height: 100%; background: var(--accent); animation: glide 1.6s ease-in-out infinite; }
+@keyframes glide { from { left: -18%; } to { left: 100%; } }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
+.main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 12px; min-height: 0; }
+.stage { background: var(--stage); border-radius: 14px; position: relative; overflow: hidden; min-height: 0; }
+.panel { padding: 12px; display: grid; gap: 12px; align-content: start; border-left: 1px solid var(--line); }
+.card { background: var(--card); border-radius: 14px; padding: 12px 14px; font-size: .9rem; color: var(--fg-dim); }
+
+/* ---- The holder area ---- */
+.strip { padding: 12px; }
+.holder { position: relative; aspect-ratio: 2000 / 562; width: min(100%, calc(26vh * 2000 / 562)); margin: auto; background: #0b0b0b; overflow: hidden; }
+.holder img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The scanned part: revealed left to right as the lamp passes (A). */
+.holder .done { clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0); }
+/* The lamp: a soft bright line at the scan's edge. */
+.lamp { position: absolute; top: -4%; bottom: -4%; width: 3px; left: var(--p, 0%); margin-left: -1px; background: #fffbe6;
+  box-shadow: 0 0 10px 4px rgb(255 248 220 / .55), 0 0 40px 12px rgb(255 240 200 / .18); opacity: 0; transition: opacity .3s; }
+.lamp.on { opacity: 1; }
+/* Warming up: the lamp glows at the start, breathing. */
+.lamp.warm { opacity: 1; animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.box { position: absolute; border: 2px solid rgb(184 187 38 / .7); border-radius: 2px; opacity: 0; transform: scale(1.06); transition: opacity .25s, transform .25s; }
+.box.in { opacity: 1; transform: none; }
+.box b { position: absolute; left: 4px; top: 2px; font-size: .72rem; color: #fff; text-shadow: 0 1px 2px #000; }
+/* B: the last preview dimmed under a sweep; the first time, an outline. */
+.ghost { filter: grayscale(.6) brightness(.35); }
+.outline { position: absolute; inset: 0; display: grid; grid-template-rows: 1fr 1fr; gap: 16%; padding: 7% 3%; }
+.outline div { border: 1.5px dashed rgb(235 219 178 / .18); border-radius: 3px; }
+
+/* ---- Words in the middle of a stage ---- */
+.say { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; pointer-events: none; }
+.say .big { font: 1.25rem 'Young Serif', serif; color: var(--fg); }
+.say .small { font-size: .88rem; color: var(--fg-dim); max-width: 34ch; }
+.say .t { font-variant-numeric: tabular-nums; color: var(--fg-dim); font-size: .85rem; }
+.btn { pointer-events: auto; padding: 6px 14px; border-radius: 9px; background: var(--fill); font-size: .9rem; }
+.chip { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 4px 12px; border-radius: 99px; background: var(--glass); color: #eee; font-size: .82rem; white-space: nowrap; z-index: 3; display: flex; gap: 10px; align-items: center; }
+.chip button { color: var(--accent); }
+/* A thin progress rule along the bottom of the holder stage (B). */
+.rule { position: absolute; left: 12px; right: 12px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.rule i { display: block; height: 100%; width: var(--p, 0%); background: var(--accent); transition: width .25s linear; }
+/* Steps (B): Warming up · Scanning · Finding frames. */
+.steps { display: flex; gap: 18px; font-size: .85rem; color: var(--fg-dim); }
+.steps span.on { color: var(--fg); font-weight: 600; }
+.steps span.done { color: var(--accent); }
+.frame-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--fg-dim); }
+</style>
+</head>
+<body>
+<div class="mock">
+  <strong>Options round: preview loading</strong>
+  <div class="seg" id="opt"><button data-o="A" class="on">A. Watch the lamp</button><button data-o="B">B. Steps over the old preview</button><button data-o="C">C. Quiet</button></div>
+  <div class="seg" id="first"><button data-f="1" class="on">First preview</button><button data-f="0">Again (one shown)</button></div>
+  <button class="btn" id="replay">Replay</button>
+  <span class="note" id="why"></span>
+</div>
+
+<section class="app">
+  <header class="bar">
+    <div class="name">ScanRx</div>
+    <span class="status" id="status"></span>
+    <span class="grow"></span>
+    <button class="pv" id="pv"><span class="fillbar" id="pvfill"></span><span id="pvtext">Preview</span></button>
+    <div class="go">Scan</div>
+    <div class="working" id="working"><i></i></div>
+  </header>
+  <div class="body">
+    <div class="main">
+      <div class="stage strip" id="strip"></div>
+      <div class="stage" id="frame"></div>
+    </div>
+    <aside class="panel">
+      <div class="card"><h2>Scanner</h2>Film · DPI hardware keys (as built)</div>
+      <div class="card"><h2>Adjust</h2>Roll · Strip · Frame (as built)</div>
+    </aside>
+  </div>
+</section>
+
+<script>
+// ---- The preview's timeline, compressed: about 12 s for about 56 s ------
+const WARM = 3.0, SCAN = 7.5, FIND = 1.2;       // seconds in the mock
+const REAL = { warm: 25, scan: 30 };            // seconds for real
+const W = 3815, H = 1072;
+const px = (x0, x1, y0, y1) => ({ x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H });
+const FRAMES = [
+  px(150, 722, 87, 458), px(749, 1322, 87, 458), px(1349, 1921, 87, 458), px(1948, 2507, 87, 458),
+  px(155, 717, 665, 1035), px(872, 1322, 665, 1035), px(1360, 1921, 665, 1035), px(1954, 2512, 665, 1035),
+].map((f, i) => ({ ...f, label: `${i < 4 ? 1 : 2}-${(i % 4) + 1}` }));
+
+let opt = 'A', first = true, t0 = performance.now(), raf = 0, canceled = false;
+
+const why = {
+  A: 'The holder appears as the lamp passes it: during the warm-up the lamp glows at the left edge, then the real picture is drawn behind a moving lamp line, then the boxes land on the frames. You see the scan happen. Cost: the server streams rows as they come (scanimage in PNM rather than TIFF); a little more work.',
+  B: 'A step line (Warming up, Scanning, Finding frames) over the old preview, dimmed, or an empty holder outline the first time; a thin rule fills with progress; the new preview replaces the old at the end. Calm and clear. Cost: nothing to see of the new scan until it is done.',
+  C: 'The family\'s waiting signal only: the green working line under the top bar, the Preview pill filling with progress, words in the status line. The Bench stays usable, the old preview still editable. Cost: easy to miss on a phone; the strip says little the first time.',
+};
+
+// Where the timeline is: phase, and progress 0..1 within the scan.
+function at(t) {
+  if (canceled) return { phase: 'canceled' };
+  if (t < WARM) return { phase: 'warm', p: 0, left: Math.ceil(REAL.warm + REAL.scan - (t / WARM) * REAL.warm) };
+  if (t < WARM + SCAN) { const p = (t - WARM) / SCAN; return { phase: 'scan', p, left: Math.ceil(REAL.scan * (1 - p)) }; }
+  if (t < WARM + SCAN + FIND) return { phase: 'find', p: 1, f: (t - WARM - SCAN) / FIND };
+  return { phase: 'done', p: 1, f: 1 };
+}
+
+const words = (s) => s.phase === 'warm' ? 'Warming up the lamp' : s.phase === 'scan' ? `Scanning ${Math.round(s.p * 100)}%`
+  : s.phase === 'find' ? 'Finding frames' : s.phase === 'canceled' ? 'Preview canceled' : '8 frames, 8 to scan';
+
+function boxes(s) {
+  // The frames land one after another during "Finding frames".
+  return FRAMES.map((f, i) => `<div class="box ${s.f >= (i + 1) / (FRAMES.length + 1) ? 'in' : ''}"
+    style="left:${f.x * 100}%;top:${f.y * 100}%;width:${f.w * 100}%;height:${f.h * 100}%"><b>${f.label}</b></div>`).join('');
+}
+
+function draw() {
+  const s = at((performance.now() - t0) / 1000);
+  const busy = s.phase === 'warm' || s.phase === 'scan' || s.phase === 'find';
+  const p = `${(s.p ?? 0) * 100}%`;
+  const strip = document.getElementById('strip'), frame = document.getElementById('frame');
+  document.getElementById('status').textContent = busy && s.left ? `${words(s)} · about ${s.left} s` : words(s);
+  document.getElementById('pvtext').textContent = busy ? 'Cancel' : 'Preview';
+  document.getElementById('pvfill').style.width = opt === 'C' && busy ? p : '0';
+  document.getElementById('working').classList.toggle('on', busy && opt !== 'A');
+  const done = s.phase === 'done';
+
+  if (opt === 'A') {
+    // The real picture, revealed up to the lamp.
+    strip.innerHTML = `<div class="holder" style="--p:${p}">
+        <img class="done" src="img/holder.jpg" alt="">
+        <i class="lamp ${s.phase === 'warm' ? 'warm' : s.phase === 'scan' ? 'on' : ''}"></i>
+        ${s.phase === 'find' || done ? boxes(s) : ''}
+      </div>
+      ${busy ? `<div class="chip">${words(s)}${s.left ? ` · about ${s.left} s` : ''} <button onclick="cancel()">Cancel</button></div>` : ''}`;
+    frame.innerHTML = done ? `<div class="frame-empty"><img src="../frames/img/bw-1.jpg" style="max-height:80%;max-width:80%" alt=""></div>`
+      : `<div class="say"><span class="big">${s.phase === 'warm' ? 'The lamp is warming up' : s.phase === 'canceled' ? 'Preview canceled' : 'The frames show here as they are found'}</span>
+         <span class="small">${s.phase === 'warm' ? 'About 25 seconds before the lamp starts to move. The V600 does this before every scan.' : ''}</span></div>`;
+  } else if (opt === 'B') {
+    const old = !first;
+    strip.innerHTML = `<div class="holder">
+        ${old && !done ? '<img class="ghost" src="img/holder.jpg" alt="">' : ''}
+        ${!old && !done ? '<div class="outline"><div></div><div></div></div>' : ''}
+        ${done ? '<img src="img/holder.jpg" alt="">' + boxes({ f: 1 }) : ''}
+      </div>
+      ${busy ? `<div class="say"><div class="steps">
+          <span class="${s.phase === 'warm' ? 'on' : 'done'}">Warming up</span>
+          <span class="${s.phase === 'scan' ? 'on' : s.phase === 'find' ? 'done' : ''}">Scanning${s.phase === 'scan' ? ` ${Math.round(s.p * 100)}%` : ''}</span>
+          <span class="${s.phase === 'find' ? 'on' : ''}">Finding frames</span></div>
+          <span class="t">${s.left ? `about ${s.left} s` : ''}</span>
+          <button class="btn" onclick="cancel()">Cancel</button></div>
+        <div class="rule" style="--p:${s.phase === 'warm' ? '0%' : p}"><i></i></div>` : ''}`;
+    frame.innerHTML = done ? `<div class="frame-empty"><img src="../frames/img/bw-1.jpg" style="max-height:80%;max-width:80%" alt=""></div>`
+      : `<div class="say"><span class="small">${old ? 'The last preview stays until the new one is ready.' : 'The frames show here once the preview is done.'}</span></div>`;
+  } else {
+    // C: the Bench as it was; only the bar and the status line speak.
+    const show = !first || done;
+    strip.innerHTML = `<div class="holder">${show ? '<img src="img/holder.jpg" alt="">' + boxes({ f: 1 }) : ''}</div>
+      ${!show ? `<div class="say"><span class="small">${busy ? words(s) + '...' : 'No preview yet'}</span></div>` : ''}`;
+    frame.innerHTML = show ? `<div class="frame-empty"><img src="../frames/img/bw-1.jpg" style="max-height:80%;max-width:80%" alt=""></div>`
+      : `<div class="say"><span class="small">The frames show here once the preview is done.</span></div>`;
+  }
+  document.getElementById('why').textContent = why[opt];
+  if (!done && !canceled) raf = requestAnimationFrame(draw);
+}
+
+function replay() { cancelAnimationFrame(raf); canceled = false; t0 = performance.now(); draw(); }
+function cancel() { canceled = true; }
+document.getElementById('replay').onclick = replay;
+document.getElementById('pv').onclick = () => { const s = at((performance.now() - t0) / 1000); if (['warm', 'scan', 'find'].includes(s.phase)) cancel(); else replay(); };
+document.getElementById('opt').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; opt = b.dataset.o;
+  document.querySelectorAll('#opt button').forEach((x) => x.classList.toggle('on', x === b)); replay(); };
+document.getElementById('first').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; first = b.dataset.f === '1';
+  document.querySelectorAll('#first button').forEach((x) => x.classList.toggle('on', x === b)); replay(); };
+const start = document.querySelector(`#opt [data-o="${location.hash.slice(1)}"]`);
+if (start) start.click(); else replay();
+</script>
+</body>
+</html>
