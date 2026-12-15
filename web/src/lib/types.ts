@@ -23,6 +23,8 @@ export interface DocInfo {
   name: string;
   width: number;
   height: number;
+  /** A project (.snrx): what it was saved with. */
+  project: { conversion: Conversion; dpi: number } | null;
 }
 
 export type RGB = [number, number, number];
@@ -126,7 +128,7 @@ export interface ScanSettings {
   next_strip: number;
 }
 
-export type Output = 'as-is' | 'positive' | 'both';
+export type Output = 'project' | 'picture' | 'both';
 export type Format = 'tiff' | 'jpeg' | 'both';
 
 export function defaultSettings(): Settings {

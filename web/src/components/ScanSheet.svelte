@@ -39,9 +39,9 @@
 
   const DPIS = [1600, 2400, 3200, 6400];
   const OUTPUTS: [ScanSettings['output'], string, string][] = [
-    ['as-is', 'As is', 'The negative as scanned'],
-    ['positive', 'Pos', 'The converted positive'],
-    ['both', 'Both', 'The positive and the negative'],
+    ['project', 'Project', 'NAME.snrx: the negative, its conversion and the positive in one file, to convert again later'],
+    ['picture', 'Picture', 'The positive alone, as a TIFF or JPEG (File)'],
+    ['both', 'Both', 'The project, and the positive beside it as a picture'],
   ];
   const FORMATS: [ScanSettings['format'], string, string][] = [
     ['tiff', 'TIFF', '16-bit TIFF: every bit the scanner gives, to keep'],
@@ -134,17 +134,18 @@
 
   const name = (f: SheetFrame) => nameOf(prefix, stripNo[f.strip], frameNo[f.id]);
 
-  /** What each frame makes, in words: NAME.tif, NAME.jpg, or both. */
+  /** What each frame makes, in words: NAME.snrx, and the picture as a
+   *  TIFF, a JPEG or both. */
   const outputWords = $derived.by(() => {
     if (!settings) return '';
     const f = settings.format;
-    const pic = (stem: string) =>
-      f === 'tiff' ? `${stem}.tif` : f === 'jpeg' ? `${stem}.jpg` : `${stem}.tif and ${stem}.jpg`;
-    return settings.output === 'as-is'
-      ? `As is: the negative, ${pic('NAME')}`
-      : settings.output === 'positive'
-        ? `Positive: ${pic('NAME')}, and its sidecar NAME.scanrx.toml`
-        : `Both: the positive ${pic('NAME')}, the negative ${pic('NAME-negative')}, and the sidecar`;
+    const pic =
+      f === 'tiff' ? 'NAME.tif (16-bit TIFF)' : f === 'jpeg' ? 'NAME.jpg (8-bit JPEG)' : 'NAME.tif and NAME.jpg';
+    return settings.output === 'project'
+      ? 'Project: NAME.snrx, the negative, its conversion and the positive in one file'
+      : settings.output === 'picture'
+        ? `Picture: the positive, ${pic}`
+        : `Both: the project NAME.snrx, and the positive as ${pic}`;
   });
 
   /** About how big a 35 mm frame is at a resolution: 48 bits a pixel. */
@@ -152,13 +153,16 @@
   const frameMb = $derived(settings ? mbAt(settings.dpi) : 0);
   /** The size line: TIFFs by their bits; a JPEG is about a tenth of its
    *  pixels' 8-bit size, too varied to say more. */
-  const sizeWords = $derived(
-    !settings
-      ? ''
-      : settings.format === 'jpeg'
-        ? `${settings.dpi} dpi, 8-bit JPEG: a few MB a frame.`
-        : `${settings.dpi} dpi, 16 bits a channel: about ${frameMb} MB a frame${settings.format === 'both' ? ', and a JPEG beside it' : ''}.`,
-  );
+  const sizeWords = $derived.by(() => {
+    if (!settings) return '';
+    const project = settings.output !== 'picture' ? 2 * frameMb : 0;
+    const picture = settings.output === 'project' ? 0 : settings.format === 'jpeg' ? 0 : frameMb;
+    const jpeg = settings.output !== 'project' && settings.format !== 'tiff';
+    const mb = project + picture;
+    return mb
+      ? `${settings.dpi} dpi, 16 bits a channel: about ${mb} MB a frame${jpeg ? ', and a JPEG' : ''}.`
+      : `${settings.dpi} dpi, 8-bit JPEG: a few MB a frame.`;
+  });
 
   async function start() {
     if (!settings || folder === null || starting) return;
@@ -225,12 +229,19 @@
               {/each}
             </div>
           </div>
-          <div class="set">
+          <!-- File: the picture's type. A project always holds 16-bit
+               TIFFs, so with Project alone the keys rest. -->
+          <div class="set" class:resting={settings.output === 'project'}>
             <span>File</span>
             <div class="row">
               {#each FORMATS as [f, label, title] (f)}
-                <button class="hk" class:on={settings.format === f} aria-pressed={settings.format === f} {title} onclick={() => setKey({ format: f })}
-                  >{label}</button
+                <button
+                  class="hk"
+                  class:on={settings.format === f}
+                  aria-pressed={settings.format === f}
+                  disabled={settings.output === 'project'}
+                  title={settings.output === 'project' ? 'For the picture: a project holds 16-bit TIFFs' : title}
+                  onclick={() => setKey({ format: f })}>{label}</button
                 >
               {/each}
             </div>
@@ -273,7 +284,7 @@
                   min="1"
                   bind:value={frameNo[f.id]}
                   aria-label="Frame number"
-                /><span class="mono dim">{settings?.format === 'jpeg' ? '.jpg' : '.tif'}</span>
+                /><span class="mono dim">{settings?.output !== 'picture' ? '.snrx' : settings?.format === 'jpeg' ? '.jpg' : '.tif'}</span>
               </li>
             {/each}
           </ul>
@@ -346,6 +357,10 @@
   .set {
     display: grid;
     gap: 6px;
+  }
+  /* File, while Project alone is chosen: it has nothing to set. */
+  .set.resting {
+    opacity: 0.45;
   }
   .set > span {
     font-size: 0.7rem;

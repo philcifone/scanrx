@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 /// File extensions Open offers (case-insensitive): what `image` decodes at
-/// up to 16 bits a sample.
-const OPENABLE: &[&str] = &["tif", "tiff", "png", "jpg", "jpeg"];
+/// up to 16 bits a sample, and ScanRx projects.
+const OPENABLE: &[&str] = &["tif", "tiff", "png", "jpg", "jpeg", "snrx"];
 
 /// Whether Open offers this file, by its extension.
 pub fn is_openable(path: &Path) -> bool {

@@ -55,6 +55,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/docs/{id}/thumb", get(thumb))
         .route("/api/docs/{id}/render", post(render))
         .route("/api/docs/{id}/base", post(base))
+        .route("/api/docs/{id}/save", post(save))
         .route("/api/scanner", get(scanner))
         .route("/api/preview", post(preview))
         .route("/api/scan", post(scan))
@@ -224,20 +225,44 @@ async fn render(
     let Some(doc) = st.docs.get(id) else {
         return not_found();
     };
-    let roll: Vec<_> = b.roll.iter().filter_map(|id| st.docs.get(*id)).collect();
-    let work = move || {
-        // The roll's statistics: its files' together.
-        let mut all: Option<rx_film::Stats> = None;
-        for d in &roll {
-            match &mut all {
-                Some(t) => t.merge(&d.stats),
-                None => all = Some(d.stats.clone()),
-            }
-        }
-        docs::render(&doc, &b.render, all.as_ref())
-    };
+    let roll = roll_stats(&st, &b.roll);
+    let work = move || docs::render(&doc, &b.render, roll.as_ref());
     match tokio::task::spawn_blocking(work).await {
         Ok(Ok((jpg, used))) => render_response(jpg, &used),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The statistics of a roll of open files, together (Balance Roll).
+fn roll_stats(st: &Shared, ids: &[u64]) -> Option<rx_film::Stats> {
+    let mut all: Option<rx_film::Stats> = None;
+    for d in ids.iter().filter_map(|id| st.docs.get(*id)) {
+        match &mut all {
+            Some(t) => t.merge(&d.stats),
+            None => all = Some(d.stats.clone()),
+        }
+    }
+    all
+}
+
+/// Save an open project with these settings (SPEC 6.1): written over the
+/// `.snrx`, which is read again; returns its new info. 422 for a file that
+/// isn't a project.
+async fn save(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<DocRender>) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    if doc.project.is_none() {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Only a ScanRx project (.snrx) saves.",
+        );
+    }
+    let roll = roll_stats(&st, &b.roll);
+    let work = move || docs::save_project(&doc, &b.render, roll.as_ref());
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(new)) => Json(st.docs.put(id, new)).into_response(),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }

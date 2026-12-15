@@ -25,12 +25,15 @@ anything over the internet.
 
 Tests enforce these.
 
-1. **Never overwrite.** ScanRx only writes new files where the user chose. A
-   name that's taken gets the next free `-1`, `-2` suffix, as in glitchRx.
-2. **Sources are read-only.** A negative opened from disk is never changed.
+1. **Never overwrite.** ScanRx only writes new files where the user chose,
+   and refuses a name that's taken. The one exception is a project
+   (`.snrx`, 6.1), a working file as glitchRx's `.glrx` is: Save writes
+   over it, after asking.
+2. **Sources are read-only.** A negative opened from disk is never changed
+   (a project's negative changes only by the turn Save gives it).
 3. **No network calls at runtime,** and no external fonts, scripts or analytics.
-4. **Formats are versioned.** `settings.toml` and the sidecar each carry a
-   version, and newer builds read older ones.
+4. **Formats are versioned.** `settings.toml`, the project and its
+   `conversion.toml` each carry a version, and newer builds read older ones.
 5. **One owner for the scanner.** Only the `Station` (`holder.rs`) runs
    `scanimage`, one job at a time, each in its own process.
 
@@ -69,8 +72,8 @@ docs/options/          options rounds and mockups
 
 `settings.toml`, version 1: `version`, `film` (the roll's film in Adjust: color, bw, slide; default
 color), `film_format` (the roll's Format in Adjust: 35mm, 645, 6x6, 6x7,
-6x8, 6x9, 4x5; default 35mm), `dpi` (1600, 2400, 3200, 6400; default 3200), `output` (as-is,
-positive, both; default both), `format` (tiff, jpeg, both; default tiff),
+6x8, 6x9, 4x5; default 35mm), `dpi` (1600, 2400, 3200, 6400; default 3200), `output` (project, picture, both; default project; the older as-is and
+positive read as project and picture), `format` (tiff, jpeg, both; default tiff),
 `folder` (Scan's folder, as browse gives paths;
 none at first), and naming (section 6): `prefix`, `strips` and `frames` (ranges
 such as "1-7", "1-5"), `next_strip` (default 1). Missing keys take their
@@ -136,7 +139,7 @@ each render. A new preview replaces them.
 
 **Open** browses the server's folders from the server user's home (paths
 outside it, and links leading out, are refused) and opens TIFF, PNG and JPEG
-files at up to 16 bits a sample, several at a time, each shown as soon as it
+files at up to 16 bits a sample, and ScanRx projects (`.snrx`, 6.1), several at a time, each shown as soon as it
 is read. Camera raws wait on a linear output from photoRx's `rx-raw` (ROADMAP,
 "To bring to photoRx"). Each file is read once into a **preview**, 1600 px on
 its long side, 16-bit RGB; the full picture isn't kept, and export reads the
@@ -228,32 +231,67 @@ larger or smaller than asked still lines up), turned to landscape, and written
 in order (phase "writing"). Cancel stops the scan; during writing, the frames
 written stay.
 
-**Output** (the sheet's Output keys: As is, Pos, Both):
-- As is: `NAME`, the negative as scanned, turned and flipped as the frame is.
-- Positive: `NAME`, converted exactly as the frame view shows it: its base
-  and ends are resolved from the preview before the lamp moves (the strip's
-  base when none is set, the roll's statistics under Balance Roll), so the
-  file matches the screen. sRGB; and `NAME.scanrx.toml`.
-- Both: the positive `NAME`, the negative `NAME-negative`, and the sidecar.
+**Output** (the sheet's Output keys: Project, Picture, Both). Every frame
+is converted exactly as the frame view shows it: its base and ends are
+resolved from the preview before the lamp moves (the strip's base when none
+is set, the roll's statistics under Balance Roll), so the file matches the
+screen.
+- Project: `NAME.snrx` (6.1): the negative, its conversion, the positive
+  and a preview, in one file. The default.
+- Picture: the positive alone, `NAME.tif` and/or `NAME.jpg` by the File keys,
+  sRGB.
+- Both: the project and the picture.
 
-**File** (the sheet's File keys: TIFF, JPEG, Both) is what each picture
-is written as: `.tif`, 16-bit RGB; `.jpg`, 8-bit at quality 92; or both side
-by side. A negative's TIFF keeps the scan's linear numbers; its JPEG is
-gamma-encoded (1/2.2), as the frame view shows a negative, since 8 bits are
-too few for linear light. JPEG alone keeps no 16-bit file.
-
-The sidecar, version 2: `version`, `scanrx` (the version that wrote it),
-`negative` (its file, when written; the TIFF when there is one), `[scan]` (`dpi`, `frame_mm`: left, top,
-width, height on the glass, `raw`: the scanner settings), `turns`, `flip`,
-and `[conversion]`, resolved (its base and ends filled in): enough to make
-the positive again from the negative.
+**File** (the sheet's File keys: TIFF, JPEG, Both) is what the picture is
+written as: `.tif`, 16-bit RGB; `.jpg`, 8-bit at quality 92; or both side by
+side. A project always holds 16-bit TIFFs, so with Project alone the keys
+rest (dimmed). The size line counts a project as two 16-bit TIFFs.
 
 **Never overwriting.** Before the lamp moves, the server refuses a bad name
 or any file already in the folder or made twice by the scan, naming them
 all. Each file is written whole under a hidden `.NAME.part-PID` and hard-linked
 into place, which fails rather than replace a file that appeared meanwhile.
 
-Export for opened files is planned (ROADMAP, slice 4).
+Export for other opened files is planned (ROADMAP, slice 7).
+
+### 6.1 The project, `.snrx`
+
+One file per frame: the scan, its conversion and the result, so the frame
+can be converted again without the film, and photoRx can open its positive.
+The container is the family's (glitchRx SPEC 8.1, photoRx 15.5): a ZIP
+anyone can unpack, entries in this order (`project.rs`):
+
+| Entry | Stored | What it is |
+|---|---|---|
+| `mimetype` | first, uncompressed | `application/vnd.scanrx.project` |
+| `project.toml` | deflated | `format = "scanrx-project"`, `version = 1`, `writer` (the ScanRx), `name` (the frame's) |
+| `conversion.toml` | deflated | the sidecar, below |
+| `negative.tif` | stored | the negative as scanned, 16-bit linear, turned and flipped as the frame |
+| `positive.tif` | stored | the converted positive, 16-bit sRGB, the same way up |
+| `preview.jpg` | stored | the positive, 1024 px on its long side, 8-bit |
+
+`conversion.toml`, version 2: `version`, `scanrx` (the version that wrote
+it), `negative` (`"negative.tif"`), `[scan]` (`dpi`, `frame_mm`: left, top,
+width, height on the glass, `raw`: the scanner settings), `turns` and
+`flip` (how the negative inside was turned from the scan), and
+`[conversion]`, resolved (its base and ends filled in): enough to make the
+positive again from the negative.
+
+Readers take only these entries by exact name, into memory; refuse a file
+whose first entry isn't the `mimetype`, a `format` that isn't ScanRx's and a
+newer `version`; and cap each entry by what is read (the TIFFs at 4 GB, the
+TOML at 1 MB, the preview at 8 MB, 16 entries). A TIFF over 4 GB is written
+with zip64. A 35 mm frame at 3200 dpi makes a project of about 160 MB.
+
+**Opened** (Open), a project shows in the File view as its negative, with
+the conversion it was saved with (no turn: its negative is already turned),
+its positive's preview as its thumbnail. **Save** (a soft key in the File
+view, or Ctrl+S) asks first, then makes it again: the negative turned as the
+page turned it, a positive at full size with the page's settings (resolved
+on the preview, as the screen showed it, Balance over all files included),
+the preview and `conversion.toml` (its turn composed with the new one).
+Written whole under a hidden name and renamed over the project, so a crash
+leaves the old one or the new one. Undo doesn't reach back past a save.
 
 ## 7. Access and deployment
 
@@ -386,11 +424,12 @@ included frames and, on wider screens, the resolution (section 6). The gear besi
 |---|---|
 | `GET /api/status` | version, whether the web app is built |
 | `GET /api/browse?path=&files=` | a folder's folders, and with `files` the files Open offers |
-| `POST /api/open {path}` | read one file; returns `{id, name, width, height}` |
+| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project}` (`project`: a `.snrx`'s `{conversion, dpi}`, else null) |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |
 | `POST /api/docs/{id}/render {conversion, turns, flip, negative, roll}` | the preview, JPEG; `roll`: the ids of the files whose statistics Balance Roll uses |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
+| `POST /api/docs/{id}/save {conversion, turns, flip, roll}` | save an open project over itself (6.1); its new info. 422 for a file that isn't a project |
 | `GET /api/scanner` | `{job, phase, progress, live, error, holder, files}`: the running job (preview, scan), warming/scanning/finding/writing, 0 to 1, the live picture's size, the last failure, the holder preview's serial, the files the last scan wrote |
 | `GET /api/live` | the running scan so far, JPEG; 404 when none |
 | `POST /api/preview` | start a holder preview: 202, or 409 while the scanner is busy |

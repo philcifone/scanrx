@@ -17,6 +17,7 @@ mod docs;
 mod export;
 mod frames;
 mod holder;
+mod project;
 mod scanner;
 mod settings;
 

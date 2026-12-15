@@ -27,7 +27,7 @@ preview, frames, scan, export.
    sheet strip and frame, from naming settings (ranges, next strip, advancing
    across holder loads); never overwriting. ● As is, Positive, or Both, as 16-bit
    TIFF, JPEG, or both, with the sidecar. ○ A full scan checked on the V600.
-5. ◐ **The lab bench** (`docs/briefs/lab.md`, options round
+5. ● **The lab bench** (`docs/briefs/lab.md`, options round
    `docs/options/lab/`). ● Holder, Strip and Frame views that set what Adjust
    edits, the holder shown as positives in place. ● Lab controls in place of
    the develop sliders (`rx-develop` dropped): Density, Contrast, Cyan,
@@ -40,25 +40,29 @@ preview, frames, scan, export.
    ● Zoom and hold for the negative in the Frame view (photoRx's ZoomStage).
    ● **Format** at roll level (35, 645, 6x6, 6x7, 6x8, 6x9, 4x5): Ratio locks
    to its shape, frame finding uses its frame size, remembered in
-   `settings.toml`. ○ Shown to Phil. ○ A scan with Balance Roll checked on
-   the V600.
-6. ○ **Files, first-class.** Export for opened files; Source from the sidecar
+   `settings.toml`. ● Shown to Phil, a frame scanned on the V600.
+6. ◐ **The project, `.snrx`** (`docs/briefs/project.md`). ● One file per
+   frame in the family's container: the negative, its conversion, the
+   positive and a preview. ● Output: Project, Picture, Both. ● Opened in
+   ScanRx to convert again, and saved over after asking. ○ A project scanned
+   on the V600 and opened again. photoRx opens its positive (below).
+7. ○ **Files, first-class.** Export for opened files; Source from the sidecar
    or color profile; Film **As is** (a crop copies the pixels); frames found
    on opened strips, negative or positive, cut with the same boxes and names,
    each strip decoded once.
-7. ○ **The scanner seam.** The V600's specifics (backend, option names, film
+8. ○ **The scanner seam.** The V600's specifics (backend, option names, film
    unit, matrix) gathered in one module shaped like a profile. Designed, not
    loaded from files.
 
 ## v0.2
 
-8. ○ The 120 holder (frame finding checked on a real 120 preview), and
+9. ○ The 120 holder (frame finding checked on a real 120 preview), and
    flatbed documents.
-9. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
+10. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
    so the Frame view's zoom turns sharp (as photoRx's sharp patch) for
    checking focus and grain before scanning the holder.
-10. ○ A contact sheet from the preview (the Holder view of positives, printed).
-11. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
+11. ○ A contact sheet from the preview (the Holder view of positives, printed).
+12. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package.
 
 ## Later
 
@@ -75,7 +79,7 @@ preview, frames, scan, export.
   libgphoto2 can drive.
 - ○ A focus test: scan one strip at each focus height and compare.
 - ○ 4x5 on the V600 in two passes, stitched. Most 4x5 will come in as files
-  instead: old V800 scans and copy-stand (DSLR) raws, through slice 6 and
+  instead: old V800 scans and copy-stand (DSLR) raws, through slice 7 and
   `rx-raw`'s linear output.
 - ○ Multi-sampling, to cut noise in dense negatives.
 - ○ Software dust and scratch removal (no infrared channel on this backend).
@@ -85,6 +89,9 @@ preview, frames, scan, export.
 
 - ○ Show a negative as a positive in the grid and loupe, using `rx-film`.
 - ○ Its planned import feature: reuse glitchRx's folder picker as ScanRx does.
+- ○ **Open `.snrx`** as a third kind in the family container: the grid shows
+  its preview, editing opens its positive, saving makes a `.phrx`
+  (`docs/briefs/project.md`, "For photoRx"). After ScanRx slice 6.
 - ○ **Linear output from `rx-raw`** (demosaiced, camera color, no tone curve
   or look), so ScanRx can open copy-stand raws of negatives.
 

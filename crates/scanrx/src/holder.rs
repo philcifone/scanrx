@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::docs::{self, Render, Used, View};
 use crate::export::{self, Format, Output, ScanInfo, Sidecar};
 use crate::frames::{self, Found};
+use crate::project;
 use crate::scanner::{Request, Scanner, Sink};
 
 /// The preview's resolution: a 35 mm frame shows about 1100 px wide, and
@@ -229,80 +230,58 @@ impl Station {
             let (rgb, w, h) = frames::to_landscape(&rgb, w, h);
             let files = job.output.files(&frame.name, job.format);
             let path = |f: &String| job.folder.join(f);
-            let put = |f: &String, img: &DynamicImage| -> Result<()> {
-                export::write_picture(&path(f), img)?;
-                self.status.lock().unwrap().files.push(f.clone());
-                Ok(())
+            let done = |f: &String| self.status.lock().unwrap().files.push(f.clone());
+
+            // The positive, exactly as the screen showed it: every output
+            // has one.
+            let mut render = frame.render.clone();
+            render.negative = false;
+            render.conversion = convs[i].clone();
+            let stats = Stats::of(&rgb, w, h);
+            let view = View {
+                rgb: &rgb,
+                width: w,
+                height: h,
+                stats: &stats,
             };
-            if !files.negative.is_empty() {
-                let img = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
+            let pos = docs::convert_view(&view, &render)?;
+            for f in &files.pictures {
+                export::write_picture(&path(f), &pos)?;
+                done(f);
+            }
+            if let Some(f) = &files.project {
+                // The negative as scanned, linear, the same way up.
+                let neg = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
                     w as u32,
                     h as u32,
                     rgb.clone(),
                 )
                 .expect("sized");
-                let img = docs::orient(
-                    DynamicImage::ImageRgb16(img),
-                    frame.render.turns,
-                    frame.render.flip,
-                );
-                // The TIFF keeps the scan's linear numbers. A JPEG has 8
-                // bits, too few for linear light, so it is gamma-encoded,
-                // as the screen shows the negative.
-                for f in &files.negative {
-                    if f.ends_with(".jpg") {
-                        let eye = docs::for_the_eye(img.as_rgb16().expect("16 bits").as_raw());
-                        let eye = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
-                            img.width(),
-                            img.height(),
-                            eye,
-                        )
-                        .expect("sized");
-                        put(f, &DynamicImage::ImageRgb16(eye))?;
-                    } else {
-                        put(f, &img)?;
-                    }
-                }
-            }
-            if !files.positive.is_empty() {
-                let mut render = frame.render.clone();
-                render.negative = false;
-                render.conversion = convs[i].clone();
-                let stats = Stats::of(&rgb, w, h);
-                let view = View {
-                    rgb: &rgb,
-                    width: w,
-                    height: h,
-                    stats: &stats,
+                let neg = docs::orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip);
+                let car = Sidecar {
+                    version: export::SIDECAR_VERSION,
+                    scanrx: env!("CARGO_PKG_VERSION").into(),
+                    negative: Some("negative.tif".into()),
+                    scan: ScanInfo {
+                        dpi: job.dpi,
+                        frame_mm: *rect,
+                        raw: "film unit, Positive Film, 16 bits, gamma 1.0, identity color matrix"
+                            .into(),
+                    },
+                    turns: render.turns,
+                    flip: render.flip,
+                    conversion: render.conversion.clone(),
                 };
-                let pos = docs::convert_view(&view, &render)?;
-                for f in &files.positive {
-                    put(f, &pos)?;
-                }
-                if let Some(side) = &files.sidecar {
-                    let car = Sidecar {
-                        version: export::SIDECAR_VERSION,
-                        scanrx: env!("CARGO_PKG_VERSION").into(),
-                        // The negative's TIFF when there is one: the file
-                        // to convert again from.
-                        negative: files
-                            .negative
-                            .iter()
-                            .find(|f| f.ends_with(".tif"))
-                            .or(files.negative.first())
-                            .cloned(),
-                        scan: ScanInfo {
-                            dpi: job.dpi,
-                            frame_mm: *rect,
-                            raw: "film unit, Positive Film, 16 bits, gamma 1.0, identity color matrix".into(),
-                        },
-                        turns: render.turns,
-                        flip: render.flip,
-                        conversion: render.conversion.clone(),
-                    };
-                    export::write_text(&path(side), &toml::to_string(&car)?)?;
-                    self.status.lock().unwrap().files.push(side.clone());
-                }
+                project::write_new(
+                    &path(f),
+                    &project::Contents {
+                        name: &frame.name,
+                        sidecar: &car,
+                        negative: &neg,
+                        positive: &pos,
+                    },
+                )?;
+                done(f);
             }
             self.status.lock().unwrap().progress = (i + 1) as f64 / n as f64;
         }
@@ -821,16 +800,12 @@ mod tests {
         });
         let status = st.status.lock().unwrap().clone();
         assert_eq!(status.error, None);
-        assert_eq!(
-            status.files,
-            ["T-1-1-negative.tif", "T-1-1.tif", "T-1-1.scanrx.toml"]
-        );
-        // The negative is the block, turned to landscape (60 wide, 30
-        // tall): give or take a pixel at its edges, as millimeters round to
-        // pixels on the scanner too.
-        let neg = image::open(tmp.path().join("T-1-1-negative.tif"))
-            .unwrap()
-            .to_rgb16();
+        assert_eq!(status.files, ["T-1-1.tif", "T-1-1.snrx"]);
+        // The project's negative is the block, turned to landscape (60
+        // wide, 30 tall): give or take a pixel at its edges, as millimeters
+        // round to pixels on the scanner too.
+        let p = project::read(&tmp.path().join("T-1-1.snrx")).unwrap();
+        let neg = image::load_from_memory(&p.negative).unwrap().to_rgb16();
         assert!(
             neg.width().abs_diff(60) <= 1 && neg.height().abs_diff(30) <= 1,
             "{}x{}",
@@ -839,17 +814,36 @@ mod tests {
         );
         let bright = neg.pixels().filter(|p| p.0 == [60000; 3]).count() as f64;
         assert!(bright / (neg.width() * neg.height()) as f64 > 0.95);
-        let side = std::fs::read_to_string(tmp.path().join("T-1-1.scanrx.toml")).unwrap();
-        assert!(
-            side.contains("version = 2") && side.contains("negative = \"T-1-1-negative.tif\""),
-            "{side}"
-        );
+        assert_eq!(p.sidecar.version, 2);
+        assert_eq!(p.sidecar.negative.as_deref(), Some("negative.tif"));
+        // Its positive is the picture written beside it.
+        let pos = image::open(tmp.path().join("T-1-1.tif")).unwrap();
+        assert_eq!((pos.width(), pos.height()), (neg.width(), neg.height()));
+
+        // Opened again, it starts with its conversion; saved with a quarter
+        // turn and more density, the negative turns with it and the
+        // conversion records both.
+        let doc = docs::read(&tmp.path().join("T-1-1.snrx")).unwrap();
+        assert!(doc.project.is_some());
+        let r = Render {
+            turns: 1,
+            conversion: rx_film::Conversion {
+                density: 0.2,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let saved = docs::save_project(&doc, &r, None).unwrap();
+        assert_eq!((saved.width, saved.height), (doc.height, doc.width));
+        let p = project::read(&tmp.path().join("T-1-1.snrx")).unwrap();
+        assert_eq!((p.sidecar.turns, p.sidecar.conversion.density), (1, 0.2));
+        assert!(p.sidecar.conversion.ends.is_some(), "resolved when saved");
 
         // Again: every file exists, so the first write fails and nothing changes.
         st.begin("scan").unwrap();
         st.scan_frames(ScanJob {
             folder: tmp.path().to_path_buf(),
-            output: Output::AsIs,
+            output: Output::Project,
             format: Format::Tiff,
             dpi: PREVIEW_DPI,
             frames: vec![JobFrame {

@@ -21,6 +21,7 @@
     FlipHorizontal2,
     Redo2,
     RotateCw,
+    Save,
     SquareSplitHorizontal,
     Trash2,
     Undo2,
@@ -33,6 +34,7 @@
   import NamingDialog from './components/NamingDialog.svelte';
   import WarmBulb from './components/WarmBulb.svelte';
   import ZoomFrame from './components/ZoomFrame.svelte';
+  import SaveDialog from './components/SaveDialog.svelte';
   import ScanSheet from './components/ScanSheet.svelte';
   import OpenDialog from './components/OpenDialog.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -72,6 +74,8 @@
   interface FileItem {
     info: DocInfo;
     settings: Settings;
+    /** Saves so far, for the thumbnail's address. */
+    rev: number;
   }
   let files = $state<FileItem[]>([]);
   let currentFile = $state<number | null>(null);
@@ -623,7 +627,14 @@
     for (const path of paths) {
       try {
         const info = await api.open(path);
-        files.push({ info, settings: structuredClone($state.snapshot(rolls.files)) });
+        const settings = structuredClone($state.snapshot(rolls.files));
+        // A project starts as it was saved: its negative is already turned.
+        if (info.project) {
+          settings.conversion = structuredClone(info.project.conversion);
+          settings.turns = 0;
+          settings.flip = false;
+        }
+        files.push({ info, settings, rev: 0 });
         currentFile ??= info.id;
       } catch (e) {
         failure = `${path.split('/').pop()}: ${e instanceof Error ? e.message : e}`;
@@ -631,6 +642,32 @@
         opening -= 1;
       }
     }
+  }
+
+  // ---- Saving a project -----------------------------------------------------
+
+  let saveDialog: SaveDialog;
+
+  /** Ask, then save the shown project over itself (Ctrl+S). */
+  function askSave() {
+    if (source === 'files' && file?.info.project) saveDialog.show(file.info.name);
+  }
+
+  /** Save the shown project: the server makes it again at full size and
+   *  reads it back. Its negative now carries the turn, so the file starts
+   *  again from no turn and the conversion it was saved with. */
+  async function saveFile() {
+    const it = file;
+    if (!it) return;
+    const info = await api.save(it.info.id, $state.snapshot(it.settings), fileRollOf(it.settings));
+    it.info = info;
+    if (info.project) it.settings.conversion = structuredClone(info.project.conversion);
+    it.settings.turns = 0;
+    it.settings.flip = false;
+    it.rev += 1;
+    notice = `Saved ${info.name}`;
+    // Undo can't reach back past a save: the file changed under it.
+    forget();
   }
 
   function closeFile(id: number) {
@@ -1000,6 +1037,11 @@
       e.preventDefault();
       return;
     }
+    if (mod && !e.altKey && e.key === 's') {
+      askSave();
+      e.preventDefault();
+      return;
+    }
     if (mod && !e.altKey && e.key === 'y') {
       redo();
       e.preventDefault();
@@ -1231,7 +1273,7 @@
             {#each files as it (it.info.id)}
               <li class:cur={it.info.id === currentFile}>
                 <button class="thumb" onclick={() => (currentFile = it.info.id)} ondblclick={() => setView('frame')} title={it.info.name}>
-                  <img src={api.thumbUrl(it.info.id)} alt="" />
+                  <img src={api.thumbUrl(it.info.id, it.rev)} alt="" />
                   <span class="name">{it.info.name}</span>
                 </button>
                 <button class="close" onclick={() => closeFile(it.info.id)} aria-label="Close {it.info.name}" title="Close">
@@ -1338,6 +1380,12 @@
               >
               <span class="gap"></span>
             {/if}
+            {#if source === 'files' && file?.info.project}
+              <!-- A project saves over itself, after asking. -->
+              <button {@attach tip} class="key" onclick={askSave} title="Save the project (Ctrl+S)" aria-label="Save the project"
+                ><Save size={20} strokeWidth={1.75} /></button
+              >
+            {/if}
             {#if source === 'holder' && frame}
               <button {@attach tip} class="key" class:on={cropping} onclick={() => (cropping ? (cropping = false) : startCrop())}
                 title="Fine-tune the frame's edges (C)" aria-pressed={cropping}><Crop size={20} strokeWidth={1.75} /></button
@@ -1434,6 +1482,7 @@
 <OpenDialog bind:this={openDialog} onopen={openPaths} />
 <ScanSheet bind:this={sheet} onstarted={scanStarted} onnaming={() => naming.show()} onsettings={(s) => (scanCfg = s)} />
 <NamingDialog bind:this={naming} onsaved={(s) => sheet.renumber(s)} />
+<SaveDialog bind:this={saveDialog} onsave={saveFile} />
 
 <style>
   .app {

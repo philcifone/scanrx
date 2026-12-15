@@ -36,7 +36,12 @@ export const open = (path: string): Promise<DocInfo> => post('/api/open', { path
 
 export const close = (id: number): Promise<unknown> => fetch(`/api/docs/${id}`, { method: 'DELETE' });
 
-export const thumbUrl = (id: number) => `/api/docs/${id}/thumb`;
+/** A file's thumbnail; `rev` changes when a project is saved again. */
+export const thumbUrl = (id: number, rev = 0) => `/api/docs/${id}/thumb?v=${rev}`;
+
+/** Save an open project over itself with these settings; its new info. */
+export const save = (id: number, s: Settings, roll: number[]): Promise<DocInfo> =>
+  post(`/api/docs/${id}/save`, { ...s, negative: false, roll }).then((r) => r.json());
 
 /** A render, and what its conversion used (base and ends). */
 export interface Rendered {

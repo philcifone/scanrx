@@ -1,12 +1,13 @@
 //! Writing scans (SPEC 6): which files a frame makes, writing them without
-//! ever replacing a file (invariant 1), and the sidecar a positive carries.
+//! ever replacing a file (invariant 1), and the sidecar a project carries
+//! (`conversion.toml`, project.rs).
 
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use image::DynamicImage;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use rx_film::Conversion;
 
@@ -18,52 +19,45 @@ pub const SIDECAR_VERSION: u32 = 2;
 /// What a scan writes for each frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
-    /// The negative as scanned: linear, 16 bits.
-    AsIs,
-    /// The converted positive, sRGB 16 bits, with its sidecar.
-    Positive,
+    /// The project, `NAME.snrx` (project.rs): the negative, its conversion,
+    /// the positive and a preview, in one file.
+    Project,
+    /// The positive alone, as a plain picture (TIFF, JPEG or both).
+    Picture,
     Both,
 }
 
 impl Output {
+    /// Settings' names; the older "as-is" and "positive" read as Project
+    /// and Picture.
     pub fn parse(s: &str) -> Result<Output> {
         Ok(match s {
-            "as-is" => Output::AsIs,
-            "positive" => Output::Positive,
+            "project" | "as-is" => Output::Project,
+            "picture" | "positive" => Output::Picture,
             "both" => Output::Both,
-            _ => bail!("output must be as-is, positive or both"),
+            _ => bail!("output must be project, picture or both"),
         })
     }
 
-    /// The files a frame named `name` makes in `format`: the negative,
-    /// the positive, the sidecar, as each applies. With As is alone, the
-    /// negative takes the plain name; with Both, the positive does and the
-    /// negative gets "-negative". Each picture is a .tif, a .jpg, or both.
+    /// The files a frame named `name` makes, its pictures in `format`:
+    /// `NAME.snrx`, and `NAME.tif` and/or `NAME.jpg`.
     pub fn files(self, name: &str, format: Format) -> Files {
-        let pics = |stem: &str| -> Vec<String> {
-            format
-                .extensions()
-                .iter()
-                .map(|ext| format!("{stem}.{ext}"))
-                .collect()
-        };
-        let side = Some(format!("{name}.scanrx.toml"));
+        let project = Some(format!("{name}.{}", crate::project::EXTENSION));
+        let pictures = format
+            .extensions()
+            .iter()
+            .map(|ext| format!("{name}.{ext}"))
+            .collect();
         match self {
-            Output::AsIs => Files {
-                negative: pics(name),
-                positive: vec![],
-                sidecar: None,
+            Output::Project => Files {
+                project,
+                pictures: vec![],
             },
-            Output::Positive => Files {
-                negative: vec![],
-                positive: pics(name),
-                sidecar: side,
+            Output::Picture => Files {
+                project: None,
+                pictures,
             },
-            Output::Both => Files {
-                negative: pics(&format!("{name}-negative")),
-                positive: pics(name),
-                sidecar: side,
-            },
+            Output::Both => Files { project, pictures },
         }
     }
 }
@@ -100,17 +94,14 @@ impl Format {
 /// The file names one frame makes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Files {
-    pub negative: Vec<String>,
-    pub positive: Vec<String>,
-    pub sidecar: Option<String>,
+    pub project: Option<String>,
+    /// The positive as plain pictures.
+    pub pictures: Vec<String>,
 }
 
 impl Files {
     pub fn all(&self) -> impl Iterator<Item = &String> {
-        self.negative
-            .iter()
-            .chain(&self.positive)
-            .chain(&self.sidecar)
+        self.project.iter().chain(&self.pictures)
     }
 }
 
@@ -207,29 +198,25 @@ pub fn write_picture(path: &Path, img: &DynamicImage) -> Result<()> {
     }
 }
 
-/// Write a text file.
-pub fn write_text(path: &Path, text: &str) -> Result<()> {
-    write_new(path, |w| Ok(w.write_all(text.as_bytes())?))
-}
-
-/// `NAME.scanrx.toml`: how a positive was made, so it can be made again
-/// from the negative.
-#[derive(Serialize)]
+/// A project's `conversion.toml`: how its positive was made, so it can be
+/// made again from the negative.
+#[derive(Serialize, Deserialize)]
 pub struct Sidecar {
     pub version: u32,
     /// The ScanRx that wrote it.
     pub scanrx: String,
-    /// The negative it was made from, when one was written beside it.
+    /// The negative it was made from: `negative.tif`, in the project.
     pub negative: Option<String>,
     pub scan: ScanInfo,
-    /// Quarter turns clockwise, then a left-right flip.
+    /// How the negative inside was turned from the scan: quarter turns
+    /// clockwise, then a left-right flip. The positive is the same way up.
     pub turns: u8,
     pub flip: bool,
     /// Resolved: the film base and each channel's ends it used.
     pub conversion: Conversion,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct ScanInfo {
     pub dpi: u32,
     /// The frame on the scanner's glass, in millimeters: left, top, width,
@@ -246,25 +233,18 @@ mod tests {
 
     #[test]
     fn each_output_names_its_files() {
-        let f = Output::Both.files("MB1068-4-1", Format::Tiff);
-        assert_eq!(f.positive, ["MB1068-4-1.tif"]);
-        assert_eq!(f.negative, ["MB1068-4-1-negative.tif"]);
-        assert_eq!(f.sidecar.as_deref(), Some("MB1068-4-1.scanrx.toml"));
-        let f = Output::AsIs.files("C12-1-1", Format::Tiff);
-        assert_eq!(f.all().collect::<Vec<_>>(), ["C12-1-1.tif"]);
-        let f = Output::AsIs.files("C12-1-1", Format::Jpeg);
+        let f = Output::Project.files("MB1068-4-1", Format::Tiff);
+        assert_eq!(f.all().collect::<Vec<_>>(), ["MB1068-4-1.snrx"]);
+        let f = Output::Picture.files("C12-1-1", Format::Jpeg);
         assert_eq!(f.all().collect::<Vec<_>>(), ["C12-1-1.jpg"]);
         let f = Output::Both.files("B7-2-3", Format::Both);
         assert_eq!(
             f.all().collect::<Vec<_>>(),
-            [
-                "B7-2-3-negative.tif",
-                "B7-2-3-negative.jpg",
-                "B7-2-3.tif",
-                "B7-2-3.jpg",
-                "B7-2-3.scanrx.toml"
-            ]
+            ["B7-2-3.snrx", "B7-2-3.tif", "B7-2-3.jpg"]
         );
+        // Older settings' names.
+        assert_eq!(Output::parse("as-is").unwrap(), Output::Project);
+        assert_eq!(Output::parse("positive").unwrap(), Output::Picture);
     }
 
     #[test]
@@ -279,11 +259,18 @@ mod tests {
     #[test]
     fn never_replaces_a_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("x.txt");
-        write_text(&path, "first").unwrap();
-        let err = write_text(&path, "second").unwrap_err();
+        let path = tmp.path().join("x.tif");
+        let one =
+            DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(2, 2, image::Rgb([1u16; 3])));
+        let two =
+            DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(2, 2, image::Rgb([2u16; 3])));
+        write_tiff(&path, &one).unwrap();
+        let err = write_tiff(&path, &two).unwrap_err();
         assert!(err.to_string().contains("already exists"), "{err}");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first");
+        assert_eq!(
+            image::open(&path).unwrap().to_rgb16().into_raw(),
+            [1u16; 12]
+        );
         // No hidden part file is left behind.
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
@@ -291,14 +278,14 @@ mod tests {
     #[test]
     fn conflicts_are_found_on_disk_and_between_frames() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("A-1-1-negative.tif"), b"").unwrap();
+        std::fs::write(tmp.path().join("A-1-1.snrx"), b"").unwrap();
         let names = [
             "A-1-1".to_string(),
             "A-1-2".to_string(),
             "A-1-2".to_string(),
         ];
         let taken = conflicts(tmp.path(), &names, Output::Both, Format::Tiff);
-        assert!(taken.contains(&"A-1-1-negative.tif".to_string()));
+        assert!(taken.contains(&"A-1-1.snrx".to_string()));
         assert!(taken.contains(&"A-1-2.tif".to_string()));
         assert!(!taken.contains(&"A-1-1.tif".to_string()));
     }

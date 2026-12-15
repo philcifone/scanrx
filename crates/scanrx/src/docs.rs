@@ -1,7 +1,8 @@
 //! Open negatives (SPEC 5): each file is read once into a preview, a
 //! downscaled 16-bit RGB copy that every live render works from. The full
-//! picture isn't kept: export reads the file again (slice 3), so a 500 MB
-//! strip scan doesn't sit in memory.
+//! picture isn't kept: Save reads the file again, so a 500 MB strip scan
+//! doesn't sit in memory. A project (`.snrx`, project.rs) opens as its
+//! negative, with the conversion it was saved with.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -26,8 +27,7 @@ const THUMB_LONG: u32 = 320;
 /// One open file.
 pub struct Doc {
     pub name: String,
-    /// Where it came from: export reads it again at full size (slice 3).
-    #[allow(dead_code)]
+    /// Where it came from: Save reads it again at full size.
     pub path: PathBuf,
     /// The file's own size.
     pub width: u32,
@@ -37,8 +37,18 @@ pub struct Doc {
     pub pw: usize,
     pub ph: usize,
     pub stats: Stats,
-    /// The thumbnail as a JPEG, the negative as it is.
+    /// The thumbnail as a JPEG: the negative as it is, or a project's
+    /// positive.
     pub thumb: Vec<u8>,
+    /// What a project was saved with; None for a plain file.
+    pub project: Option<Saved>,
+}
+
+/// A project's facts, for the page: it starts the file with them.
+#[derive(Serialize, Clone)]
+pub struct Saved {
+    pub conversion: Conversion,
+    pub dpi: u32,
 }
 
 /// What the browser learns about an open file.
@@ -48,6 +58,7 @@ pub struct DocInfo {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    pub project: Option<Saved>,
 }
 
 /// Every open file, by id.
@@ -60,11 +71,18 @@ pub struct Docs {
 impl Docs {
     pub fn add(&self, doc: Doc) -> DocInfo {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        self.put(id, doc)
+    }
+
+    /// Put a doc under `id`, replacing what was there (a project read
+    /// again after Save).
+    pub fn put(&self, id: u64, doc: Doc) -> DocInfo {
         let info = DocInfo {
             id,
             name: doc.name.clone(),
             width: doc.width,
             height: doc.height,
+            project: doc.project.clone(),
         };
         self.open
             .lock()
@@ -85,17 +103,53 @@ impl Docs {
 /// Read a file into a [`Doc`]. Slow for a big scan (seconds): run it on a
 /// blocking thread.
 pub fn read(path: &Path) -> Result<Doc> {
-    let mut reader = image::ImageReader::open(path)
+    if crate::project::is_project_file(path) {
+        return read_project(path);
+    }
+    let reader = image::ImageReader::open(path)
         .with_context(|| format!("opening {}", path.display()))?
         .with_guessed_format()?;
-    // A whole 120 strip at 3200 dpi and 16 bits is over 500 MB, past the
-    // decoder's default limit of 512 MB; allow up to MAX_DECODE.
+    let img = decode(reader).with_context(|| format!("reading {}", path.display()))?;
+    let thumb = None;
+    from_image(img, path, thumb, None)
+}
+
+/// A project: its negative, its positive's preview as the thumbnail, and
+/// the conversion it was saved with.
+fn read_project(path: &Path) -> Result<Doc> {
+    let p = crate::project::read(path)?;
+    let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
+    let img = decode(reader).context("reading the project's negative")?;
+    let thumb = crate::project::preview_of(path)
+        .ok()
+        .and_then(|b| image::load_from_memory(&b).ok())
+        .map(|i| jpeg(&i.thumbnail(THUMB_LONG, THUMB_LONG)))
+        .transpose()?;
+    let saved = Saved {
+        conversion: p.sidecar.conversion,
+        dpi: p.sidecar.scan.dpi,
+    };
+    from_image(img, path, thumb, Some(saved))
+}
+
+/// Decode, allowing up to [`MAX_DECODE`]: a whole 120 strip at 3200 dpi and
+/// 16 bits is over 500 MB, past the decoder's default limit of 512 MB.
+fn decode<R: std::io::BufRead + std::io::Seek>(
+    mut reader: image::ImageReader<R>,
+) -> Result<DynamicImage> {
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODE);
     reader.limits(limits);
-    let img = reader
-        .decode()
-        .with_context(|| format!("reading {}", path.display()))?;
+    Ok(reader.decode()?)
+}
+
+/// The preview, statistics and thumbnail of a decoded picture.
+fn from_image(
+    img: DynamicImage,
+    path: &Path,
+    thumb: Option<Vec<u8>>,
+    project: Option<Saved>,
+) -> Result<Doc> {
     let (width, height) = (img.width(), img.height());
     // `thumbnail` averages areas: fast on a huge scan, and fine for a
     // downscale (it isn't meant for enlarging).
@@ -108,12 +162,15 @@ pub fn read(path: &Path) -> Result<Doc> {
     let (pw, ph) = (rgb16.width() as usize, rgb16.height() as usize);
     let rgb = rgb16.into_raw();
     let stats = Stats::of(&rgb, pw, ph);
-    let thumb = jpeg(
-        &DynamicImage::ImageRgb16(
-            image::ImageBuffer::from_raw(pw as u32, ph as u32, rgb.clone()).expect("sized"),
-        )
-        .thumbnail(THUMB_LONG, THUMB_LONG),
-    )?;
+    let thumb = match thumb {
+        Some(t) => t,
+        None => jpeg(
+            &DynamicImage::ImageRgb16(
+                image::ImageBuffer::from_raw(pw as u32, ph as u32, rgb.clone()).expect("sized"),
+            )
+            .thumbnail(THUMB_LONG, THUMB_LONG),
+        )?,
+    };
     Ok(Doc {
         name: path
             .file_name()
@@ -127,7 +184,58 @@ pub fn read(path: &Path) -> Result<Doc> {
         ph,
         stats,
         thumb,
+        project,
     })
+}
+
+/// Save a project again (SPEC 6.1): its negative turned as the page turned
+/// it, a positive made at full size with the page's settings, resolved on
+/// the preview as the screen was, and its preview and conversion; written
+/// over the project. Returns the project read again.
+pub fn save_project(doc: &Doc, r: &Render, roll: Option<&Stats>) -> Result<Doc> {
+    let p = crate::project::read(&doc.path)?;
+    let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
+    let neg = orient(
+        decode(reader).context("reading the project's negative")?,
+        r.turns,
+        r.flip,
+    );
+    let neg = DynamicImage::ImageRgb16(neg.to_rgb16());
+    let rgb = neg.as_rgb16().expect("16 bits");
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    let stats = Stats::of(rgb.as_raw(), w, h);
+    let conversion = rx_film::resolve_in_roll(&r.conversion, &doc.stats, roll);
+    let pos = convert_view(
+        &View {
+            rgb: rgb.as_raw(),
+            width: w,
+            height: h,
+            stats: &stats,
+        },
+        &Render {
+            conversion: conversion.clone(),
+            ..Render::default()
+        },
+    )?;
+    let (turns, flip) =
+        crate::project::compose((p.sidecar.turns, p.sidecar.flip), (r.turns, r.flip));
+    let sidecar = crate::export::Sidecar {
+        scanrx: env!("CARGO_PKG_VERSION").into(),
+        turns,
+        flip,
+        conversion,
+        ..p.sidecar
+    };
+    crate::project::write_over(
+        &doc.path,
+        &crate::project::Contents {
+            name: &p.name,
+            sidecar: &sidecar,
+            negative: &neg,
+            positive: &pos,
+        },
+    )?;
+    read(&doc.path)
 }
 
 /// A picture as an 8-bit JPEG, for the browser.

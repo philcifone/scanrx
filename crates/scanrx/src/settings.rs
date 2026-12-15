@@ -26,7 +26,8 @@ pub struct Settings {
     pub film_format: Format,
     /// The resolution of a full scan.
     pub dpi: u32,
-    /// What a scan writes: "as-is" (the negative), "positive" or "both".
+    /// What a scan writes: "project" (`NAME.snrx`), "picture" (the positive
+    /// alone) or "both".
     pub output: String,
     /// What each picture is written as: "tiff" (16 bits), "jpeg" or "both".
     pub format: String,
@@ -49,7 +50,7 @@ impl Default for Settings {
             film: "color".into(),
             film_format: Format::default(),
             dpi: 3200,
-            output: "both".into(),
+            output: "project".into(),
             format: "tiff".into(),
             folder: None,
             prefix: String::new(),
@@ -62,6 +63,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Older names in a file of this version: Output's "as-is" (the
+    /// negative) is in every project now, and "positive" is the picture.
+    fn upgrade(mut self) -> Settings {
+        self.output = match self.output.as_str() {
+            "as-is" => "project".into(),
+            "positive" => "picture".into(),
+            _ => self.output,
+        };
+        self
+    }
+
     /// Only values the app offers.
     pub fn check(&self) -> Result<()> {
         if !["color", "bw", "slide"].contains(&self.film.as_str()) {
@@ -70,8 +82,8 @@ impl Settings {
         if ![1600, 2400, 3200, 6400].contains(&self.dpi) {
             bail!("dpi must be 1600, 2400, 3200 or 6400");
         }
-        if !["as-is", "positive", "both"].contains(&self.output.as_str()) {
-            bail!("output must be as-is, positive or both");
+        if !["project", "picture", "both"].contains(&self.output.as_str()) {
+            bail!("output must be project, picture or both");
         }
         if !["tiff", "jpeg", "both"].contains(&self.format.as_str()) {
             bail!("format must be tiff, jpeg or both");
@@ -127,7 +139,7 @@ impl Store {
                         s.version
                     );
                 }
-                s
+                s.upgrade()
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::default(),
             Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
