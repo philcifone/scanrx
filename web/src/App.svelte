@@ -15,6 +15,7 @@
 <script lang="ts">
   import {
     ArrowLeftRight,
+    Check,
     ChevronLeft,
     ChevronRight,
     Crop,
@@ -36,6 +37,7 @@
   import ZoomFrame from './components/ZoomFrame.svelte';
   import SaveDialog from './components/SaveDialog.svelte';
   import ScanSheet from './components/ScanSheet.svelte';
+  import ExportSheet, { type ExportFile } from './components/ExportSheet.svelte';
   import OpenDialog from './components/OpenDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import * as api from './lib/api';
@@ -61,6 +63,8 @@
   // ---- The two rolls: the holder's frames and the open files -------------
 
   let source = $state<Source>('holder');
+  /** Holder (or Files), Strip (or File), Frame. */
+  let view = $state<View>('holder');
   let rolls = $state<Record<Source, Settings>>({ holder: defaultSettings(), files: defaultSettings() });
 
   /** The holder preview, its frames, and each frame's settings by id. */
@@ -71,15 +75,24 @@
   let stripSettings = $state<Record<number, Settings>>({});
   let currentFrame = $state<number | null>(null);
 
-  /** An open file and its settings. */
+  /** An open file and its settings. A strip scan may be cut into frames
+   *  (boxes on it, as the holder's), each with settings of its own that
+   *  follow the file's, as a holder frame's follow its strip's. */
   interface FileItem {
     info: DocInfo;
     settings: Settings;
     /** Saves so far, for the thumbnail's address. */
     rev: number;
+    /** Include: Export takes it. */
+    keep: boolean;
+    /** The frames cut from it; none: the file is one picture. */
+    frames: FrameBox[];
+    partSettings: Record<number, Settings>;
   }
   let files = $state<FileItem[]>([]);
   let currentFile = $state<number | null>(null);
+  /** The chosen frame of the shown file, when it has frames. */
+  let currentPart = $state<number | null>(null);
 
   /** Strips lying reversed in the holder (turned 180 degrees, or flipped):
    *  their frames count from the right, on the holder's labels, in the
@@ -94,9 +107,32 @@
   const frame = $derived(frames.find((f) => f.id === currentFrame) ?? null);
   const file = $derived(files.find((f) => f.info.id === currentFile) ?? null);
 
+  /** A file's frames in order along it: across a wide file, down a tall one. */
+  function partsOf(it: FileItem): FrameBox[] {
+    const wide = it.info.width >= it.info.height;
+    return [...it.frames].sort((a, b) => (wide ? a.x - b.x : a.y - b.y));
+  }
+  const part = $derived(file?.frames.find((f) => f.id === currentPart) ?? null);
+  // Another file, or its frames changed: choose its first frame.
+  $effect(() => {
+    const it = file;
+    void it?.frames.length;
+    untrack(() => {
+      if (it && !it.frames.some((f) => f.id === currentPart)) currentPart = partsOf(it)[0]?.id ?? null;
+    });
+  });
+
   /** The settings of the chosen frame (or file). */
   const shownSettings = $derived(
-    source === 'holder' ? (frame ? frameSettings[frame.id] : null) : (file?.settings ?? null),
+    source === 'holder'
+      ? frame
+        ? frameSettings[frame.id]
+        : null
+      : file
+        ? view === 'frame' && part
+          ? (file.partSettings[part.id] ?? null)
+          : file.settings
+        : null,
   );
 
   /** What a frame's settings follow: its strip's, or the roll's. */
@@ -130,6 +166,32 @@
     }
   });
 
+  // A file's frames start with its settings; a change to the file reaches
+  // them, as a strip's reaches its frames.
+  $effect(() => {
+    for (const it of files) {
+      for (const p of it.frames) {
+        untrack(() => {
+          it.partSettings[p.id] ??= structuredClone($state.snapshot(it.settings));
+        });
+      }
+    }
+  });
+  let beforeFile: Record<number, Settings> = {};
+  $effect(() => {
+    for (const it of files) {
+      const id = it.info.id;
+      const now = $state.snapshot(it.settings);
+      const prev = beforeFile[id];
+      if (prev && JSON.stringify(prev) !== JSON.stringify(now)) {
+        untrack(() => {
+          for (const p of it.frames) if (it.partSettings[p.id]) follow(it.partSettings[p.id], prev, now);
+        });
+      }
+      beforeFile[id] = now;
+    }
+  });
+
   // A change to a strip reaches its frames, the same way.
   let beforeStrip: Record<number, Settings> = {};
   $effect(() => {
@@ -153,6 +215,15 @@
     ),
   );
 
+  /** The shown file's frames with settings of their own, for their dots. */
+  const partMarks = $derived(
+    file
+      ? Object.fromEntries(
+          file.frames.map((p) => [p.id, file.partSettings[p.id] ? own(file.partSettings[p.id], file.settings).length > 0 : false]),
+        )
+      : {},
+  );
+
   /** Ratio: resizing a box keeps its shape; remembered in this browser. On
    *  until turned off, since a frame's shape is the camera's. */
   let lock = $state(localStorage.getItem('scanrx.ratio') !== 'free');
@@ -163,17 +234,19 @@
 
   // ---- Views ------------------------------------------------------------------
 
-  /** Holder (or Files), Strip, Frame (or File). */
-  let view = $state<View>('holder');
 
-  /** The view is what Adjust edits: the roll, the strip, the frame. Open
-   *  files have no strips: there the view is all files or one file. */
-  const target = $derived<'roll' | 'strip' | 'frame'>(
-    view === 'holder' ? 'roll' : view === 'strip' && source === 'holder' ? 'strip' : 'frame',
-  );
+  /** The view is what Adjust edits: the roll, the strip, the frame. For
+   *  open files: all files, one file (as a strip, when cut into frames),
+   *  one frame of it. */
+  const target = $derived<'roll' | 'strip' | 'frame'>(view === 'holder' ? 'roll' : view === 'strip' ? 'strip' : 'frame');
+
+  /** The picture view (zoomable): a frame, or a file not cut into frames. */
+  const pictureView = $derived(view === 'frame' || (source === 'files' && view === 'strip' && !!file && !file.frames.length));
+  /** The File view of a file cut into frames: its boxes on it. */
+  const onFileBoxes = $derived(source === 'files' && view === 'strip' && !!file && file.frames.length > 0);
 
   function setView(v: View) {
-    if (v === 'strip' && source !== 'holder') return;
+    if (v === 'frame' && source === 'files' && !part) return;
     view = v;
     picking = false;
     cropping = false;
@@ -182,7 +255,10 @@
   /** The settings Adjust and the deck's keys change now. */
   function edited(): Settings | null {
     if (target === 'roll') return rolls[source];
-    if (target === 'strip') return frame ? (stripSettings[frame.strip] ?? null) : null;
+    if (target === 'strip') {
+      if (source === 'files') return file?.settings ?? null;
+      return frame ? (stripSettings[frame.strip] ?? null) : null;
+    }
     return shownSettings;
   }
 
@@ -191,12 +267,12 @@
     target === 'roll'
       ? null
       : target === 'strip'
-        ? rolls.holder
+        ? rolls[source]
         : source === 'holder'
           ? frame
             ? parentOf(frame)
             : null
-          : rolls.files,
+          : (file?.settings ?? null),
   );
   const ownLeaves = $derived.by(() => {
     const s = edited();
@@ -252,10 +328,23 @@
     return $state.snapshot(kept.length ? kept : same);
   }
 
-  /** The same for open files: those of the same film. */
-  function fileRollOf(s: Settings): number[] {
+  /** The same for open files: the included files and frames of the same
+   *  film (all of them when none is included). */
+  function fileRollOf(s: Settings): api.RollPart[] {
     if (s.conversion.balance !== 'roll') return [];
-    return files.filter((f) => sameFilm(f.settings, s)).map((f) => f.info.id);
+    const all: { part: api.RollPart; keep: boolean }[] = [];
+    for (const it of files) {
+      if (!it.frames.length) {
+        if (sameFilm(it.settings, s)) all.push({ part: it.info.id, keep: it.keep });
+        continue;
+      }
+      for (const p of it.frames) {
+        const ps = it.partSettings[p.id];
+        if (ps && sameFilm(ps, s)) all.push({ part: { id: it.info.id, area: api.areaOf(p) }, keep: it.keep && p.keep });
+      }
+    }
+    const kept = all.filter((a) => a.keep);
+    return $state.snapshot((kept.length ? kept : all).map((a) => a.part));
   }
 
   // ---- The scanner and the holder -----------------------------------------
@@ -450,7 +539,17 @@
       frameSettings: $state.snapshot(frameSettings),
       stripSettings: $state.snapshot(stripSettings),
       rolls: $state.snapshot(rolls),
-      files: Object.fromEntries(files.map((f) => [f.info.id, $state.snapshot(f.settings)])),
+      files: Object.fromEntries(
+        files.map((f) => [
+          f.info.id,
+          {
+            settings: $state.snapshot(f.settings),
+            keep: f.keep,
+            frames: $state.snapshot(f.frames),
+            partSettings: $state.snapshot(f.partSettings),
+          },
+        ]),
+      ),
     };
   }
   type Snapshot = ReturnType<typeof snapshot>;
@@ -515,7 +614,15 @@
     frameSettings = s.frameSettings;
     stripSettings = s.stripSettings;
     rolls = s.rolls;
-    for (const f of files) if (s.files[f.info.id]) f.settings = s.files[f.info.id];
+    for (const f of files) {
+      const k = s.files[f.info.id];
+      if (!k) continue;
+      f.settings = k.settings;
+      f.keep = k.keep;
+      f.frames = k.frames;
+      f.partSettings = k.partSettings;
+      beforeFile[f.info.id] = structuredClone(k.settings);
+    }
     // The follow effects see no change: what they compare with is put back
     // too, so nothing spreads from the old values.
     before = structuredClone(s.rolls);
@@ -631,18 +738,20 @@
     failure = null;
     opening += paths.length;
     source = 'files';
-    view = 'frame';
+    view = 'strip';
     for (const path of paths) {
       try {
         const info = await api.open(path);
         const settings = structuredClone($state.snapshot(rolls.files));
+        // How it stores light, when the file says.
+        if (info.source !== null) settings.conversion.source_gamma = info.source;
         // A project starts as it was saved: its negative is already turned.
         if (info.project) {
           settings.conversion = structuredClone(info.project.conversion);
           settings.turns = 0;
           settings.flip = false;
         }
-        files.push({ info, settings, rev: 0 });
+        files.push({ info, settings, rev: 0, keep: true, frames: [], partSettings: {} });
         currentFile ??= info.id;
       } catch (e) {
         failure = `${path.split('/').pop()}: ${e instanceof Error ? e.message : e}`;
@@ -652,13 +761,56 @@
     }
   }
 
+  // ---- Export ---------------------------------------------------------------
+
+  let exportSheet: ExportSheet;
+  /** An export under way (the sheet runs it). */
+  let exporting = $state(false);
+
+  /** A file's name without its extension: what its pictures are called. */
+  const stem = (name: string) => name.replace(/\.[^.]+$/, '');
+
+  /** Export the included files: each whole one under its own name, the
+   *  included frames of one cut into frames as NAME-1, NAME-2 (numbered
+   *  along the strip, skipped ones keeping their numbers). */
+  function openExport() {
+    if (exporting) return;
+    flush();
+    const list: ExportFile[] = [];
+    for (const it of files) {
+      if (!it.keep) continue;
+      const base = stem(it.info.name);
+      const items = it.frames.length
+        ? partsOf(it)
+            .map((p, i) => ({ p, i }))
+            .filter(({ p }) => p.keep && it.partSettings[p.id])
+            .map(({ p, i }) => ({
+              name: `${base}-${i + 1}`,
+              area: api.areaOf(p),
+              settings: $state.snapshot(it.partSettings[p.id]),
+              roll: fileRollOf(it.partSettings[p.id]),
+            }))
+        : [{ name: base, area: null, settings: $state.snapshot(it.settings), roll: fileRollOf(it.settings) }];
+      if (items.length) list.push({ id: it.info.id, file: it.info.name, items });
+    }
+    if (list.length) void exportSheet.show(list);
+  }
+
+  /** How the sheet's export goes: running, files written, its error. */
+  function exported(running: boolean, written: number, error: string | null) {
+    exporting = running;
+    const files = `${written} file${written === 1 ? '' : 's'}`;
+    failure = error;
+    notice = running ? `Exporting... ${files} written` : error ? null : `Wrote ${files}`;
+  }
+
   // ---- Saving a project -----------------------------------------------------
 
   let saveDialog: SaveDialog;
 
   /** Ask, then save the shown project over itself (Ctrl+S). */
   function askSave() {
-    if (source === 'files' && file?.info.project) saveDialog.show(file.info.name);
+    if (source === 'files' && file?.info.project && !file.frames.length) saveDialog.show(file.info.name);
   }
 
   /** Save the shown project: the server makes it again at full size and
@@ -688,7 +840,53 @@
 
   function setSource(s: Source) {
     source = s;
-    if (s === 'files' && view === 'strip') view = 'frame';
+    if (s === 'files' && view === 'frame' && !part) view = 'strip';
+  }
+
+  // ---- Frames cut from open files -------------------------------------------
+
+  /** Find the frames along the shown file (a strip scan): boxes on it, as
+   *  on the holder, each starting with the file's settings. None found: one
+   *  box to move and resize, or draw more. */
+  async function findFileFrames() {
+    const it = file;
+    if (!it) return;
+    failure = null;
+    try {
+      const positive = it.settings.conversion.film !== 'negative';
+      const found = await api.findFrames(it.info.id, filmFormat, positive);
+      const boxes = found.length ? found : [{ x: 0.05, y: 0.05, w: 0.9, h: 0.9 }];
+      it.frames = boxes.map((b) => ({ ...api.areaOf(b), strip: 1, id: nextId++, keep: true }));
+      it.partSettings = Object.fromEntries(it.frames.map((p) => [p.id, structuredClone($state.snapshot(it.settings))]));
+      currentPart = partsOf(it)[0]?.id ?? null;
+      notice = found.length ? `Found ${found.length} frame${found.length === 1 ? '' : 's'}` : 'No frames found: one box to fit by hand';
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Remove the chosen frame of the shown file; the last gone, it is one
+   *  picture again. */
+  function deletePart() {
+    const it = file;
+    const p = part;
+    if (!it || !p) return;
+    const list = partsOf(it);
+    const i = list.findIndex((f) => f.id === p.id);
+    it.frames = it.frames.filter((f) => f.id !== p.id);
+    delete it.partSettings[p.id];
+    const rest = partsOf(it);
+    currentPart = rest[Math.min(i, rest.length - 1)]?.id ?? null;
+    if (!rest.length && view === 'frame') view = 'strip';
+    say(`Frame ${i + 1} removed`);
+  }
+
+  /** The film base from a point of the shown file (shares of it). */
+  async function pickOnFile(x: number, y: number) {
+    picking = false;
+    const s = edited();
+    if (!s || !file) return;
+    s.conversion.base = await api.sampleBase(file.info.id, x, y, s.conversion.source_gamma);
   }
 
   // ---- Frame keys -------------------------------------------------------------
@@ -748,14 +946,28 @@
     if (s) s.flip = !s.flip;
   }
 
+  /** What Include acts on: the chosen frame on the holder; for open
+   *  files, the chosen frame of a file cut into frames, else the file. */
+  const includeTarget = $derived<{ keep: boolean } | null>(
+    source === 'holder' ? frame : view !== 'holder' && file?.frames.length ? part : file,
+  );
+
   function setKeep(keep: boolean) {
-    if (frame) frame.keep = keep;
+    if (includeTarget) includeTarget.keep = keep;
   }
 
-  /** Include (or skip) every frame on the holder. */
+  /** Include (or skip) every frame on the holder; every open file, or every
+   *  frame of the shown file. */
   function includeAll(keep: boolean) {
-    for (const f of frames) f.keep = keep;
+    const all = source === 'holder' ? frames : view !== 'holder' && file?.frames.length ? file.frames : files;
+    for (const f of all) f.keep = keep;
   }
+  /** How many includeAll would reach, and how many are included. */
+  const includeCount = $derived.by(() => {
+    const all: { keep: boolean }[] =
+      source === 'holder' ? frames : view !== 'holder' && file?.frames.length ? file.frames : files;
+    return { all: all.length, kept: all.filter((f) => f.keep).length };
+  });
 
   function deleteFrame() {
     if (!frame) return;
@@ -788,7 +1000,10 @@
     } else if (file) {
       picking = false;
       const s = edited();
-      if (s) s.conversion.base = await api.sampleBase(file.info.id, u, v, file.settings.conversion.source_gamma);
+      // A frame of the file: its point on the whole file.
+      const p = view === 'frame' ? part : null;
+      const [x, y] = p ? [p.x + u * p.w, p.y + v * p.h] : [u, v];
+      if (s) s.conversion.base = await api.sampleBase(file.info.id, x, y, s.conversion.source_gamma);
     }
   }
 
@@ -856,14 +1071,22 @@
         frameBlob = r.blob;
         if (r.used) used = r.used;
       });
-    } else if (source === 'files' && file) {
+    } else if (source === 'files' && file && shownSettings) {
       const id = file.info.id;
-      const s = $state.snapshot(file.settings);
-      const roll = fileRollOf(file.settings);
-      const key = `d${id}`;
+      // A frame of the file, in the Frame view; else the whole file. With
+      // its boxes on it, the file shows unturned, as the holder does.
+      const p = view === 'frame' ? part : null;
+      const area = p ? api.areaOf(p) : null;
+      const s = $state.snapshot(shownSettings);
+      if (onFileBoxes) {
+        s.turns = 0;
+        s.flip = false;
+      }
+      const roll = fileRollOf(shownSettings);
+      const key = `d${id}:${p ? p.id : onFileBoxes ? 'boxes' : ''}`;
       shownKey = key;
       schedule(async () => {
-        const r = await api.render(id, s, negative, roll);
+        const r = await api.render(id, s, negative, roll, area);
         if (shownKey !== key) return;
         frameUrl = swap(frameUrl, r.blob);
         frameBlob = r.blob;
@@ -885,8 +1108,15 @@
   const negativeSig = $derived(
     source === 'holder' && frame && shownSettings
       ? JSON.stringify(['f', frame.id, frame.x, frame.y, frame.w, frame.h, shownSettings.turns, shownSettings.flip])
-      : source === 'files' && file
-        ? JSON.stringify(['d', file.info.id, file.settings.turns, file.settings.flip, file.settings.conversion.source_gamma])
+      : source === 'files' && file && shownSettings
+        ? JSON.stringify([
+            'd',
+            file.info.id,
+            view === 'frame' && part ? api.areaOf(part) : null,
+            shownSettings.turns,
+            shownSettings.flip,
+            shownSettings.conversion.source_gamma,
+          ])
         : null,
   );
   $effect(() => {
@@ -895,8 +1125,9 @@
     const box = frame && source === 'holder' ? $state.snapshot(frame) : null;
     const s = $state.snapshot(shownSettings!);
     const id = file?.info.id;
+    const area = source === 'files' && view === 'frame' && part ? api.areaOf(part) : null;
     scheduleNegative(async () => {
-      const r = box ? await api.renderFrame(box, s, true, []) : await api.render(id!, s, true, []);
+      const r = box ? await api.renderFrame(box, s, true, []) : await api.render(id!, s, true, [], area);
       if (negativeSig !== sig) return;
       negativeUrl = swap(negativeUrl, r.blob);
       negativeFor = sig;
@@ -923,8 +1154,14 @@
   const defaultSig = $derived(
     source === 'holder' && frame && shownSettings
       ? JSON.stringify(['f', $state.snapshot(frame), defaultLook($state.snapshot(shownSettings)), rollOf(shownSettings)])
-      : source === 'files' && file
-        ? JSON.stringify(['d', file.info.id, defaultLook($state.snapshot(file.settings)), fileRollOf(file.settings)])
+      : source === 'files' && file && shownSettings
+        ? JSON.stringify([
+            'd',
+            file.info.id,
+            view === 'frame' && part ? api.areaOf(part) : null,
+            defaultLook($state.snapshot(shownSettings)),
+            fileRollOf(shownSettings),
+          ])
         : null,
   );
   $effect(() => {
@@ -934,10 +1171,11 @@
       const box = frame && source === 'holder' ? $state.snapshot(frame) : null;
       const s = defaultLook($state.snapshot(shownSettings!));
       const roll = box ? rollOf(shownSettings!) : [];
-      const fileRoll = file ? fileRollOf(file.settings) : [];
+      const fileRoll = file && shownSettings ? fileRollOf(shownSettings) : [];
       const id = file?.info.id;
+      const area = source === 'files' && view === 'frame' && part ? api.areaOf(part) : null;
       scheduleDefault(async () => {
-        const r = box ? await api.renderFrame(box, s, false, roll) : await api.render(id!, s, false, fileRoll);
+        const r = box ? await api.renderFrame(box, s, false, roll) : await api.render(id!, s, false, fileRoll, area);
         if (defaultSig !== sig) return;
         defaultUrl = swap(defaultUrl, r.blob);
         defaultFor = sig;
@@ -995,7 +1233,7 @@
   let clipUrl = $state<string | null>(null);
   $effect(() => {
     const blob = frameBlob;
-    const on = showClipped && view === 'frame' && !showNegative && !split && !cropping;
+    const on = showClipped && pictureView && !showNegative && !split && !cropping;
     untrack(() => {
       if (!on || !blob) {
         if (clipUrl) URL.revokeObjectURL(clipUrl);
@@ -1020,6 +1258,11 @@
       const i = ordered.findIndex((f) => f.id === currentFrame);
       const next = ordered[i + by];
       if (next) currentFrame = next.id;
+    } else if (view === 'frame' && file) {
+      // The frames of the shown file.
+      const list = partsOf(file);
+      const next = list[list.findIndex((f) => f.id === currentPart) + by];
+      if (next) currentPart = next.id;
     } else {
       const i = files.findIndex((f) => f.info.id === currentFile);
       const next = files[i + by];
@@ -1029,8 +1272,10 @@
 
   /** Whether there is a frame (or file) before and after the one shown. */
   const neighbours = $derived.by(() => {
-    const list = source === 'holder' ? ordered.map((f) => f.id) : files.map((f) => f.info.id);
-    const i = list.indexOf((source === 'holder' ? currentFrame : currentFile) ?? -1);
+    const parts = source === 'files' && view === 'frame' && file;
+    const list =
+      source === 'holder' ? ordered.map((f) => f.id) : parts ? partsOf(file).map((f) => f.id) : files.map((f) => f.info.id);
+    const i = list.indexOf((source === 'holder' ? currentFrame : parts ? currentPart : currentFile) ?? -1);
     return { prev: i > 0, next: i >= 0 && i < list.length - 1 };
   });
 
@@ -1057,6 +1302,8 @@
     }
     if (mod || e.altKey || t.closest('input')) return;
     const onHolder = source === 'holder' && frame;
+    // A frame of an open file, chosen on it or shown.
+    const onPart = source === 'files' && view !== 'holder' && !!part;
     if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === '1') setView('holder');
@@ -1069,11 +1316,12 @@
     else if (e.key === 'z' && view === 'frame') zoomFrame?.toggleZoom();
     else if (e.key === 'r') rotate(1);
     else if (e.key === 'R') rotate(-1);
-    else if (e.key === 'k' && onHolder) setKeep(true);
-    else if (e.key === 'K' && source === 'holder' && holder) includeAll(true);
-    else if (e.key === 'X' && source === 'holder' && holder) includeAll(false);
-    else if (e.key === 'l' && onHolder) lock = !lock;
-    else if (e.key === 'x' && onHolder) setKeep(false);
+    else if (e.key === 'k' && includeTarget) setKeep(true);
+    else if (e.key === 'K' && (holder || files.length)) includeAll(true);
+    else if (e.key === 'X' && (holder || files.length)) includeAll(false);
+    else if (e.key === 'l' && (onHolder || onPart)) lock = !lock;
+    else if (e.key === 'x' && includeTarget) setKeep(false);
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && onPart) deletePart();
     else if (e.key === 'c' && onHolder) cropping ? (cropping = false) : startCrop();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && onHolder) deleteFrame();
     else if (e.key === 'Escape') {
@@ -1086,6 +1334,10 @@
   // ---- The status line --------------------------------------------------------
 
   const kept = $derived(frames.filter((f) => f.keep).length);
+  /** Pictures Export takes: the included files, or their included frames. */
+  const toExport = $derived(
+    files.filter((f) => f.keep).reduce((n, f) => n + (f.frames.length ? f.frames.filter((p) => p.keep).length : 1), 0),
+  );
   const status = $derived(
     scan?.job
       ? scan.phase === 'warming'
@@ -1106,12 +1358,20 @@
               : source === 'holder' && holder
                 ? `${frames.length} frames, ${kept} to scan`
                 : files.length
-                  ? `${files.length} open${file ? `: ${file.info.name}, ${file.info.width} x ${file.info.height}` : ''}`
+                  ? `${files.length} open, ${toExport} to export${file ? `: ${file.info.name}, ${file.info.width} x ${file.info.height}` : ''}`
                   : 'Preview the holder, or open negatives to convert them',
   );
 
   const shownLabel = $derived(
-    source === 'holder' ? (frame ? `Frame ${label(frame, frames, reversed)}` : '') : (file?.info.name ?? ''),
+    source === 'holder'
+      ? frame
+        ? `Frame ${label(frame, frames, reversed)}`
+        : ''
+      : file
+        ? view === 'frame' && part
+          ? `${file.info.name}, frame ${partsOf(file).indexOf(part) + 1}`
+          : file.info.name
+        : '',
   );
 
   /** What the scope chip in Adjust says. */
@@ -1121,10 +1381,12 @@
         ? 'Roll'
         : 'All files'
       : target === 'strip'
-        ? `Strip ${frame?.strip ?? ''}`
-        : source === 'holder'
+        ? source === 'holder'
+          ? `Strip ${frame?.strip ?? ''}`
+          : 'This file'
+        : source === 'holder' || !file
           ? shownLabel
-          : 'This file',
+          : `Frame ${part ? partsOf(file).indexOf(part) + 1 : ''}`,
   );
 </script>
 
@@ -1133,9 +1395,10 @@
 <div class="app">
   <TopBar
     {status}
-    count={source === 'holder' && holder && !scan?.job ? kept : 0}
+    count={source === 'holder' ? (holder && !scan?.job ? kept : 0) : exporting ? 0 : toExport}
+    action={source === 'files' ? 'export' : 'scan'}
     dpi={scanCfg?.dpi ?? null}
-    onscan={openSheet}
+    onscan={source === 'files' ? openExport : openSheet}
     onsettings={() => naming.show()}
     onopen={() => openDialog.show()}
     onpreview={startPreview}
@@ -1162,9 +1425,13 @@
           <button class:on={view === 'strip'} onclick={() => setView('strip')} disabled={!frame}
             title="One strip: turn or flip it, set its frames (2)">Strip</button
           >
+        {:else}
+          <button class:on={view === 'strip'} onclick={() => setView('strip')} disabled={!file}
+            title="One file: the whole picture, or its frames on it (2)">File</button
+          >
         {/if}
-        <button class:on={view === 'frame'} onclick={() => setView('frame')} disabled={source === 'holder' ? !frame : !file}
-          title={source === 'holder' ? 'One frame: crop and fix it (3)' : 'One file (3)'}>{source === 'holder' ? 'Frame' : 'File'}</button
+        <button class:on={view === 'frame'} onclick={() => setView('frame')} disabled={source === 'holder' ? !frame : !part}
+          title={source === 'holder' ? 'One frame: crop and fix it (3)' : 'One frame cut from the file (3)'}>Frame</button
         >
       </div>
       {#if view === 'strip' && source === 'holder' && stripNo !== null}
@@ -1194,8 +1461,8 @@
     </nav>
 
     <section class="stage" aria-label={view === 'frame' ? 'Frame' : view === 'strip' ? 'Strip' : source === 'holder' ? 'Holder' : 'Open files'}>
-      {#if view !== 'frame'}
-        <!-- The Holder (or Files) and Strip views. -->
+      {#if !pictureView}
+        <!-- The Holder (or Files) and Strip (or File) views. -->
         {#if source === 'holder' && scan?.job}
           <div class="fit">
             <LiveScan status={scan} fit="100cqh" areaMm={profile?.film_area_mm} oncancel={() => api.cancel()} />
@@ -1276,20 +1543,104 @@
               {/if}
             </div>
           </div>
+        {:else if onFileBoxes && file}
+          <!-- The File view of a file cut into frames: its boxes on it, as
+               on the holder (draw, move, resize, include, remove). -->
+          {#if frameUrl}
+            <div class="fit">
+              <Boxes
+                src={frameUrl}
+                width={file.info.width}
+                height={file.info.height}
+                bind:frames={file.frames}
+                bind:current={currentPart}
+                draw
+                include
+                verb="Export"
+                oneStrip
+                fit="100cqh"
+                marks={partMarks}
+                {picking}
+                {lock}
+                shape={shapeOf(filmFormat)}
+                onpick={pickOnFile}
+                ondelete={deletePart}
+                onopen={() => setView('frame')}
+              />
+            </div>
+          {:else}
+            <p class="empty">Rendering...</p>
+          {/if}
+          {#if picking}<p class="hint">Click clear film: between frames, or the rebate</p>{/if}
+          <div class="under">
+            <div class="deck keys">
+              {#if part}
+                <button class="hk include" class:on={part.keep} onclick={() => setKeep(!part.keep)} aria-pressed={part.keep}
+                  title={part.keep ? 'Included: Export takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
+                  >Include</button
+                >
+              {/if}
+              <button class="key text" onclick={() => includeAll(true)} disabled={includeCount.kept === includeCount.all}
+                title="Include every frame of the file (Shift+K)">All</button
+              >
+              <button class="key text" onclick={() => includeAll(false)} disabled={includeCount.kept === 0}
+                title="Skip every frame of the file (Shift+X)">None</button
+              >
+              <span class="gap"></span>
+              <button {@attach tip} class="key" class:on={showNegative} onclick={() => (showNegative = !showNegative)}
+                title="Show the negative (N)" aria-pressed={showNegative}><ArrowLeftRight size={20} strokeWidth={1.75} /></button
+              >
+              <span class="gap"></span>
+              <button class="key text" onclick={findFileFrames} title="Find the frames again, in place of these">Find frames</button>
+              <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
+                title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
+                >Ratio</button
+              >
+              {#if part}
+                <span class="gap"></span>
+                <button {@attach tip} class="key danger" onclick={deletePart} title="Remove this box (Delete)"
+                  ><Trash2 size={20} strokeWidth={1.75} /></button
+                >
+              {/if}
+            </div>
+          </div>
         {:else if source === 'files' && files.length}
           <ul class="files">
             {#each files as it (it.info.id)}
-              <li class:cur={it.info.id === currentFile}>
-                <button class="thumb" onclick={() => (currentFile = it.info.id)} ondblclick={() => setView('frame')} title={it.info.name}>
+              <li class:cur={it.info.id === currentFile} class:skipped={!it.keep}>
+                <button class="thumb" onclick={() => (currentFile = it.info.id)} ondblclick={() => setView('strip')} title={it.info.name}>
                   <img src={api.thumbUrl(it.info.id, it.rev)} alt="" />
-                  <span class="name">{it.info.name}</span>
+                  <span class="name"
+                    >{it.info.name}{#if it.frames.length}<span class="parts"> · {it.frames.length} frame{it.frames.length === 1 ? '' : 's'}</span>{/if}</span
+                  >
                 </button>
+                <!-- Include: Export takes it (as the holder's boxes). -->
+                <button class="inc" class:on={it.keep} onclick={() => (it.keep = !it.keep)} aria-pressed={it.keep}
+                  title={it.keep ? 'Included: Export takes this file (K). Click to skip it (X)' : 'Skipped (X). Click to include it (K)'}
+                  aria-label="Include {it.info.name}">{#if it.keep}<Check size={13} strokeWidth={3} />{/if}</button
+                >
                 <button class="close" onclick={() => closeFile(it.info.id)} aria-label="Close {it.info.name}" title="Close">
                   <X size={14} strokeWidth={2} />
                 </button>
               </li>
             {/each}
           </ul>
+          <div class="under">
+            <div class="deck keys">
+              {#if file}
+                <button class="hk include" class:on={file.keep} onclick={() => setKeep(!file.keep)} aria-pressed={file.keep}
+                  title={file.keep ? 'Included: Export takes this file. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
+                  >Include</button
+                >
+              {/if}
+              <button class="key text" onclick={() => includeAll(true)} disabled={includeCount.kept === includeCount.all}
+                title="Include every file (Shift+K)">All</button
+              >
+              <button class="key text" onclick={() => includeAll(false)} disabled={includeCount.kept === 0}
+                title="Skip every file (Shift+X)">None</button
+              >
+            </div>
+          </div>
         {:else}
           <div class="empty">
             <p class="say">{scan?.job ? 'Previewing...' : opening ? 'Reading...' : 'Nothing on the bench yet'}</p>
@@ -1359,7 +1710,7 @@
               overlay={clipUrl}
               alt={shownLabel}
               {picking}
-              reset={source === 'holder' ? currentFrame : currentFile}
+              reset={source === 'holder' ? currentFrame : `${currentFile}:${view === 'frame' ? currentPart : ''}`}
               onhold={(on) => (holding = on && !showNegative)}
               onpick={pickOnFrame}
               onstep={step}
@@ -1377,6 +1728,13 @@
                 aria-pressed={frame.keep}>Include</button
               >
               <span class="gap"></span>
+            {:else if source === 'files' && includeTarget}
+              <!-- Export takes the file, or this frame of it. -->
+              <button class="hk include" class:on={includeTarget.keep} onclick={() => setKeep(!includeTarget!.keep)}
+                title={includeTarget.keep ? 'Included: Export takes it. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
+                aria-pressed={includeTarget.keep}>Include</button
+              >
+              <span class="gap"></span>
             {/if}
             <!-- The view keys: not while cropping, which shows the holder. -->
             {#if !cropping}
@@ -1388,11 +1746,21 @@
               >
               <span class="gap"></span>
             {/if}
-            {#if source === 'files' && file?.info.project}
-              <!-- A project saves over itself, after asking. -->
-              <button {@attach tip} class="key" onclick={askSave} title="Save the project (Ctrl+S)" aria-label="Save the project"
-                ><Save size={20} strokeWidth={1.75} /></button
+            {#if source === 'files' && file && !file.frames.length}
+              <!-- A strip scan: cut it into frames, on it in the File view. -->
+              <button class="key text" onclick={findFileFrames} title="Find the frames along this strip, to cut it into pictures"
+                >Find frames</button
               >
+              {#if file.info.project}
+                <!-- A project saves over itself, after asking. -->
+                <button {@attach tip} class="key" onclick={askSave} title="Save the project (Ctrl+S)" aria-label="Save the project"
+                  ><Save size={20} strokeWidth={1.75} /></button
+                >
+              {/if}
+            {/if}
+            {#if source === 'files' && view === 'frame' && part}
+              <span class="gap"></span>
+              <button {@attach tip} class="key danger" onclick={deletePart} title="Remove this frame (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
             {/if}
             {#if source === 'holder' && frame}
               <button {@attach tip} class="key" class:on={cropping} onclick={() => (cropping ? (cropping = false) : startCrop())}
@@ -1409,7 +1777,7 @@
         </div>
       {:else}
         <p class="empty">
-          {source === 'holder' ? (holder ? 'Choose a frame in the Holder view' : 'The preview shows here') : files.length ? 'Rendering...' : 'Pick a file to see it here'}
+          {source === 'holder' ? (holder ? 'Choose a frame in the Holder view' : 'The preview shows here') : file ? 'Rendering...' : 'Pick a file to see it here'}
         </p>
       {/if}
 
@@ -1455,27 +1823,30 @@
               {#if source === 'holder'}
                 <Adjust bind:settings={rolls.holder} level="roll" {used} {hist} bind:showClipped bind:picking bind:format={filmFormat} />
               {:else}
-                <Adjust bind:settings={rolls.files} level="roll" files {used} {hist} bind:showClipped bind:picking />
+                <Adjust bind:settings={rolls.files} level="roll" files {used} {hist} bind:showClipped bind:picking bind:format={filmFormat} />
               {/if}
             {:else}
-              {@const above = target === 'strip' || source === 'files' ? (source === 'files' ? 'all files' : 'the roll') : 'the strip'}
+              {@const above =
+                source === 'files' ? (target === 'strip' ? 'all files' : 'the file') : target === 'strip' ? 'the roll' : 'the strip'}
               <p class="sub">
                 <span>
                   {#if ownLeaves.length}
                     {ownLeaves.length === 1 ? '1 setting differs' : `${ownLeaves.length} settings differ`} (dot)
-                  {:else if target === 'strip'}
-                    Its frames; same as the roll
+                  {:else if target === 'strip' && (source === 'holder' || file?.frames.length)}
+                    Its frames; same as {above}
                   {:else}
-                    This {source === 'holder' ? 'frame' : 'file'} only; same as {above}
+                    This {source === 'holder' || target === 'frame' ? 'frame' : 'file'} only; same as {above}
                   {/if}
                 </span>
               </p>
-              {#if target === 'strip' && frame && stripSettings[frame.strip]}
+              {#if source === 'holder' && target === 'strip' && frame && stripSettings[frame.strip]}
                 <Adjust bind:settings={stripSettings[frame.strip]} {parent} marks={ownLeaves} level="strip" {used} {hist} bind:showClipped bind:picking />
               {:else if source === 'holder' && frame}
                 <Adjust bind:settings={frameSettings[frame.id]} {parent} marks={ownLeaves} level="frame" {used} {hist} bind:showClipped bind:picking />
+              {:else if target === 'frame' && file && part && file.partSettings[part.id]}
+                <Adjust bind:settings={file.partSettings[part.id]} {parent} marks={ownLeaves} level="frame" files {used} {hist} bind:showClipped bind:picking />
               {:else if file}
-                <Adjust bind:settings={file.settings} {parent} marks={ownLeaves} level="frame" files {used} {hist} bind:showClipped bind:picking />
+                <Adjust bind:settings={file.settings} {parent} marks={ownLeaves} level="strip" files told={file.info.source} {used} {hist} bind:showClipped bind:picking />
               {/if}
             {/if}
           {:else}
@@ -1491,6 +1862,7 @@
 <ScanSheet bind:this={sheet} dpis={profile?.dpis} onstarted={scanStarted} onnaming={() => naming.show()} onsettings={(s) => (scanCfg = s)} />
 <NamingDialog bind:this={naming} onsaved={(s) => sheet.renumber(s)} />
 <SaveDialog bind:this={saveDialog} onsave={saveFile} />
+<ExportSheet bind:this={exportSheet} onstatus={exported} />
 
 <style>
   .app {
@@ -1616,7 +1988,7 @@
     gap: 14px;
     align-content: start;
     overflow-y: auto;
-    grid-row: 1 / -1;
+    min-height: 0;
   }
   .files li {
     position: relative;
@@ -1660,6 +2032,30 @@
   li:hover .close,
   .close:focus-visible {
     opacity: 1;
+  }
+  /* Include on a file: the holder boxes' checkbox (Boxes.svelte). */
+  .files .inc {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    width: 22px;
+    height: 22px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    background: rgb(29 32 33 / 0.8);
+    border: 1.5px solid rgb(235 219 178 / 0.7);
+    color: var(--accent-fg, #1d2021);
+  }
+  .files .inc.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .files .skipped img {
+    opacity: 0.45;
+  }
+  .parts {
+    opacity: 0.7;
   }
   @media (hover: none) {
     .close {

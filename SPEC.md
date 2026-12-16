@@ -153,10 +153,25 @@ is read. Camera raws wait on a linear output from photoRx's `rx-raw` (ROADMAP,
 its long side, 16-bit RGB; the full picture isn't kept, and export reads the
 file again. A file may take up to 4 GB to decode.
 
+**Frames on an opened strip.** A strip scan (an old V800 strip, negative or
+positive) is cut into frames in the File view: **Find frames** looks along
+its long side (`frames::on_strip`). With no resolution known, a first guess
+at a frame's length comes from the strip's width across (the Format's
+picture and some rebate), and the strip's own rhythm, the distance at which
+it best repeats itself, sets the pitch; the gaps between frames (clear on a
+negative, dark on a positive) set the edges. A sheet (4x5) or a single frame
+stays one box. None found, one box is left to fit by hand. The boxes then
+work as on the holder: draw, move, resize, Ratio, Include, remove; removing
+the last makes the file one picture again. Each frame is the file's preview
+in its box; its film base, unless picked, is the whole file's (whose
+clearest part takes in the gaps).
+
 **Conversion** (`rx-film`) turns a negative into a positive, with a film
 lab's controls and nothing after them: the picture's own edits are photoRx's
 (section 1). Settings, per file or frame:
-- **Film:** Color, B&W or Slide. Color and B&W negatives convert with the
+- **Film:** Color, B&W or Slide; for open files also **As is**, a finished
+  positive taken as it is: no conversion, the samples copied exactly (only
+  the turn applies; the print sliders and Source hide). Color and B&W negatives convert with the
   **Density** method: density above the film base, each channel's range
   stretched to the same span (which removes the mask and the layers'
   differing contrast), light rebuilt as a power of ten over a 100:1 range at
@@ -169,10 +184,16 @@ lab's controls and nothing after them: the picture's own edits are photoRx's
   frame's (a strip loaded upside down in the holder takes a half turn of its
   own). Stored as quarter turns clockwise.
 - **Source** (open files only, behind an info button that explains it): how
-  the file encodes light: Linear (ScanRx's own scans), 1.8 or 2.2.
-- **Format** (the holder's roll): 35, 645, 6x6, 6x7, 6x8, 6x9 or 4x5, the
-  frame's size: frame finding looks for frames of it (section 4.1), and
-  Ratio keeps its shape. Remembered in `settings.toml`.
+  the file encodes light: Linear (ScanRx's own scans), 1.8 or 2.2. Read from
+  the file when it says (`source.rs`): a negative ScanRx wrote
+  (`NAME-negative.tif` beside `NAME.scanrx.toml`) is Linear; a color
+  profile's tone curve gives its gamma (the nearest key); an 8-bit file
+  without one is 2.2. A 16-bit file without one says nothing: the row then
+  asks in words, and says what the file said when the key differs.
+- **Format** (the roll's, the holder's or the files'): 35, 645, 6x6, 6x7,
+  6x8, 6x9 or 4x5, the frame's size: frame finding looks for frames of it
+  (section 4.1, and Find frames on a strip), and Ratio keeps its shape.
+  Remembered in `settings.toml`.
 - **Film base:** the color of clear film, the zero every density is
   measured from. Its row shows a swatch and Auto (from the clear film
   between the strip's frames on the holder; the clearest part of a file)
@@ -206,8 +227,9 @@ or highlights clip; a tap on one marks where on the frame, highlights red and
 shadows blue.
 
 The page keeps each open file's settings; every render carries them, so the
-server holds only previews. Open files are a roll of their own (all files,
-then each file), with no strips.
+server holds only previews. Open files are a roll of their own: all files,
+then each file, then, for a file cut into frames, each frame (the file
+standing where a strip stands on the holder).
 
 ## 6. Scan and export
 
@@ -260,7 +282,20 @@ or any file already in the folder or made twice by the scan, naming them
 all. Each file is written whole under a hidden `.NAME.part-PID` and hard-linked
 into place, which fails rather than replace a file that appeared meanwhile.
 
-Export for other opened files is planned (ROADMAP, slice 7).
+**Export** (the green tab, which reads Export while open files are shown,
+with the count it takes) writes the open files as Scan writes frames: each
+included file whole, or the included frames of a file cut into frames. Its
+sheet is the Scan sheet's twin: Output and File (the same keys, in
+`settings.toml`), the folder (Scan's), and each picture's name, editable: a
+whole file keeps its own name (its extension dropped), a frame is the
+file's name and its number along the strip (`strip-1`, `strip-2`; skipped
+ones keep their numbers). Every name is checked before anything is written
+(`POST /api/export/check`), then each file is read once at full size and its
+pictures written (`POST /api/docs/{id}/export`), converted as the screen
+showed them (resolved on the preview). A project of an opened file holds the
+file's own pixels as its `negative.tif` (linear or not: its conversion's
+Source says), and its `conversion.toml` names the file it came from. A
+project exported again keeps its scan's facts and composes its turn.
 
 ### 6.1 The project, `.snrx`
 
@@ -274,13 +309,14 @@ anyone can unpack, entries in this order (`project.rs`):
 | `mimetype` | first, uncompressed | `application/vnd.scanrx.project` |
 | `project.toml` | deflated | `format = "scanrx-project"`, `version = 1`, `writer` (the ScanRx), `name` (the frame's) |
 | `conversion.toml` | deflated | the sidecar, below |
-| `negative.tif` | stored | the negative as scanned, 16-bit linear, turned and flipped as the frame |
+| `negative.tif` | stored | the negative as scanned, 16-bit linear, turned and flipped as the frame (for an opened file, its pixels as they came) |
 | `positive.tif` | stored | the converted positive, 16-bit sRGB, the same way up |
 | `preview.jpg` | stored | the positive, 1024 px on its long side, 8-bit |
 
 `conversion.toml`, version 2: `version`, `scanrx` (the version that wrote
-it), `negative` (`"negative.tif"`), `[scan]` (`dpi`, `frame_mm`: left, top,
-width, height on the glass, `raw`: the scanner settings), `turns` and
+it), `negative` (`"negative.tif"`), `made_from` (for a project of an opened
+file: that file's name), `[scan]` (scans only: `dpi`, `frame_mm`: left,
+top, width, height on the glass, `raw`: the scanner settings), `turns` and
 `flip` (how the negative inside was turned from the scan), and
 `[conversion]`, resolved (its base and ends filled in): enough to make the
 positive again from the negative.
@@ -323,8 +359,12 @@ stroke 1.75.
 The main screen is the **Bench** (`docs/options/lab/`, option A): a view
 bar, one stage on neutral gray, and Adjust at the right.
 - **The view bar:** three views, **Holder**, **Strip** and **Frame** (1, 2,
-  3; for open files, Files and File), and the view is what Adjust edits: the
-  roll, the chosen frame's strip, the frame. In the Strip view, the strip's
+  3; for open files, **Files**, **File** and **Frame**), and the view is
+  what Adjust edits: the roll, the chosen frame's strip, the frame. Files
+  shows the open files' thumbnails, each with Include (Export takes it; K, X,
+  All and None as on the holder); File, one file: the picture, zoomable, with
+  Find frames (and Save for a project), or, cut into frames, its boxes on it
+  (unturned, as the holder); Frame, one frame of it. In the Strip view, the strip's
   number with the one above and below. Scanner and Files switch when there
   are both. At the right, **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or
   Ctrl+Y): every change to the boxes and the settings, a slider's drag as one
@@ -415,7 +455,7 @@ the chosen box drags.
 
 **Roll, strip and frame settings.** Adjust edits the **roll** (the Holder
 view), the chosen frame's **strip** (Strip) or **one frame** (Frame); for
-open files, all files or this file (they have no strips). Each level keeps its whole settings and follows the one
+open files, all files, one file, or one frame cut from it. Each level keeps its whole settings and follows the one
 above it: what it has of its own is whatever differs from its parent, and a
 change to the parent reaches each setting that still had the parent's value
 (`web/src/lib/roll.ts`). So a mixed holder sets B&W once on its strip. The
@@ -432,10 +472,13 @@ included frames and, on wider screens, the resolution (section 6). The gear besi
 |---|---|
 | `GET /api/status` | version, whether the web app is built |
 | `GET /api/browse?path=&files=` | a folder's folders, and with `files` the files Open offers |
-| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project}` (`project`: a `.snrx`'s `{conversion, dpi}`, else null) |
+| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project, source}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null) |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |
-| `POST /api/docs/{id}/render {conversion, turns, flip, negative, roll}` | the preview, JPEG; `roll`: the ids of the files whose statistics Balance Roll uses |
+| `POST /api/docs/{id}/render {conversion, turns, flip, negative, area, roll}` | the preview, JPEG, or the frame of it in `area` (shares); `roll`: the files (ids) and frames (`{id, area}`) whose statistics Balance Roll uses |
+| `POST /api/docs/{id}/frames {format, positive}` | the frames along an open strip scan: boxes as shares |
+| `POST /api/export/check {folder, output, format, names}` | 204, or what is wrong with the folder or a name (409 naming files already there) |
+| `POST /api/docs/{id}/export {folder, output, format, items}` | export a file: `items`, each `{name, area, conversion, turns, flip, roll}`; returns `{files}` written |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
 | `POST /api/docs/{id}/save {conversion, turns, flip, roll}` | save an open project over itself (6.1); its new info. 422 for a file that isn't a project |
 | `GET /api/profile` | the scanner profile: `{model, dpis, default_dpi, preview_dpi, film_area_mm}` |

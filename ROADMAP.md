@@ -46,10 +46,11 @@ preview, frames, scan, export.
    positive and a preview. ● Output: Project, Picture, Both. ● Opened in
    ScanRx to convert again, and saved over after asking. ● Scanned on the
    V600 and opened again. photoRx opens its positive (below).
-7. ○ **Files, first-class.** Export for opened files; Source from the sidecar
-   or color profile; Film **As is** (a crop copies the pixels); frames found
-   on opened strips, negative or positive, cut with the same boxes and names,
-   each strip decoded once.
+7. ● **Files, first-class.** Export for opened files (Include, the Export
+   tab and sheet); Source from the sidecar or color profile; Film **As is**
+   (a crop copies the pixels); frames found on opened strips, negative or
+   positive, cut with the same boxes, named NAME-1, NAME-2, each strip
+   decoded once.
 8. ● **The scanner seam.** The V600's specifics (backend, option names, film
    unit, matrix, resolutions, messages) gathered in one profile
    (`profile.rs`). Designed, not loaded from files.

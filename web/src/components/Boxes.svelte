@@ -62,6 +62,8 @@
     shape = 1.5,
     ondelete,
     include = false,
+    verb = 'Scan',
+    oneStrip = false,
     onopen,
   }: {
     src: string;
@@ -98,6 +100,10 @@
     ondelete?: () => void;
     /** A checkbox on each box: Include (ticked) or skip. */
     include?: boolean;
+    /** What takes an included box, for its tooltip: Scan, or Export. */
+    verb?: string;
+    /** One strip (a file cut into frames): boxes are numbered 1, 2, 3. */
+    oneStrip?: boolean;
     /** A double click on a box: open it in the Frame view. */
     onopen?: () => void;
   } = $props();
@@ -106,12 +112,15 @@
   const order = $derived(
     new Map(
       [...frames]
-        .sort((a, b) => a.strip - b.strip || (reversed[a.strip] ? b.x - a.x : a.x - b.x))
+        .sort((a, b) => a.strip - b.strip || (reversed[a.strip] ? b.x - a.x : a.x - b.x) || a.y - b.y)
         .map((f, i) => [f.id, i]),
     ),
   );
 
   const aspect = $derived((view.w * width) / (view.h * height));
+
+  /** A box's name on its tag: "2-3", or "3" on one strip. */
+  const tag = (f: FrameBox) => (oneStrip ? String((order.get(f.id) ?? 0) + 1) : label(f, frames, reversed));
   const shown = $derived(only ? frames.filter((f) => f.id === current) : frames);
 
   // ---- Dragging ---------------------------------------------------------------
@@ -281,12 +290,12 @@
     >
       {#if include && !only}
         <button class="inc" class:on={f.keep} onclick={() => (f.keep = !f.keep)} aria-pressed={f.keep}
-          title={f.keep ? 'Included: Scan takes this frame (K). Click to skip it (X)' : 'Skipped (X). Click to include it (K)'}
-          aria-label="Include {label(f, frames, reversed)}">{#if f.keep}<Check size={13} strokeWidth={3} />{/if}</button
+          title={f.keep ? `Included: ${verb} takes this frame (K). Click to skip it (X)` : 'Skipped (X). Click to include it (K)'}
+          aria-label="Include {tag(f)}">{#if f.keep}<Check size={13} strokeWidth={3} />{/if}</button
         >
       {/if}
       {#if !only}
-        <span class="tag">{label(f, frames, reversed)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
+        <span class="tag">{tag(f)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
       {/if}
       {#if f.id === current && ondelete && !only}
         <button class="del" class:above={f.y + f.h / 2 > 0.5} onclick={ondelete} title="Remove this box (Delete)" aria-label="Remove this box"

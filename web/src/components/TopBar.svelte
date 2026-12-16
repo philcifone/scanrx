@@ -3,17 +3,19 @@
      top-left corner, a frosted bar with the status, Preview (Cancel while
      the scanner works, filling with its progress), Open and the theme
      toggle, and at the right the name tab's mirror image in green: the main
-     action, Scan, with the count of frames it will scan.
+     action, Scan, with the count of frames it will scan; or, while open
+     files are shown, Export (glitchRx's tab), with the count to export.
 
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
-  import { FolderOpen, Moon, ScanEye, ScanLine, Settings, Sun, X } from '@lucide/svelte';
+  import { Download, FolderOpen, Moon, ScanEye, ScanLine, Settings, Sun, X } from '@lucide/svelte';
   import { hangingCurve, hangingPath } from '../lib/edgetab';
   import { setTheme, theme } from '../lib/theme.svelte';
 
   let {
     status,
     count,
+    action = 'scan',
     dpi = null,
     onscan,
     onopen,
@@ -25,8 +27,10 @@
   }: {
     /** One line about the scanner or the open files. */
     status: string;
-    /** Frames the Scan tab will scan; the tab is off at 0. */
+    /** Frames the tab will scan or export; the tab is off at 0. */
     count: number;
+    /** The tab's action: Scan the holder, or Export the open files. */
+    action?: 'scan' | 'export';
     /** The resolution Scan will use, shown on the tab beside the count. */
     dpi?: number | null;
     onscan: () => void;
@@ -110,15 +114,26 @@
     bind:clientHeight={tabH}
     disabled={count === 0}
     onclick={onscan}
-    title={count === 0 ? 'No frames to scan' : `Scan ${count} frames${dpi ? ` at ${dpi} dpi` : ''}`}
-    aria-label="Scan"
+    title={action === 'export'
+      ? count === 0
+        ? 'Nothing included to export'
+        : `Export ${count} picture${count === 1 ? '' : 's'}`
+      : count === 0
+        ? 'No frames to scan'
+        : `Scan ${count} frames${dpi ? ` at ${dpi} dpi` : ''}`}
+    aria-label={action === 'export' ? 'Export' : 'Scan'}
   >
     <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
       ><path d={curve.path} /></svg
     >
     <span class="in">
-      <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
-      {#if count > 0}<span class="count">{count}</span>{#if dpi}<span class="dpi">· {dpi}</span>{/if}{/if}
+      {#if action === 'export'}
+        <Download size={18} strokeWidth={2} /><span class="label">Export</span>
+        {#if count > 0}<span class="count">{count}</span>{/if}
+      {:else}
+        <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
+        {#if count > 0}<span class="count">{count}</span>{#if dpi}<span class="dpi">· {dpi}</span>{/if}{/if}
+      {/if}
     </span>
   </button>
 </header>

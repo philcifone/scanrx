@@ -80,6 +80,10 @@ pub enum Film {
     Negative,
     /// Slide film: already a positive.
     Positive,
+    /// A finished positive taken as it is: no conversion at all, the
+    /// samples copied exactly (a positive strip scan cut into frames).
+    #[serde(rename = "as-is")]
+    AsIs,
 }
 
 /// How a negative becomes a positive (see the crate's notes).
@@ -264,6 +268,8 @@ pub fn sample_base(
 /// A conversion ready to run: a table per channel from a sample to linear
 /// light, and the B&W mix.
 pub struct Prepared {
+    /// Film As is: the samples copied, nothing else done.
+    copy: bool,
     /// Sample to linear light (0 to 1), per channel.
     to_light: [Vec<f32>; 3],
     /// The B&W weights, adding up to 1; None for color.
@@ -304,6 +310,13 @@ pub fn resolve_in_roll(conv: &Conversion, stats: &Stats, roll: Option<&Stats>) -
 
 /// Build the tables for `conv` on a picture with these statistics.
 pub fn prepare(conv: &Conversion, stats: &Stats) -> Prepared {
+    if conv.film == Film::AsIs {
+        return Prepared {
+            copy: true,
+            to_light: Default::default(),
+            mix: None,
+        };
+    }
     // Invert treats a picked base as the clear end; resolving fills one in.
     let picked = conv.base.is_some();
     let conv = resolve(conv, stats);
@@ -316,7 +329,7 @@ pub fn prepare(conv: &Conversion, stats: &Stats) -> Prepared {
         std::array::from_fn(|c| 10f64.powf(-(conv.density + conv.cmy[c]).clamp(-3.0, 3.0)));
     let to_light = std::array::from_fn(|c| {
         let light = match (conv.film, conv.method) {
-            (Film::Positive, _) => table(|v| linear(v, gamma)),
+            (Film::Positive | Film::AsIs, _) => table(|v| linear(v, gamma)),
             (Film::Negative, Method::Density) => {
                 density_table(base[c], ends.dense[c], ends.clear[c], gamma, contrast)
             }
@@ -343,7 +356,11 @@ pub fn prepare(conv: &Conversion, stats: &Stats) -> Prepared {
             [1.0 / 3.0; 3]
         }
     });
-    Prepared { to_light, mix }
+    Prepared {
+        copy: false,
+        to_light,
+        mix,
+    }
 }
 
 /// A table of `f` over every 16-bit sample.
@@ -394,6 +411,10 @@ impl Prepared {
     /// Convert `src` (16-bit RGB) into `dst` (16-bit sRGB), same size.
     pub fn apply(&self, src: &[u16], dst: &mut [u16]) {
         assert_eq!(src.len(), dst.len(), "same-sized pictures");
+        if self.copy {
+            dst.copy_from_slice(src);
+            return;
+        }
         let encode = encode_table();
         let put = |l: f32| encode[(l.clamp(0.0, 1.0) * u16::MAX as f32).round() as usize];
         let [r, g, b] = &self.to_light;
@@ -519,6 +540,23 @@ mod tests {
             "{:?}",
             at(&pos, n, n - 1)
         );
+    }
+
+    #[test]
+    fn as_is_copies_the_samples() {
+        let n = 16;
+        let (neg, _) = ramp_negative(n);
+        let pos = convert(
+            &Conversion {
+                film: Film::AsIs,
+                density: 0.5,
+                bw: true,
+                ..Default::default()
+            },
+            &neg,
+            n,
+        );
+        assert_eq!(pos, neg);
     }
 
     #[test]

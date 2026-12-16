@@ -198,6 +198,45 @@ pub fn write_picture(path: &Path, img: &DynamicImage) -> Result<()> {
     }
 }
 
+/// What one frame makes, to write as `files` says.
+pub struct Made<'a> {
+    pub name: &'a str,
+    pub sidecar: &'a Sidecar,
+    pub positive: &'a DynamicImage,
+    /// The negative, the same way up as the positive: made only for a
+    /// project.
+    pub negative: &'a dyn Fn() -> DynamicImage,
+}
+
+/// Write a frame's files into `folder`: its pictures, then its project,
+/// each new (never replacing one); `done` hears each file's name once it
+/// is written.
+pub fn write_frame(
+    folder: &Path,
+    files: &Files,
+    made: &Made,
+    done: &mut dyn FnMut(&str),
+) -> Result<()> {
+    for f in &files.pictures {
+        write_picture(&folder.join(f), made.positive)?;
+        done(f);
+    }
+    if let Some(f) = &files.project {
+        let negative = (made.negative)();
+        crate::project::write_new(
+            &folder.join(f),
+            &crate::project::Contents {
+                name: made.name,
+                sidecar: made.sidecar,
+                negative: &negative,
+                positive: made.positive,
+            },
+        )?;
+        done(f);
+    }
+    Ok(())
+}
+
 /// A project's `conversion.toml`: how its positive was made, so it can be
 /// made again from the negative.
 #[derive(Serialize, Deserialize)]
@@ -207,7 +246,12 @@ pub struct Sidecar {
     pub scanrx: String,
     /// The negative it was made from: `negative.tif`, in the project.
     pub negative: Option<String>,
-    pub scan: ScanInfo,
+    /// For a project made from an opened file: that file's name (SPEC 6.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_from: Option<String>,
+    /// For a scan: how it was scanned. None for an opened file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<ScanInfo>,
     /// How the negative inside was turned from the scan: quarter turns
     /// clockwise, then a left-right flip. The positive is the same way up.
     pub turns: u8,
@@ -216,7 +260,7 @@ pub struct Sidecar {
     pub conversion: Conversion,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ScanInfo {
     pub dpi: u32,
     /// The frame on the scanner's glass, in millimeters: left, top, width,

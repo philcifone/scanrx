@@ -26,6 +26,7 @@
     marks = [],
     level,
     files = false,
+    told = undefined,
     used = null,
     hist = null,
     showClipped = $bindable(false),
@@ -38,9 +39,12 @@
     marks?: string[];
     /** Which level this is: the roll's controls include Balance. */
     level: 'roll' | 'strip' | 'frame';
-    /** Open files rather than the scanner's: Source shows, and the roll is
-     *  "all files". */
+    /** Open files rather than the scanner's: Source and As is show, and
+     *  the roll is "all files". */
     files?: boolean;
+    /** What the file itself says its Source is (null: it doesn't say);
+     *  undefined where that doesn't apply. */
+    told?: number | null;
     /** What the shown frame's last render used: its base and ends. */
     used?: Used | null;
     /** The shown frame's histogram. */
@@ -78,20 +82,31 @@
   // One Film control for what used to be three: color and B&W negatives
   // convert with the Density method (rx-film's default; Invert stays in the
   // format, not on screen), slide film is only decoded.
-  type FilmKind = 'color' | 'bw' | 'slide';
-  const FILMS: [FilmKind, string][] = [
+  // Open files add As is: a finished positive, copied exactly (a positive
+  // strip cut into frames).
+  type FilmKind = 'color' | 'bw' | 'slide' | 'as-is';
+  const FILMS = $derived<[FilmKind, string][]>([
     ['color', 'Color'],
     ['bw', 'B&W'],
     ['slide', 'Slide'],
-  ];
+    ...(files ? ([['as-is', 'As is']] as [FilmKind, string][]) : []),
+  ]);
   const film = $derived<FilmKind>(
-    settings.conversion.film === 'positive' ? 'slide' : settings.conversion.bw ? 'bw' : 'color',
+    settings.conversion.film === 'as-is'
+      ? 'as-is'
+      : settings.conversion.film === 'positive'
+        ? 'slide'
+        : settings.conversion.bw
+          ? 'bw'
+          : 'color',
   );
   function setFilm(kind: FilmKind) {
-    settings.conversion.film = kind === 'slide' ? 'positive' : 'negative';
+    settings.conversion.film = kind === 'as-is' ? 'as-is' : kind === 'slide' ? 'positive' : 'negative';
     settings.conversion.bw = kind === 'bw';
   }
   const negative = $derived(settings.conversion.film === 'negative');
+  /** As is: nothing to convert, so nothing to set but the turn. */
+  const asIs = $derived(settings.conversion.film === 'as-is');
 
   const COLORS = [
     ['Cyan', '#689d6a'],
@@ -172,7 +187,7 @@
     </div>
   </div>
   <!-- Source: only for open files. ScanRx's own scans are always linear. -->
-  {#if files}
+  {#if files && !asIs}
     <div class="row" class:own={m('conversion.source_gamma')}>
       <span class="name">
         Source
@@ -185,6 +200,11 @@
         {/each}
       </div>
     </div>
+    {#if told === null}
+      <p class="explain">The file doesn't say how it stores light: choose, and check the picture.</p>
+    {:else if told !== undefined && told !== settings.conversion.source_gamma}
+      <p class="explain">The file says {told === 1 ? 'Linear' : told}.</p>
+    {/if}
     {#if explain}
       <p class="explain">
         How the file stores light. A scanner counts light directly (linear); most scanning software bends
@@ -248,46 +268,50 @@
         aria-label="Show where the highlights clip"></button>
     </div>
   {/if}
-  <Slider
-    label="Density"
-    bind:value={settings.conversion.density}
-    min={-1}
-    max={1}
-    step={POINT}
-    fallback={reset.conversion.density}
-    format={points}
-    own={m('conversion.density')}
-  />
-  {#if negative}
+  {#if asIs}
+    <p class="explain">As is: the picture's own pixels, copied exactly. Only the turn applies.</p>
+  {:else}
     <Slider
-      label="Contrast"
-      bind:value={settings.conversion.contrast}
-      min={0.5}
-      max={2}
-      step={0.05}
-      fallback={reset.conversion.contrast}
-      own={m('conversion.contrast')}
+      label="Density"
+      bind:value={settings.conversion.density}
+      min={-1}
+      max={1}
+      step={POINT}
+      fallback={reset.conversion.density}
+      format={points}
+      own={m('conversion.density')}
     />
-  {/if}
-  {#if !settings.conversion.bw}
-    {#each COLORS as [label, color], i (label)}
-      <div class="tinted" style:--c={color}>
-        <Slider
-          {label}
-          bind:value={settings.conversion.cmy[i]}
-          min={-0.5}
-          max={0.5}
-          step={POINT}
-          fallback={reset.conversion.cmy[i]}
-          format={points}
-          own={m('conversion.cmy')}
-        />
-      </div>
-    {/each}
+    {#if negative}
+      <Slider
+        label="Contrast"
+        bind:value={settings.conversion.contrast}
+        min={0.5}
+        max={2}
+        step={0.05}
+        fallback={reset.conversion.contrast}
+        own={m('conversion.contrast')}
+      />
+    {/if}
+    {#if !settings.conversion.bw}
+      {#each COLORS as [label, color], i (label)}
+        <div class="tinted" style:--c={color}>
+          <Slider
+            {label}
+            bind:value={settings.conversion.cmy[i]}
+            min={-0.5}
+            max={0.5}
+            step={POINT}
+            fallback={reset.conversion.cmy[i]}
+            format={points}
+            own={m('conversion.cmy')}
+          />
+        </div>
+      {/each}
+    {/if}
   {/if}
 </div>
 
-{#if negative || settings.conversion.bw}
+{#if (negative || settings.conversion.bw) && !asIs}
   <button class="fold" class:open={advanced} onclick={() => (advanced = !advanced)} aria-expanded={advanced}>
     <span>Advanced</span>
     <ChevronDown size={18} strokeWidth={1.75} />

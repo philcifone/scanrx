@@ -284,11 +284,12 @@ mod tests {
             version: crate::export::SIDECAR_VERSION,
             scanrx: "test".into(),
             negative: Some("negative.tif".into()),
-            scan: ScanInfo {
+            made_from: None,
+            scan: Some(ScanInfo {
                 dpi: 3200,
                 frame_mm: [1.0, 2.0, 36.0, 24.0],
                 raw: "film unit".into(),
-            },
+            }),
             turns: 1,
             flip: false,
             conversion: rx_film::Conversion::default(),
@@ -321,7 +322,7 @@ mod tests {
 
         let p = read(&path).unwrap();
         assert_eq!(p.name, "A-1-1");
-        assert_eq!(p.sidecar.scan.dpi, 3200);
+        assert_eq!(p.sidecar.scan.map(|s| s.dpi), Some(3200));
         let back = image::load_from_memory(&p.negative).unwrap();
         assert_eq!(back.to_rgb16().into_raw(), neg.to_rgb16().into_raw());
         assert!(image::load_from_memory(&preview_of(&path).unwrap()).is_ok());

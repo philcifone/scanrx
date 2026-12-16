@@ -1,8 +1,11 @@
 //! Open negatives (SPEC 5): each file is read once into a preview, a
 //! downscaled 16-bit RGB copy that every live render works from. The full
-//! picture isn't kept: Save reads the file again, so a 500 MB strip scan
-//! doesn't sit in memory. A project (`.snrx`, project.rs) opens as its
-//! negative, with the conversion it was saved with.
+//! picture isn't kept: Save and Export read the file again, so a 500 MB
+//! strip scan doesn't sit in memory. A project (`.snrx`, project.rs) opens
+//! as its negative, with the conversion it was saved with.
+//!
+//! A file may be cut into frames (a strip scan): each is an [`Area`] of it,
+//! rendered and exported on its own (SPEC 6, Export).
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -10,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use image::{DynamicImage, ImageFormat};
 use rx_film::{Conversion, Ends, Stats};
 use serde::{Deserialize, Serialize};
+
+pub use crate::holder::{Area, Cut};
 
 /// The long side of a preview, in pixels: sharp on a large screen, small
 /// enough to render while a slider moves.
@@ -42,13 +47,16 @@ pub struct Doc {
     pub thumb: Vec<u8>,
     /// What a project was saved with; None for a plain file.
     pub project: Option<Saved>,
+    /// How the file encodes light, when it says (source.rs).
+    pub source: Option<f64>,
 }
 
 /// A project's facts, for the page: it starts the file with them.
 #[derive(Serialize, Clone)]
 pub struct Saved {
     pub conversion: Conversion,
-    pub dpi: u32,
+    /// The scan's resolution; None for a project made from a file.
+    pub dpi: Option<u32>,
 }
 
 /// What the browser learns about an open file.
@@ -59,6 +67,8 @@ pub struct DocInfo {
     pub width: u32,
     pub height: u32,
     pub project: Option<Saved>,
+    /// Source (1.0, 1.8 or 2.2), when the file says.
+    pub source: Option<f64>,
 }
 
 /// Every open file, by id.
@@ -83,6 +93,7 @@ impl Docs {
             width: doc.width,
             height: doc.height,
             project: doc.project.clone(),
+            source: doc.source,
         };
         self.open
             .lock()
@@ -109,9 +120,20 @@ pub fn read(path: &Path) -> Result<Doc> {
     let reader = image::ImageReader::open(path)
         .with_context(|| format!("opening {}", path.display()))?
         .with_guessed_format()?;
-    let img = decode(reader).with_context(|| format!("reading {}", path.display()))?;
-    let thumb = None;
-    from_image(img, path, thumb, None)
+    let (img, icc) = decode(reader).with_context(|| format!("reading {}", path.display()))?;
+    let sixteen = matches!(
+        img.color(),
+        image::ColorType::L16
+            | image::ColorType::La16
+            | image::ColorType::Rgb16
+            | image::ColorType::Rgba16
+            | image::ColorType::Rgb32F
+            | image::ColorType::Rgba32F
+    );
+    let source = crate::source::guess(path, icc.as_deref(), sixteen);
+    let mut doc = from_image(img, path, None, None)?;
+    doc.source = source;
+    Ok(doc)
 }
 
 /// A project: its negative, its positive's preview as the thumbnail, and
@@ -119,28 +141,219 @@ pub fn read(path: &Path) -> Result<Doc> {
 fn read_project(path: &Path) -> Result<Doc> {
     let p = crate::project::read(path)?;
     let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
-    let img = decode(reader).context("reading the project's negative")?;
+    let (img, _) = decode(reader).context("reading the project's negative")?;
     let thumb = crate::project::preview_of(path)
         .ok()
         .and_then(|b| image::load_from_memory(&b).ok())
         .map(|i| jpeg(&i.thumbnail(THUMB_LONG, THUMB_LONG)))
         .transpose()?;
+    let source = Some(p.sidecar.conversion.source_gamma);
     let saved = Saved {
         conversion: p.sidecar.conversion,
-        dpi: p.sidecar.scan.dpi,
+        dpi: p.sidecar.scan.map(|s| s.dpi),
     };
-    from_image(img, path, thumb, Some(saved))
+    let mut doc = from_image(img, path, thumb, Some(saved))?;
+    doc.source = source;
+    Ok(doc)
 }
 
 /// Decode, allowing up to [`MAX_DECODE`]: a whole 120 strip at 3200 dpi and
 /// 16 bits is over 500 MB, past the decoder's default limit of 512 MB.
+/// Also the file's color profile, if it has one.
 fn decode<R: std::io::BufRead + std::io::Seek>(
     mut reader: image::ImageReader<R>,
-) -> Result<DynamicImage> {
+) -> Result<(DynamicImage, Option<Vec<u8>>)> {
+    use image::ImageDecoder;
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODE);
     reader.limits(limits);
-    Ok(reader.decode()?)
+    let mut decoder = reader.into_decoder()?;
+    let icc = decoder.icc_profile().ok().flatten();
+    Ok((DynamicImage::from_decoder(decoder)?, icc))
+}
+
+/// The file's full picture as 16-bit RGB: a project's negative, or the
+/// file itself. Slow for a big scan.
+fn full_picture(doc: &Doc) -> Result<image::ImageBuffer<image::Rgb<u16>, Vec<u16>>> {
+    let img = if doc.project.is_some() {
+        let p = crate::project::read(&doc.path)?;
+        let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
+        decode(reader).context("reading the project's negative")?.0
+    } else {
+        let reader = image::ImageReader::open(&doc.path)
+            .with_context(|| format!("opening {}", doc.path.display()))?
+            .with_guessed_format()?;
+        decode(reader)
+            .with_context(|| format!("reading {}", doc.path.display()))?
+            .0
+    };
+    Ok(img.into_rgb16())
+}
+
+/// The pixels of a picture (RGB, 16 bits) inside `a`, with their size;
+/// None for a box under 8 pixels.
+pub fn crop(
+    rgb: &[u16],
+    width: usize,
+    height: usize,
+    a: &Area,
+) -> Option<(Vec<u16>, usize, usize)> {
+    let x0 = (a.x.clamp(0.0, 1.0) * width as f64) as usize;
+    let y0 = (a.y.clamp(0.0, 1.0) * height as f64) as usize;
+    let x1 = ((a.x + a.w).clamp(0.0, 1.0) * width as f64) as usize;
+    let y1 = ((a.y + a.h).clamp(0.0, 1.0) * height as f64) as usize;
+    if x1 <= x0 + 8 || y1 <= y0 + 8 {
+        return None;
+    }
+    let (w, h) = (x1 - x0, y1 - y0);
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in y0..y1 {
+        out.extend_from_slice(&rgb[(y * width + x0) * 3..(y * width + x1) * 3]);
+    }
+    Some((out, w, h))
+}
+
+impl Doc {
+    /// The statistics of the preview in `a` (all of it for None).
+    pub fn stats_of(&self, a: Option<&Area>) -> Option<Stats> {
+        match a {
+            None => Some(self.stats.clone()),
+            Some(a) => {
+                let (rgb, w, h) = crop(&self.rgb, self.pw, self.ph, a)?;
+                Some(Stats::of(&rgb, w, h))
+            }
+        }
+    }
+
+    /// A frame cut from the file (the preview in `a`), with its conversion
+    /// as it runs: the film base the whole file's when none is set (its
+    /// clearest part takes in the gaps between frames), and the ends the
+    /// frame's own, or the roll's under Balance Roll.
+    pub fn resolve(&self, a: &Area, conv: &Conversion, roll: Option<&Stats>) -> Result<Cut> {
+        let Some((rgb, width, height)) = crop(&self.rgb, self.pw, self.ph, a) else {
+            bail!("That frame is too small to show.");
+        };
+        let mut conv = conv.clone();
+        if conv.base.is_none() {
+            conv.base = Some(self.stats.auto_base(conv.source_gamma.clamp(0.5, 3.0)));
+        }
+        let stats = Stats::of(&rgb, width, height);
+        let conversion = rx_film::resolve_in_roll(&conv, &stats, roll);
+        Ok(Cut {
+            rgb,
+            width,
+            height,
+            stats,
+            conversion,
+        })
+    }
+}
+
+/// One file (or frame) of an export: its name, its part of the file
+/// (None: all of it), its settings, and its roll's statistics.
+pub struct ExportItem {
+    pub name: String,
+    pub area: Option<Area>,
+    pub render: Render,
+    pub roll: Option<Stats>,
+}
+
+/// Export a file's frames (SPEC 6, Export): the file read once at full
+/// size, then each item converted as the screen showed it (resolved on the
+/// preview) and written as `output` and `format` say, never replacing a
+/// file. `done` hears each file's name as it is written.
+pub fn export(
+    doc: &Doc,
+    folder: &Path,
+    output: crate::export::Output,
+    format: crate::export::Format,
+    items: &[ExportItem],
+    done: &mut dyn FnMut(&str),
+) -> Result<()> {
+    use crate::export::{self, Made, Sidecar};
+    // What the conversion leaves to the picture, from the preview, before
+    // the slow read.
+    let convs = items
+        .iter()
+        .map(|it| match &it.area {
+            Some(a) => Ok(doc
+                .resolve(a, &it.render.conversion, it.roll.as_ref())?
+                .conversion),
+            None => Ok(rx_film::resolve_in_roll(
+                &it.render.conversion,
+                &doc.stats,
+                it.roll.as_ref(),
+            )),
+        })
+        .collect::<Result<Vec<Conversion>>>()?;
+    // A project's own facts carry over: how it was scanned, and the turn
+    // its negative already has.
+    let before = match doc.project {
+        Some(_) => {
+            let p = crate::project::read(&doc.path)?.sidecar;
+            Some((p.scan, p.made_from, p.turns, p.flip))
+        }
+        None => None,
+    };
+    let full = full_picture(doc)?;
+    let (fw, fh) = (full.width() as usize, full.height() as usize);
+    for (it, conversion) in items.iter().zip(convs) {
+        let (rgb, w, h) = match &it.area {
+            Some(a) => crop(full.as_raw(), fw, fh, a).context("a frame outside the file")?,
+            None => (full.as_raw().clone(), fw, fh),
+        };
+        let stats = Stats::of(&rgb, w, h);
+        let render = Render {
+            conversion,
+            negative: false,
+            turns: it.render.turns,
+            flip: it.render.flip,
+        };
+        let pos = convert_view(
+            &View {
+                rgb: &rgb,
+                width: w,
+                height: h,
+                stats: &stats,
+            },
+            &render,
+        )?;
+        let (scan, made_from, turns, flip) = match &before {
+            Some((scan, made_from, t, f)) => {
+                let (turns, flip) = crate::project::compose((*t, *f), (render.turns, render.flip));
+                (scan.clone(), made_from.clone(), turns, flip)
+            }
+            None => (None, Some(doc.name.clone()), render.turns, render.flip),
+        };
+        let car = Sidecar {
+            version: export::SIDECAR_VERSION,
+            scanrx: env!("CARGO_PKG_VERSION").into(),
+            negative: Some("negative.tif".into()),
+            made_from,
+            scan,
+            turns,
+            flip,
+            conversion: render.conversion.clone(),
+        };
+        let negative = || {
+            let neg =
+                image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(w as u32, h as u32, rgb.clone())
+                    .expect("sized");
+            orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip)
+        };
+        export::write_frame(
+            folder,
+            &output.files(&it.name, format),
+            &Made {
+                name: &it.name,
+                sidecar: &car,
+                positive: &pos,
+                negative: &negative,
+            },
+            done,
+        )?;
+    }
+    Ok(())
 }
 
 /// The preview, statistics and thumbnail of a decoded picture.
@@ -185,6 +398,7 @@ fn from_image(
         stats,
         thumb,
         project,
+        source: None,
     })
 }
 
@@ -196,7 +410,7 @@ pub fn save_project(doc: &Doc, r: &Render, roll: Option<&Stats>) -> Result<Doc> 
     let p = crate::project::read(&doc.path)?;
     let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
     let neg = orient(
-        decode(reader).context("reading the project's negative")?,
+        decode(reader).context("reading the project's negative")?.0,
         r.turns,
         r.flip,
     );
@@ -282,9 +496,32 @@ impl Used {
     }
 }
 
-/// Render a doc's preview as a JPEG; `roll` is the roll's statistics, for
-/// Balance Roll. Also says what the conversion used.
-pub fn render(doc: &Doc, r: &Render, roll: Option<&Stats>) -> Result<(Vec<u8>, Used)> {
+/// Render a doc's preview as a JPEG, or the frame of it in `area`; `roll`
+/// is the roll's statistics, for Balance Roll. Also says what the
+/// conversion used.
+pub fn render(
+    doc: &Doc,
+    r: &Render,
+    area: Option<&Area>,
+    roll: Option<&Stats>,
+) -> Result<(Vec<u8>, Used)> {
+    if let Some(a) = area {
+        let cut = doc.resolve(a, &r.conversion, roll)?;
+        let r = Render {
+            conversion: cut.conversion,
+            ..r.clone()
+        };
+        let jpg = render_view(
+            &View {
+                rgb: &cut.rgb,
+                width: cut.width,
+                height: cut.height,
+                stats: &cut.stats,
+            },
+            &r,
+        )?;
+        return Ok((jpg, Used::of(&r.conversion)));
+    }
     let mut r = r.clone();
     r.conversion = rx_film::resolve_in_roll(&r.conversion, &doc.stats, roll);
     let jpg = render_view(
@@ -363,11 +600,93 @@ mod tests {
             },
             ..Default::default()
         };
-        let (jpg, used) = render(&doc, &r, None).unwrap();
+        let (jpg, used) = render(&doc, &r, None, None).unwrap();
         assert_eq!(&jpg[..2], &[0xff, 0xd8], "a JPEG");
         assert!(
             used.base.is_some() && used.ends.is_some(),
             "says what it used"
         );
+    }
+
+    #[test]
+    fn exports_frames_cut_from_a_file() {
+        use crate::export::{Format, Output};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("strip.tif");
+        // 3000 by 400: wider than a preview, so the export reads it again.
+        let img = image::ImageBuffer::from_fn(3000, 400, |x, y| {
+            image::Rgb([(x * 20) as u16, (y * 100) as u16, 30000u16])
+        });
+        DynamicImage::ImageRgb16(img.clone()).save(&path).unwrap();
+        let doc = read(&path).unwrap();
+        assert_eq!(doc.source, None, "16 bits, no profile: Source unknown");
+        let left = Area {
+            x: 0.0,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+        };
+        let as_is = Render {
+            conversion: Conversion {
+                film: rx_film::Film::AsIs,
+                ..Default::default()
+            },
+            turns: 1,
+            ..Default::default()
+        };
+        let items = [
+            ExportItem {
+                name: "strip-1".into(),
+                area: Some(left),
+                render: as_is.clone(),
+                roll: None,
+            },
+            ExportItem {
+                name: "strip-2".into(),
+                area: Some(Area { x: 0.5, ..left }),
+                render: Render::default(),
+                roll: None,
+            },
+        ];
+        let mut files = Vec::new();
+        export(
+            &doc,
+            tmp.path(),
+            Output::Both,
+            Format::Tiff,
+            &items,
+            &mut |f| files.push(f.to_string()),
+        )
+        .unwrap();
+        assert_eq!(
+            files,
+            ["strip-1.tif", "strip-1.snrx", "strip-2.tif", "strip-2.snrx"]
+        );
+
+        // As is copies the pixels exactly, turned a quarter.
+        let pos = image::open(tmp.path().join("strip-1.tif"))
+            .unwrap()
+            .into_rgb16();
+        assert_eq!((pos.width(), pos.height()), (400, 1500));
+        let want =
+            image::imageops::rotate90(&image::imageops::crop_imm(&img, 0, 0, 1500, 400).to_image());
+        assert_eq!(pos.as_raw(), want.as_raw());
+
+        // The project says what it was cut from, and nothing about a scan.
+        let p = crate::project::read(&tmp.path().join("strip-2.snrx")).unwrap();
+        assert_eq!(p.sidecar.made_from.as_deref(), Some("strip.tif"));
+        assert!(p.sidecar.scan.is_none());
+        assert!(p.sidecar.conversion.ends.is_some(), "resolved");
+
+        // Never over a file.
+        let again = export(
+            &doc,
+            tmp.path(),
+            Output::Picture,
+            Format::Tiff,
+            &items[..1],
+            &mut |_| {},
+        );
+        assert!(again.is_err());
     }
 }

@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::docs::{self, Render, Used, View};
 use crate::export::{self, Format, Output, ScanInfo, Sidecar};
 use crate::frames::{self, Found};
-use crate::project;
 use crate::scanner::{Request, Scanner, Sink};
 
 /// The preview's resolution, the scanner profile's.
@@ -228,8 +227,6 @@ impl Station {
             // Strips across, as the preview shows them.
             let (rgb, w, h) = frames::to_landscape(&rgb, w, h);
             let files = job.output.files(&frame.name, job.format);
-            let path = |f: &String| job.folder.join(f);
-            let done = |f: &String| self.status.lock().unwrap().files.push(f.clone());
 
             // The positive, exactly as the screen showed it: every output
             // has one.
@@ -244,43 +241,41 @@ impl Station {
                 stats: &stats,
             };
             let pos = docs::convert_view(&view, &render)?;
-            for f in &files.pictures {
-                export::write_picture(&path(f), &pos)?;
-                done(f);
-            }
-            if let Some(f) = &files.project {
-                // The negative as scanned, linear, the same way up.
+            let car = Sidecar {
+                version: export::SIDECAR_VERSION,
+                scanrx: env!("CARGO_PKG_VERSION").into(),
+                negative: Some("negative.tif".into()),
+                made_from: None,
+                scan: Some(ScanInfo {
+                    dpi: job.dpi,
+                    frame_mm: *rect,
+                    raw: crate::profile::ACTIVE.described.into(),
+                }),
+                turns: render.turns,
+                flip: render.flip,
+                conversion: render.conversion.clone(),
+            };
+            // The negative as scanned, linear, the same way up.
+            let negative = || {
                 let neg = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
                     w as u32,
                     h as u32,
                     rgb.clone(),
                 )
                 .expect("sized");
-                let neg = docs::orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip);
-                let car = Sidecar {
-                    version: export::SIDECAR_VERSION,
-                    scanrx: env!("CARGO_PKG_VERSION").into(),
-                    negative: Some("negative.tif".into()),
-                    scan: ScanInfo {
-                        dpi: job.dpi,
-                        frame_mm: *rect,
-                        raw: crate::profile::ACTIVE.described.into(),
-                    },
-                    turns: render.turns,
-                    flip: render.flip,
-                    conversion: render.conversion.clone(),
-                };
-                project::write_new(
-                    &path(f),
-                    &project::Contents {
-                        name: &frame.name,
-                        sidecar: &car,
-                        negative: &neg,
-                        positive: &pos,
-                    },
-                )?;
-                done(f);
-            }
+                docs::orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip)
+            };
+            export::write_frame(
+                &job.folder,
+                &files,
+                &export::Made {
+                    name: &frame.name,
+                    sidecar: &car,
+                    positive: &pos,
+                    negative: &negative,
+                },
+                &mut |f| self.status.lock().unwrap().files.push(f.to_string()),
+            )?;
             self.status.lock().unwrap().progress = (i + 1) as f64 / n as f64;
         }
         Ok(())
@@ -499,19 +494,7 @@ impl Holder {
 
     /// The pixels inside `a`, with their size.
     fn crop(&self, a: &Area) -> Option<(Vec<u16>, usize, usize)> {
-        let x0 = (a.x.clamp(0.0, 1.0) * self.width as f64) as usize;
-        let y0 = (a.y.clamp(0.0, 1.0) * self.height as f64) as usize;
-        let x1 = ((a.x + a.w).clamp(0.0, 1.0) * self.width as f64) as usize;
-        let y1 = ((a.y + a.h).clamp(0.0, 1.0) * self.height as f64) as usize;
-        if x1 <= x0 + 8 || y1 <= y0 + 8 {
-            return None;
-        }
-        let (w, h) = (x1 - x0, y1 - y0);
-        let mut out = Vec::with_capacity(w * h * 3);
-        for y in y0..y1 {
-            out.extend_from_slice(&self.rgb[(y * self.width + x0) * 3..(y * self.width + x1) * 3]);
-        }
-        Some((out, w, h))
+        docs::crop(&self.rgb, self.width, self.height, a)
     }
 
     /// The statistics of the frames in `roll` together; None for none.
@@ -644,6 +627,7 @@ impl Holder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project;
 
     /// A scanner that hands back a plain gray picture, slowly enough to be
     /// canceled, or fails.

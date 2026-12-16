@@ -23,8 +23,11 @@ export interface DocInfo {
   name: string;
   width: number;
   height: number;
-  /** A project (.snrx): what it was saved with. */
-  project: { conversion: Conversion; dpi: number } | null;
+  /** A project (.snrx): what it was saved with (dpi: its scan's, none for
+   *  one made from a file). */
+  project: { conversion: Conversion; dpi: number | null } | null;
+  /** How the file stores light (Source), when it says. */
+  source: number | null;
 }
 
 export type RGB = [number, number, number];
@@ -38,7 +41,8 @@ export interface Ends {
 
 /** rx-film's Conversion: the lab's controls. */
 export interface Conversion {
-  film: 'negative' | 'positive';
+  /** As is: a finished positive, copied exactly (open files only). */
+  film: 'negative' | 'positive' | 'as-is';
   method: 'density' | 'invert';
   source_gamma: number;
   /** The film base as linear light; null to estimate it. */

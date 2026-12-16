@@ -1,6 +1,15 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
 import type { Box, DocInfo, Format, HolderInfo, Listing, Output, Profile, ScanSettings, ScannerStatus, Settings, Used } from './types';
+import type { FilmFormat } from './formats';
+
+/** A part of a picture: left, top, width, height as shares of it. */
+export interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 async function check(r: Response): Promise<Response> {
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status} ${r.statusText}`);
@@ -39,8 +48,12 @@ export const close = (id: number): Promise<unknown> => fetch(`/api/docs/${id}`, 
 /** A file's thumbnail; `rev` changes when a project is saved again. */
 export const thumbUrl = (id: number, rev = 0) => `/api/docs/${id}/thumb?v=${rev}`;
 
+/** One of a roll of open files, for Balance Roll: a file, or a frame cut
+ *  from one. */
+export type RollPart = number | { id: number; area: Area };
+
 /** Save an open project over itself with these settings; its new info. */
-export const save = (id: number, s: Settings, roll: number[]): Promise<DocInfo> =>
+export const save = (id: number, s: Settings, roll: RollPart[]): Promise<DocInfo> =>
   post(`/api/docs/${id}/save`, { ...s, negative: false, roll }).then((r) => r.json());
 
 /** A render, and what its conversion used (base and ends). */
@@ -54,10 +67,33 @@ async function rendered(r: Response): Promise<Rendered> {
   return { blob: await r.blob(), used: head ? (JSON.parse(head) as Used) : null };
 }
 
-/** The preview with these settings, or the negative as it is; `roll`, the
- *  open files of its roll, for Balance Roll. */
-export const render = (id: number, s: Settings, negative: boolean, roll: number[], signal?: AbortSignal): Promise<Rendered> =>
-  post(`/api/docs/${id}/render`, { ...s, negative, roll }, signal).then(rendered);
+/** The preview with these settings, or the negative as it is; `area`, a
+ *  frame cut from it; `roll`, the open files of its roll, for Balance Roll. */
+export const render = (id: number, s: Settings, negative: boolean, roll: RollPart[], area: Area | null = null): Promise<Rendered> =>
+  post(`/api/docs/${id}/render`, { ...s, negative, roll, area }).then(rendered);
+
+/** Find the frames along an open strip scan: boxes on it, as shares. */
+export const findFrames = (id: number, format: FilmFormat, positive: boolean): Promise<Area[]> =>
+  post(`/api/docs/${id}/frames`, { format, positive }).then((r) => r.json());
+
+/** One picture of an export: its name, its part of the file (none: all of
+ *  it), its settings and its roll. */
+export interface ExportPart extends Settings {
+  name: string;
+  area: Area | null;
+  roll: RollPart[];
+}
+
+/** Check an export's folder and every name before writing (throws what
+ *  is wrong). */
+export const exportCheck = (folder: string, output: Output, format: Format, names: string[]): Promise<unknown> =>
+  post('/api/export/check', { folder, output, format, names });
+
+/** Export an open file's pictures; the files written. */
+export const exportDoc = (id: number, folder: string, output: Output, format: Format, items: ExportPart[]): Promise<string[]> =>
+  post(`/api/docs/${id}/export`, { folder, output, format, items: items.map((i) => ({ ...i, negative: false })) })
+    .then((r) => r.json())
+    .then((w: { files: string[] }) => w.files);
 
 /** The film base's color at a point (0 to 1 across and down). */
 export const sampleBase = (id: number, x: number, y: number, sourceGamma: number): Promise<[number, number, number]> =>
@@ -89,7 +125,7 @@ export const holder = async (): Promise<HolderInfo | null> => {
 export const holderImageUrl = (serial: number) => `/api/holder/image?v=${serial}`;
 
 /** The holder's area of a box: its place only. */
-export const areaOf = (b: Box) => ({ x: b.x, y: b.y, w: b.w, h: b.h });
+export const areaOf = (b: Area): Area => ({ x: b.x, y: b.y, w: b.w, h: b.h });
 
 /** One frame of the preview, converted with these settings; `roll`, the
  *  frames of its roll, for Balance Roll. */

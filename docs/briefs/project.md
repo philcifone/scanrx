@@ -63,9 +63,8 @@ file, and photoRx would need rx-film.
   or both by the File keys), Both. Default: Project. "As is" goes: the
   negative is in every project.
 - **Open** takes a `.snrx`: the negative with its conversion, in the File
-  view. **Save** writes the project again: its positive, preview and
-  conversion replaced, the negative never touched. It asks first, as glitchRx
-  does for a `.glrx`. Save as new writes `NAME-2.snrx`.
+  view. **Save** writes the project again (SPEC 6.1). It asks first, as
+  glitchRx does for a `.glrx`.
 
 ## For photoRx (a note to carry there)
 
@@ -79,8 +78,10 @@ Switch to photoRx and add `.snrx` as a third kind in the family container:
 3. **Editing** opens `positive.tif` as the original: 16-bit sRGB, edited at
    16 bits like any 16-bit TIFF. Saving makes a `.phrx` beside it, as for any
    photo; the `.snrx` is never written by photoRx.
-4. **The scan's facts** show in the info panel from `conversion.toml`: dpi,
-   film, the conversion's settings. Read-only.
+4. **The scan's facts** show in the info panel from `conversion.toml`: dpi
+   (`[scan]`, present only for a scan; a project of an opened file has
+   `made_from`, the file's name, instead), film, the conversion's settings.
+   Read-only.
 5. **Re-converting** is not photoRx's. If it offers anything, it is "Open in
    ScanRx".
 6. No new dependency: photoRx doesn't need `rx-film` for this.

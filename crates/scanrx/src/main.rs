@@ -21,6 +21,7 @@ mod profile;
 mod project;
 mod scanner;
 mod settings;
+mod source;
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};

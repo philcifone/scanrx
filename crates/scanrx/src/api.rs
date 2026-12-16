@@ -56,6 +56,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/docs/{id}/render", post(render))
         .route("/api/docs/{id}/base", post(base))
         .route("/api/docs/{id}/save", post(save))
+        .route("/api/docs/{id}/frames", post(find_frames))
+        .route("/api/docs/{id}/export", post(export_doc))
+        .route("/api/export/check", post(export_check))
         .route("/api/scanner", get(scanner))
         .route("/api/profile", get(profile))
         .route("/api/preview", post(preview))
@@ -212,9 +215,20 @@ async fn thumb(State(st): State<Shared>, Path(id): Path<u64>) -> Response {
 struct DocRender {
     #[serde(flatten)]
     render: Render,
-    /// The open files of its roll, for Balance Roll.
+    /// A frame cut from the file; none for all of it.
     #[serde(default)]
-    roll: Vec<u64>,
+    area: Option<Area>,
+    /// The open files (or frames of them) of its roll, for Balance Roll.
+    #[serde(default)]
+    roll: Vec<RollPart>,
+}
+
+/// One of a roll of open files: a file, or a frame cut from one.
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+enum RollPart {
+    File(u64),
+    Part { id: u64, area: Option<Area> },
 }
 
 /// The preview with these settings, as a JPEG.
@@ -227,7 +241,7 @@ async fn render(
         return not_found();
     };
     let roll = roll_stats(&st, &b.roll);
-    let work = move || docs::render(&doc, &b.render, roll.as_ref());
+    let work = move || docs::render(&doc, &b.render, b.area.as_ref(), roll.as_ref());
     match tokio::task::spawn_blocking(work).await {
         Ok(Ok((jpg, used))) => render_response(jpg, &used),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
@@ -235,16 +249,202 @@ async fn render(
     }
 }
 
-/// The statistics of a roll of open files, together (Balance Roll).
-fn roll_stats(st: &Shared, ids: &[u64]) -> Option<rx_film::Stats> {
+/// The statistics of a roll of open files and frames, together (Balance
+/// Roll).
+fn roll_stats(st: &Shared, parts: &[RollPart]) -> Option<rx_film::Stats> {
     let mut all: Option<rx_film::Stats> = None;
-    for d in ids.iter().filter_map(|id| st.docs.get(*id)) {
+    for p in parts {
+        let (id, area) = match p {
+            RollPart::File(id) => (*id, None),
+            RollPart::Part { id, area } => (*id, area.as_ref()),
+        };
+        let Some(s) = st.docs.get(id).and_then(|d| d.stats_of(area)) else {
+            continue;
+        };
         match &mut all {
-            Some(t) => t.merge(&d.stats),
-            None => all = Some(d.stats.clone()),
+            Some(t) => t.merge(&s),
+            None => all = Some(s),
         }
     }
     all
+}
+
+#[derive(Deserialize)]
+struct FramesBody {
+    /// The film's format: the frames' length and gaps.
+    #[serde(default)]
+    format: crate::frames::Format,
+    /// A positive: the gaps between frames are dark.
+    #[serde(default)]
+    positive: bool,
+}
+
+/// Find the frames along an open strip scan (SPEC 5): boxes on its
+/// preview, as shares of it.
+async fn find_frames(
+    State(st): State<Shared>,
+    Path(id): Path<u64>,
+    Json(b): Json<FramesBody>,
+) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    let work = move || crate::frames::on_strip(&doc.rgb, doc.pw, doc.ph, b.format, b.positive);
+    match tokio::task::spawn_blocking(work).await {
+        Ok(found) => Json(found).into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Where and what a scan or export writes, checked: the folder, the
+/// output and file keys, and names that are good and free (invariant 1).
+struct Destination {
+    folder: std::path::PathBuf,
+    output: crate::export::Output,
+    format: crate::export::Format,
+    names: Vec<String>,
+}
+
+fn destination(
+    st: &Shared,
+    folder: &str,
+    output: &str,
+    format: &str,
+    names: &[String],
+) -> Result<Destination, Response> {
+    use crate::export::{Format, Output, check_name, conflicts};
+    let output =
+        Output::parse(output).map_err(|e| fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let format =
+        Format::parse(format).map_err(|e| fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let Ok(folder) = st.places.resolve(folder) else {
+        return Err(fail(
+            StatusCode::NOT_FOUND,
+            "That folder isn't there any more.",
+        ));
+    };
+    if !folder.is_dir() {
+        return Err(fail(StatusCode::NOT_FOUND, "That isn't a folder."));
+    }
+    let names: Vec<String> = names.iter().map(|n| n.trim().to_string()).collect();
+    for n in &names {
+        check_name(n, false).map_err(|e| fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    }
+    let taken = conflicts(&folder, &names, output, format);
+    if !taken.is_empty() {
+        let shown = st.places.shown(&folder);
+        return Err(fail(
+            StatusCode::CONFLICT,
+            format!("Already in {shown}, or named twice: {}", taken.join(", ")),
+        ));
+    }
+    Ok(Destination {
+        folder,
+        output,
+        format,
+        names,
+    })
+}
+
+#[derive(Deserialize)]
+struct CheckBody {
+    folder: String,
+    output: String,
+    #[serde(default = "tiff")]
+    format: String,
+    /// Every name of the export, across all its files.
+    names: Vec<String>,
+}
+
+/// Check an export's folder and names before any file is written: 204, or
+/// what is wrong (409 naming the files already there).
+async fn export_check(State(st): State<Shared>, Json(b): Json<CheckBody>) -> Response {
+    match destination(&st, &b.folder, &b.output, &b.format, &b.names) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(r) => r,
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportBody {
+    folder: String,
+    output: String,
+    #[serde(default = "tiff")]
+    format: String,
+    items: Vec<ExportPart>,
+}
+
+/// One file or frame to export, with its settings.
+#[derive(Deserialize)]
+struct ExportPart {
+    name: String,
+    #[serde(default)]
+    area: Option<Area>,
+    #[serde(flatten)]
+    render: Render,
+    #[serde(default)]
+    roll: Vec<RollPart>,
+}
+
+#[derive(Serialize)]
+struct Written {
+    files: Vec<String>,
+}
+
+/// Export an open file, or the frames cut from it (SPEC 6, Export): read
+/// once at full size, each written as the screen shows it. Returns the
+/// files written.
+async fn export_doc(
+    State(st): State<Shared>,
+    Path(id): Path<u64>,
+    Json(b): Json<ExportBody>,
+) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    if b.items.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "Nothing to export.");
+    }
+    let names: Vec<String> = b.items.iter().map(|i| i.name.clone()).collect();
+    let dest = match destination(&st, &b.folder, &b.output, &b.format, &names) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let items: Vec<docs::ExportItem> = b
+        .items
+        .into_iter()
+        .zip(dest.names)
+        .map(|(p, name)| docs::ExportItem {
+            name,
+            area: p.area,
+            roll: match p.render.conversion.balance {
+                rx_film::Balance::Roll => roll_stats(&st, &p.roll),
+                rx_film::Balance::Frame => None,
+            },
+            render: p.render,
+        })
+        .collect();
+    let work = move || {
+        let mut files = Vec::new();
+        let r = docs::export(
+            &doc,
+            &dest.folder,
+            dest.output,
+            dest.format,
+            &items,
+            &mut |f| files.push(f.to_string()),
+        );
+        (r, files)
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok((Ok(()), files)) => Json(Written { files }).into_response(),
+        Ok((Err(e), files)) if !files.is_empty() => fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{e:#} (written before it: {})", files.join(", ")),
+        ),
+        Ok((Err(e), _)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 /// Save an open project with these settings (SPEC 6.1): written over the
@@ -294,13 +494,13 @@ async fn base(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<BaseB
 
 // ---- The scanner and the holder ----------------------------------------
 
-/// The scanner's job, progress and last error, for the page to poll.
 /// The scanner profile's public part: its model, resolutions, preview
 /// resolution and film area (SPEC 4).
 async fn profile() -> Json<&'static crate::profile::Profile> {
     Json(crate::profile::ACTIVE)
 }
 
+/// The scanner's job, progress and last error, for the page to poll.
 async fn scanner(State(st): State<Shared>) -> Json<crate::holder::Status> {
     Json(st.station.status.lock().unwrap().clone())
 }
@@ -347,41 +547,22 @@ struct ScanFrame {
 /// Scan the frames and write them: 202, or an error before the lamp
 /// moves (no preview, a bad folder or name, a file already there).
 async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
-    use crate::export::{Format, Output, check_name, conflicts};
     if st.station.holder.lock().unwrap().is_none() {
         return fail(StatusCode::CONFLICT, "Preview the holder first.");
     }
     if b.frames.is_empty() {
         return fail(StatusCode::UNPROCESSABLE_ENTITY, "No frames to scan.");
     }
-    let output = match Output::parse(&b.output) {
-        Ok(o) => o,
-        Err(e) => return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
+    let names: Vec<String> = b.frames.iter().map(|f| f.name.clone()).collect();
+    let Destination {
+        folder,
+        output,
+        format,
+        names,
+    } = match destination(&st, &b.folder, &b.output, &b.format, &names) {
+        Ok(d) => d,
+        Err(r) => return r,
     };
-    let format = match Format::parse(&b.format) {
-        Ok(f) => f,
-        Err(e) => return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
-    };
-    let Ok(folder) = st.places.resolve(&b.folder) else {
-        return fail(StatusCode::NOT_FOUND, "That folder isn't there any more.");
-    };
-    if !folder.is_dir() {
-        return fail(StatusCode::NOT_FOUND, "That isn't a folder.");
-    }
-    let names: Vec<String> = b.frames.iter().map(|f| f.name.trim().to_string()).collect();
-    for n in &names {
-        if let Err(e) = check_name(n, false) {
-            return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
-        }
-    }
-    let taken = conflicts(&folder, &names, output, format);
-    if !taken.is_empty() {
-        let shown = st.places.shown(&folder);
-        return fail(
-            StatusCode::CONFLICT,
-            format!("Already in {shown}, or named twice: {}", taken.join(", ")),
-        );
-    }
     let job = crate::holder::ScanJob {
         folder,
         output,
