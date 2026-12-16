@@ -17,6 +17,7 @@ mod docs;
 mod export;
 mod frames;
 mod holder;
+mod profile;
 mod project;
 mod scanner;
 mod settings;
@@ -106,7 +107,7 @@ fn serve(args: ServeArgs) -> Result<()> {
                 path,
                 dpi: args.fake_scan_dpi,
             }),
-            None => Box::new(scanner::Scanimage::new()),
+            None => Box::new(scanner::Scanimage::new(profile::ACTIVE)),
         }),
         settings: settings::Store::open(&data)?,
     });

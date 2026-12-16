@@ -87,6 +87,14 @@ The V600 runs through SANE's `epkowa` backend (iscan and Epson's non-free
 GT-X820 plugin). The `epsonscan2` backend offers neither the film unit nor 16
 bits, so it isn't used.
 
+Everything specific to the model is its **profile** (`profile.rs`): the
+backend, the options for the film unit, the flatbed and the raw data, the
+color matrix, the resolutions and their default, the preview's resolution,
+the film area, and its messages. `ACTIVE` names the profile in use, the one
+switch for another SANE film scanner; profiles are written in code, not
+loaded from files (ROADMAP, Later). The page reads the public part
+(`GET /api/profile`).
+
 - Persistent settings: film and film format (in Adjust), resolution, output
   and file format (the Scan sheet's keys), in `settings.toml`. Still to
   come: the 120 holder checked on a real preview, slides and documents.
@@ -430,6 +438,7 @@ included frames and, on wider screens, the resolution (section 6). The gear besi
 | `POST /api/docs/{id}/render {conversion, turns, flip, negative, roll}` | the preview, JPEG; `roll`: the ids of the files whose statistics Balance Roll uses |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
 | `POST /api/docs/{id}/save {conversion, turns, flip, roll}` | save an open project over itself (6.1); its new info. 422 for a file that isn't a project |
+| `GET /api/profile` | the scanner profile: `{model, dpis, default_dpi, preview_dpi, film_area_mm}` |
 | `GET /api/scanner` | `{job, phase, progress, live, error, holder, files}`: the running job (preview, scan), warming/scanning/finding/writing, 0 to 1, the live picture's size, the last failure, the holder preview's serial, the files the last scan wrote |
 | `GET /api/live` | the running scan so far, JPEG; 404 when none |
 | `POST /api/preview` | start a holder preview: 202, or 409 while the scanner is busy |

@@ -28,6 +28,7 @@
     onstarted,
     onnaming,
     onsettings,
+    dpis,
   }: {
     /** The scan started; the last sheet strip this holder used. */
     onstarted: (lastStrip: number) => void;
@@ -35,9 +36,11 @@
     onnaming: () => void;
     /** DPI, Output or File changed (saved at once, as hardware keys are). */
     onsettings?: (s: ScanSettings) => void;
+    /** The scanner profile's resolutions. */
+    dpis?: number[];
   } = $props();
 
-  const DPIS = [1600, 2400, 3200, 6400];
+  const DPIS = $derived(dpis ?? [1600, 2400, 3200, 6400]);
   const OUTPUTS: [ScanSettings['output'], string, string][] = [
     ['project', 'Project', 'NAME.snrx: the negative, its conversion and the positive in one file, to convert again later'],
     ['picture', 'Picture', 'The positive alone, as a TIFF or JPEG (File)'],

@@ -11,16 +11,18 @@
     status,
     fit,
     oncancel,
+    areaMm = [242, 68],
   }: {
     status: ScannerStatus;
+    /** The scanner's film area, landscape, in mm (the profile's). */
+    areaMm?: [number, number];
     /** The most height to take, as CSS. */
     fit: string;
     oncancel: () => void;
   } = $props();
 
-  /** The holder's shape before the first rows say it: the V600's film
-   *  area, 242 by 68 mm. */
-  const aspect = $derived(status.live ? status.live[0] / status.live[1] : 242 / 68);
+  /** The holder's shape before the first rows say it: the film area. */
+  const aspect = $derived(status.live ? status.live[0] / status.live[1] : areaMm[0] / areaMm[1]);
   const warming = $derived(status.phase === 'warming');
 
   // The live picture, fetched again as rows come. Loaded off screen and

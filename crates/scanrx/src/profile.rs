@@ -1,0 +1,150 @@
+//! The scanner profile (SPEC 4): everything ScanRx knows about one scanner
+//! model, in one place, so another SANE film scanner is a second profile
+//! rather than edits spread through the code.
+//!
+//! Profiles are written here, not loaded from files: there is one scanner
+//! today, and a file format for profiles waits until someone needs one
+//! (ROADMAP, Later).
+
+use serde::Serialize;
+
+/// One scanner model, as `scanimage` drives it.
+#[derive(Debug, Serialize)]
+pub struct Profile {
+    /// Its short name, for messages ("the V600 warms up").
+    pub model: &'static str,
+    /// The SANE backend whose device to use: the first `scanimage -L` line
+    /// naming `BACKEND:...`.
+    #[serde(skip)]
+    pub backend: &'static str,
+    /// What to say when no such device is listed.
+    #[serde(skip)]
+    pub missing: &'static str,
+    /// The options that choose the film unit, and make the scanner hand over
+    /// what it sees rather than its own inversion.
+    #[serde(skip)]
+    pub film: &'static [&'static str],
+    /// The options that choose the flatbed.
+    #[serde(skip)]
+    pub flatbed: &'static [&'static str],
+    /// The options that keep all the scanner's data: 16 bits, linear.
+    #[serde(skip)]
+    pub raw: &'static [&'static str],
+    /// The option prefix of a 3x3 color matrix to set to the identity
+    /// (`PREFIX1` to `PREFIX9`), if the backend has one.
+    #[serde(skip)]
+    pub matrix: Option<&'static str>,
+    /// The raw settings in words, as the sidecar records them.
+    #[serde(skip)]
+    pub described: &'static str,
+    /// What a film scan failing with the backend's "Invalid argument" most
+    /// often means.
+    #[serde(skip)]
+    pub film_failed: &'static str,
+    /// The resolutions offered for scans, low to high, and the default.
+    pub dpis: &'static [u32],
+    pub default_dpi: u32,
+    /// The holder preview's resolution.
+    pub preview_dpi: u32,
+    /// The film area's size in mm, landscape (strips running across): the
+    /// live view's shape before the first rows come.
+    pub film_area_mm: [f64; 2],
+}
+
+/// The Epson Perfection V600, through iscan's `epkowa` backend and Epson's
+/// closed GT-X820 plugin. (`epsonscan2` offers neither the film unit nor
+/// 16 bits.)
+pub const V600: Profile = Profile {
+    model: "V600",
+    backend: "epkowa",
+    missing: "No V600 found. Is it on and plugged in, and is iscan installed?",
+    // Film type Positive: iscan then hands over what it sees. Its Negative
+    // mode inverts and adjusts, which ScanRx does itself.
+    film: &[
+        "--source",
+        "Transparency Unit",
+        "--film-type",
+        "Positive Film",
+    ],
+    flatbed: &["--source", "Flatbed"],
+    raw: &[
+        "--mode",
+        "Color",
+        "--depth",
+        "16",
+        "--gamma-correction",
+        "User defined (Gamma=1.0)",
+    ],
+    // iscan's default matrix mixes the channels, pulling blue (the weakest,
+    // through the orange mask) toward zero (SPEC 4).
+    matrix: Some("--cct-"),
+    described: "film unit, Positive Film, 16 bits, gamma 1.0, identity color matrix",
+    film_failed: "The film unit didn't start. Take the white document mat out of the lid, \
+                  and check the holder sits in its slots.",
+    // It resolves about 2300 to 2600 dpi: 6400 adds size, not detail.
+    dpis: &[1600, 2400, 3200, 6400],
+    default_dpi: 3200,
+    // A 35 mm frame shows about 1100 px wide, and the whole holder scans
+    // in under a minute.
+    preview_dpi: 800,
+    film_area_mm: [242.0, 68.0],
+};
+
+/// The profile ScanRx drives: the one switch for another model.
+pub const ACTIVE: &Profile = &V600;
+
+impl Profile {
+    /// The `scanimage` options that keep all the data: `raw`, then the
+    /// identity matrix.
+    pub fn raw_options(&self) -> Vec<String> {
+        let mut a: Vec<String> = self.raw.iter().map(|s| s.to_string()).collect();
+        if let Some(prefix) = self.matrix {
+            for (i, v) in [1, 0, 0, 0, 1, 0, 0, 0, 1].iter().enumerate() {
+                a.push(format!("{prefix}{}", i + 1));
+                a.push(v.to_string());
+            }
+        }
+        a
+    }
+
+    /// This backend's device name in `scanimage -L`'s output:
+    /// "device `epkowa:interpreter:001:005' is a Epson ...".
+    pub fn find_device(&self, listing: &str) -> Option<String> {
+        let tag = format!("`{}:", self.backend);
+        listing.lines().find_map(|l| {
+            let start = l.find(&tag)? + 1;
+            let end = start + l[start..].find('\'')?;
+            Some(l[start..end].to_string())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_epkowa_device() {
+        let listing = "device `epsonscan2:Perfection V600/GT-X820:esci2:usb:ES00A1:314' is a EPSON flatbed scanner\n\
+                       device `epkowa:interpreter:001:005' is a Epson Perfection V600 Photo flatbed scanner\n";
+        assert_eq!(
+            V600.find_device(listing).as_deref(),
+            Some("epkowa:interpreter:001:005")
+        );
+        assert_eq!(V600.find_device("No scanners were identified."), None);
+    }
+
+    #[test]
+    fn raw_options_keep_all_the_data() {
+        let a = V600.raw_options().join(" ");
+        assert!(a.contains("--depth 16"));
+        assert!(a.contains("Gamma=1.0"));
+        assert!(a.contains("--cct-1 1 --cct-2 0"));
+        assert!(a.contains("--cct-9 1"));
+    }
+
+    #[test]
+    fn the_default_is_offered() {
+        assert!(V600.dpis.contains(&V600.default_dpi));
+    }
+}

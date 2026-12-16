@@ -50,9 +50,9 @@ preview, frames, scan, export.
    or color profile; Film **As is** (a crop copies the pixels); frames found
    on opened strips, negative or positive, cut with the same boxes and names,
    each strip decoded once.
-8. ○ **The scanner seam.** The V600's specifics (backend, option names, film
-   unit, matrix) gathered in one module shaped like a profile. Designed, not
-   loaded from files.
+8. ● **The scanner seam.** The V600's specifics (backend, option names, film
+   unit, matrix, resolutions, messages) gathered in one profile
+   (`profile.rs`). Designed, not loaded from files.
 
 ## v0.2
 

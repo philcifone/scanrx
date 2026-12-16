@@ -49,7 +49,7 @@ impl Default for Settings {
             version: VERSION,
             film: "color".into(),
             film_format: Format::default(),
-            dpi: 3200,
+            dpi: crate::profile::ACTIVE.default_dpi,
             output: "project".into(),
             format: "tiff".into(),
             folder: None,
@@ -79,8 +79,9 @@ impl Settings {
         if !["color", "bw", "slide"].contains(&self.film.as_str()) {
             bail!("film must be color, bw or slide");
         }
-        if ![1600, 2400, 3200, 6400].contains(&self.dpi) {
-            bail!("dpi must be 1600, 2400, 3200 or 6400");
+        let dpis = crate::profile::ACTIVE.dpis;
+        if !dpis.contains(&self.dpi) {
+            bail!("dpi must be one of {dpis:?}");
         }
         if !["project", "picture", "both"].contains(&self.output.as_str()) {
             bail!("output must be project, picture or both");

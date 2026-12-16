@@ -51,6 +51,7 @@
     type ScannerStatus,
     type ScanSettings,
     type Settings,
+    type Profile,
     type Used,
   } from './lib/types';
 
@@ -417,7 +418,14 @@
   });
   const formatLabel = $derived(filmFormat === '35mm' ? '35 mm' : filmFormat);
 
+  /** The scanner profile (model, resolutions), once fetched. */
+  let profile = $state<Profile | null>(null);
+
   onMount(() => {
+    api.profile().then(
+      (p) => (profile = p),
+      () => {},
+    );
     api.scanSettings().then(
       (s) => {
         setRollFilm(s.film);
@@ -1190,7 +1198,7 @@
         <!-- The Holder (or Files) and Strip views. -->
         {#if source === 'holder' && scan?.job}
           <div class="fit">
-            <LiveScan status={scan} fit="100cqh" oncancel={() => api.cancel()} />
+            <LiveScan status={scan} fit="100cqh" areaMm={profile?.film_area_mm} oncancel={() => api.cancel()} />
           </div>
           <div class="under words">
             {#if scan.job === 'scan' && scan.phase !== 'warming'}
@@ -1198,7 +1206,7 @@
               {#if scan.files.length}<p class="dim">{scan.files[scan.files.length - 1]}</p>{/if}
             {:else if scan.phase === 'warming'}
               <p class="say warm"><WarmBulb size={24} /> The lamp is warming up</p>
-              <p class="dim">About 25 seconds before it starts to move. The V600 does this before every scan.</p>
+              <p class="dim">About 25 seconds before it starts to move. The {profile?.model ?? 'scanner'} does this before every scan.</p>
             {/if}
           </div>
         {:else if source === 'holder' && holder}
@@ -1299,7 +1307,7 @@
             {#if scan.files.length}<p class="dim">{scan.files[scan.files.length - 1]}</p>{/if}
           {:else if scan.phase === 'warming'}
             <p class="say warm"><WarmBulb size={28} /> The lamp is warming up</p>
-            <p class="dim">About 25 seconds before it starts to move. The V600 does this before every scan.</p>
+            <p class="dim">About 25 seconds before it starts to move. The {profile?.model ?? 'scanner'} does this before every scan.</p>
           {:else}
             <p class="say">The frames show here once they are found</p>
           {/if}
@@ -1480,7 +1488,7 @@
 </div>
 
 <OpenDialog bind:this={openDialog} onopen={openPaths} />
-<ScanSheet bind:this={sheet} onstarted={scanStarted} onnaming={() => naming.show()} onsettings={(s) => (scanCfg = s)} />
+<ScanSheet bind:this={sheet} dpis={profile?.dpis} onstarted={scanStarted} onnaming={() => naming.show()} onsettings={(s) => (scanCfg = s)} />
 <NamingDialog bind:this={naming} onsaved={(s) => sheet.renumber(s)} />
 <SaveDialog bind:this={saveDialog} onsave={saveFile} />
 

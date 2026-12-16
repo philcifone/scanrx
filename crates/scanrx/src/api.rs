@@ -57,6 +57,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/docs/{id}/base", post(base))
         .route("/api/docs/{id}/save", post(save))
         .route("/api/scanner", get(scanner))
+        .route("/api/profile", get(profile))
         .route("/api/preview", post(preview))
         .route("/api/scan", post(scan))
         .route("/api/cancel", post(cancel))
@@ -294,6 +295,12 @@ async fn base(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<BaseB
 // ---- The scanner and the holder ----------------------------------------
 
 /// The scanner's job, progress and last error, for the page to poll.
+/// The scanner profile's public part: its model, resolutions, preview
+/// resolution and film area (SPEC 4).
+async fn profile() -> Json<&'static crate::profile::Profile> {
+    Json(crate::profile::ACTIVE)
+}
+
 async fn scanner(State(st): State<Shared>) -> Json<crate::holder::Status> {
     Json(st.station.status.lock().unwrap().clone())
 }
@@ -687,7 +694,9 @@ mod tests {
             cookie: token_cookie(4343),
             places: Places::default(),
             docs: Docs::default(),
-            station: Station::new(Box::new(crate::scanner::Scanimage::new())),
+            station: Station::new(Box::new(crate::scanner::Scanimage::new(
+                crate::profile::ACTIVE,
+            ))),
             settings: Store::open(&std::env::temp_dir().join("scanrx-test-none")).unwrap(),
         }))
     }

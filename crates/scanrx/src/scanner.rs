@@ -1,5 +1,6 @@
 //! The scanner (SPEC 4): a [`Scanner`] trait, and its one backend today,
-//! SANE's own `scanimage` run as a child process.
+//! SANE's own `scanimage` run as a child process, driven by a scanner
+//! [`Profile`] (the model's specifics).
 //!
 //! Why a child process and not libsane linked in: the V600 runs through
 //! Epson's closed-source plugin, and a crash in it then ends `scanimage`,
@@ -13,6 +14,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
+
+use crate::profile::Profile;
 
 /// What to scan.
 #[derive(Debug, Clone)]
@@ -40,20 +43,22 @@ pub trait Scanner: Send + Sync {
     fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()>;
 }
 
-/// The V600 through `scanimage` and the `epkowa` backend.
+/// A scanner through `scanimage`, as its profile says.
 pub struct Scanimage {
+    profile: &'static Profile,
     /// The SANE device name, found on first use.
     device: Mutex<Option<String>>,
 }
 
 impl Scanimage {
-    pub fn new() -> Scanimage {
+    pub fn new(profile: &'static Profile) -> Scanimage {
         Scanimage {
+            profile,
             device: Mutex::new(None),
         }
     }
 
-    /// The epkowa device (`scanimage -L`), remembered once found.
+    /// The profile's device (`scanimage -L`), remembered once found.
     fn device(&self) -> Result<String> {
         let mut known = self.device.lock().unwrap();
         if let Some(d) = known.as_ref() {
@@ -64,65 +69,22 @@ impl Scanimage {
             .output()
             .context("running scanimage (is sane installed?)")?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let Some(name) = find_epkowa(&text) else {
-            bail!("No V600 found. Is it on and plugged in, and is iscan installed?");
+        let Some(name) = self.profile.find_device(&text) else {
+            bail!("{}", self.profile.missing);
         };
         *known = Some(name.clone());
         Ok(name)
     }
 }
 
-/// The epkowa device's name in `scanimage -L`'s output:
-/// "device `epkowa:interpreter:001:005' is a Epson ...".
-fn find_epkowa(listing: &str) -> Option<String> {
-    listing.lines().find_map(|l| {
-        let start = l.find("`epkowa:")? + 1;
-        let end = start + l[start..].find('\'')?;
-        Some(l[start..end].to_string())
-    })
-}
-
-/// The options that keep all the scanner's data (SPEC 4): 16 bits, linear,
-/// an identity color matrix, nothing inverted.
-fn raw_options() -> Vec<String> {
-    let mut a: Vec<String> = [
-        "--mode",
-        "Color",
-        "--depth",
-        "16",
-        "--gamma-correction",
-        "User defined (Gamma=1.0)",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    for (i, v) in [1, 0, 0, 0, 1, 0, 0, 0, 1].iter().enumerate() {
-        a.push(format!("--cct-{}", i + 1));
-        a.push(v.to_string());
-    }
-    a
-}
-
 impl Scanner for Scanimage {
     fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
         let device = self.device()?;
         let mut args = vec!["-d".to_string(), device];
-        if req.film {
-            // Film type Positive: iscan then hands over what it sees. Its
-            // Negative mode inverts and adjusts, which ScanRx does itself.
-            args.extend(
-                [
-                    "--source",
-                    "Transparency Unit",
-                    "--film-type",
-                    "Positive Film",
-                ]
-                .map(String::from),
-            );
-        } else {
-            args.extend(["--source", "Flatbed"].map(String::from));
-        }
-        args.extend(raw_options());
+        let p = self.profile;
+        let source = if req.film { p.film } else { p.flatbed };
+        args.extend(source.iter().map(|s| s.to_string()));
+        args.extend(p.raw_options());
         args.extend(["--resolution".to_string(), req.dpi.to_string()]);
         if let Some([l, t, w, h]) = req.area {
             for (flag, v) in [("-l", l), ("-t", t), ("-x", w), ("-y", h)] {
@@ -178,7 +140,7 @@ impl Scanner for Scanimage {
             if err_text.trim().is_empty() {
                 read?;
             }
-            bail!("{}", explain(&err_text, req.film));
+            bail!("{}", explain(&err_text, req.film.then_some(p.film_failed)));
         }
         Ok(())
     }
@@ -293,13 +255,14 @@ impl Scanner for FileScanner {
 }
 
 /// scanimage's error as a person can act on it. iscan says "Invalid
-/// argument" for a film scan it can't start, whatever the cause.
-fn explain(stderr: &str, film: bool) -> String {
+/// argument" for a film scan it can't start, whatever the cause:
+/// `film_failed` is what that most often means (None for the flatbed).
+fn explain(stderr: &str, film_failed: Option<&str>) -> String {
     let raw = stderr.trim();
-    if film && raw.contains("Invalid argument") {
-        return "The film unit didn't start. Take the white document mat out of the lid, \
-                and check the holder sits in its slots."
-            .to_string();
+    if let Some(hint) = film_failed
+        && raw.contains("Invalid argument")
+    {
+        return hint.to_string();
     }
     if raw.contains("Device busy") {
         return "The scanner is busy: another program may be using it.".to_string();
@@ -314,17 +277,6 @@ fn explain(stderr: &str, film: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn finds_the_epkowa_device() {
-        let listing = "device `epsonscan2:Perfection V600/GT-X820:esci2:usb:ES00A1:314' is a EPSON flatbed scanner\n\
-                       device `epkowa:interpreter:001:005' is a Epson Perfection V600 Photo flatbed scanner\n";
-        assert_eq!(
-            find_epkowa(listing).as_deref(),
-            Some("epkowa:interpreter:001:005")
-        );
-        assert_eq!(find_epkowa("No scanners were identified."), None);
-    }
 
     /// Collects what a scan sends.
     #[derive(Default)]
@@ -370,16 +322,13 @@ mod tests {
 
     #[test]
     fn explains_the_film_unit() {
-        assert!(explain("scanimage: sane_start: Invalid argument", true).contains("document mat"));
-        assert!(explain("", false).contains("without a message"));
-    }
-
-    #[test]
-    fn raw_options_keep_all_the_data() {
-        let a = raw_options().join(" ");
-        assert!(a.contains("--depth 16"));
-        assert!(a.contains("Gamma=1.0"));
-        assert!(a.contains("--cct-1 1 --cct-2 0"));
-        assert!(a.contains("--cct-9 1"));
+        assert!(
+            explain(
+                "scanimage: sane_start: Invalid argument",
+                Some(crate::profile::V600.film_failed)
+            )
+            .contains("document mat")
+        );
+        assert!(explain("", None).contains("without a message"));
     }
 }

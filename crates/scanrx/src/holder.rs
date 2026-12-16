@@ -23,9 +23,8 @@ use crate::frames::{self, Found};
 use crate::project;
 use crate::scanner::{Request, Scanner, Sink};
 
-/// The preview's resolution: a 35 mm frame shows about 1100 px wide, and
-/// the whole holder scans in under a minute.
-pub const PREVIEW_DPI: u32 = 800;
+/// The preview's resolution, the scanner profile's.
+pub const PREVIEW_DPI: u32 = crate::profile::ACTIVE.preview_dpi;
 
 /// The last preview.
 pub struct Holder {
@@ -265,8 +264,7 @@ impl Station {
                     scan: ScanInfo {
                         dpi: job.dpi,
                         frame_mm: *rect,
-                        raw: "film unit, Positive Film, 16 bits, gamma 1.0, identity color matrix"
-                            .into(),
+                        raw: crate::profile::ACTIVE.described.into(),
                     },
                     turns: render.turns,
                     flip: render.flip,

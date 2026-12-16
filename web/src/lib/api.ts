@@ -1,6 +1,6 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
-import type { Box, DocInfo, Format, HolderInfo, Listing, Output, ScannerStatus, ScanSettings, Settings, Used } from './types';
+import type { Box, DocInfo, Format, HolderInfo, Listing, Output, Profile, ScanSettings, ScannerStatus, Settings, Used } from './types';
 
 async function check(r: Response): Promise<Response> {
   if (!r.ok) throw new Error((await r.text()).trim() || `${r.status} ${r.statusText}`);
@@ -66,6 +66,9 @@ export const sampleBase = (id: number, x: number, y: number, sourceGamma: number
     .then((b: { base: [number, number, number] }) => b.base);
 
 // ---- The scanner and the holder ----------------------------------------
+
+/** The scanner profile: its model and resolutions. */
+export const profile = (): Promise<Profile> => fetch('/api/profile').then(check).then((r) => r.json());
 
 export const scanner = (): Promise<ScannerStatus> => fetch('/api/scanner').then(check).then((r) => r.json());
 

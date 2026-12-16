@@ -92,6 +92,16 @@ export interface HolderInfo {
 }
 
 /** The scanner's job (holder.rs, Status). */
+/** The scanner profile (GET /api/profile). */
+export interface Profile {
+  model: string;
+  dpis: number[];
+  default_dpi: number;
+  preview_dpi: number;
+  /** The film area, landscape: width, height. */
+  film_area_mm: [number, number];
+}
+
 export interface ScannerStatus {
   job: string | null;
   /** warming (no rows yet), scanning, finding (frames, after a preview). */
