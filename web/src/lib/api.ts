@@ -45,6 +45,11 @@ export const open = (path: string): Promise<DocInfo> => post('/api/open', { path
 
 export const close = (id: number): Promise<unknown> => fetch(`/api/docs/${id}`, { method: 'DELETE' });
 
+/** A thumbnail of a file Open offers (thumbs.rs), as it is; `v` changes
+ *  with the file, so the browser keeps it while the file stays the same. */
+export const fileThumbUrl = (path: string, v: string) =>
+  `/api/thumb?path=${encodeURIComponent(path)}&v=${encodeURIComponent(v)}`;
+
 /** A file's thumbnail; `rev` changes when a project is saved again. */
 export const thumbUrl = (id: number, rev = 0) => `/api/docs/${id}/thumb?v=${rev}`;
 
@@ -123,6 +128,10 @@ export const holder = async (): Promise<HolderInfo | null> => {
 /** The preview as the eye sees it; the serial keeps the browser from
  *  showing an older one. */
 export const holderImageUrl = (serial: number) => `/api/holder/image?v=${serial}`;
+
+/** Find the frames on the last preview again, for this format. */
+export const findHolderFrames = (format: FilmFormat): Promise<{ frames: Box[] }> =>
+  post('/api/holder/frames', { format }).then((r) => r.json());
 
 /** The holder's area of a box: its place only. */
 export const areaOf = (b: Area): Area => ({ x: b.x, y: b.y, w: b.w, h: b.h });

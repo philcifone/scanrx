@@ -7,6 +7,8 @@ export interface Entry {
   name: string;
   path: string;
   size: number;
+  /** When it last changed, in seconds since 1970. */
+  modified: number;
 }
 
 export interface Listing {

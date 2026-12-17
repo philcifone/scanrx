@@ -127,6 +127,24 @@
 
   let el: HTMLDivElement;
   let nextId = 1e6;
+  /** The holder's height on screen, to see where the trash button fits. */
+  let shownHeight = $state(0);
+
+  /** Where the chosen box's trash button goes: in the gap below the box
+   *  (above it, for a box in the lower half), on the other side when that
+   *  gap is too narrow, and inside the box's top-right corner when neither
+   *  fits, as on a strip whose frames fill it. Outside the holder it
+   *  would be cut off. */
+  function trashAt(f: FrameBox): 'below' | 'above' | 'inside' {
+    const px = (v: number) => (v / view.h) * shownHeight;
+    const above = px(f.y - view.y);
+    const below = px(view.y + view.h - f.y - f.h);
+    const room = 28;
+    const first = f.y + f.h / 2 > 0.5 ? 'above' : 'below';
+    if ((first === 'above' ? above : below) >= room) return first;
+    if ((first === 'above' ? below : above) >= room) return first === 'above' ? 'below' : 'above';
+    return 'inside';
+  }
 
   type Handle = 'move' | 'nw' | 'ne' | 'sw' | 'se';
   let drag: {
@@ -253,6 +271,7 @@
   class:draw
   class:landing
   bind:this={el}
+  bind:clientHeight={shownHeight}
   style:aspect-ratio={aspect}
   style:width="min(100%, calc({fit} * {aspect}))"
   onpointerdown={down}
@@ -298,7 +317,8 @@
         <span class="tag">{tag(f)}{#if marks[f.id]}<i class="own" title="Has settings of its own"></i>{/if}</span>
       {/if}
       {#if f.id === current && ondelete && !only}
-        <button class="del" class:above={f.y + f.h / 2 > 0.5} onclick={ondelete} title="Remove this box (Delete)" aria-label="Remove this box"
+        {@const where = trashAt(f)}
+        <button class="del" class:above={where === 'above'} class:inside={where === 'inside'} onclick={ondelete} title="Remove this box (Delete)" aria-label="Remove this box"
           ><Trash2 size={13} strokeWidth={2} /></button
         >
       {/if}
@@ -425,6 +445,12 @@
   .del.above {
     top: auto;
     bottom: calc(100% + 3px);
+  }
+  .del.inside {
+    top: 4px;
+    left: auto;
+    right: 4px;
+    margin-left: 0;
   }
   .del:hover {
     background: #1d2021;

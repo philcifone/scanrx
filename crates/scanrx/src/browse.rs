@@ -31,6 +31,9 @@ pub struct Entry {
     /// The browser's form of its path (see [`Places::wire`]).
     pub path: String,
     pub size: u64,
+    /// When it last changed, in seconds since 1970: with the size, what a
+    /// thumbnail's address carries, so a changed file gets a new one.
+    pub modified: u64,
 }
 
 /// One folder: its folders and, for Open, the files it can open.
@@ -145,6 +148,11 @@ impl Places {
                 name,
                 path: wire,
                 size: meta.len(),
+                modified: meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs()),
             };
             if meta.is_dir() {
                 dirs.push(item);

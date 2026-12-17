@@ -32,6 +32,8 @@
     showClipped = $bindable(false),
     picking = $bindable(false),
     format = $bindable(null),
+    balance = false,
+    turn = true,
   }: {
     settings: Settings;
     /** The level above's settings: what a reset goes back to. None on the roll. */
@@ -39,8 +41,7 @@
     marks?: string[];
     /** Which level this is: the roll's controls include Balance. */
     level: 'roll' | 'strip' | 'frame';
-    /** Open files rather than the scanner's: Source and As is show, and
-     *  the roll is "all files". */
+    /** An open file rather than the scanner's: Source shows. */
     files?: boolean;
     /** What the file itself says its Source is (null: it doesn't say);
      *  undefined where that doesn't apply. */
@@ -55,6 +56,12 @@
     picking?: boolean;
     /** The film's format, for the holder's roll (null: not shown). */
     format?: FilmFormat | null;
+    /** Balance shows here too: a file cut into frames, whose frames are a
+     *  roll of their own. */
+    balance?: boolean;
+    /** The Turn row shows: not where the deck under the picture has the
+     *  turn keys. */
+    turn?: boolean;
   } = $props();
 
   /** Whether this level has the setting of its own. */
@@ -81,16 +88,15 @@
 
   // One Film control for what used to be three: color and B&W negatives
   // convert with the Density method (rx-film's default; Invert stays in the
-  // format, not on screen), slide film is only decoded.
-  // Open files add As is: a finished positive, copied exactly (a positive
-  // strip cut into frames).
+  // format, not on screen), slide film is only decoded. A file's Original
+  // (film "as-is": its own pixels, copied exactly) is set over the picture,
+  // by Original and Converted, not here.
   type FilmKind = 'color' | 'bw' | 'slide' | 'as-is';
-  const FILMS = $derived<[FilmKind, string][]>([
+  const FILMS: [FilmKind, string][] = [
     ['color', 'Color'],
     ['bw', 'B&W'],
     ['slide', 'Slide'],
-    ...(files ? ([['as-is', 'As is']] as [FilmKind, string][]) : []),
-  ]);
+  ];
   const film = $derived<FilmKind>(
     settings.conversion.film === 'as-is'
       ? 'as-is'
@@ -151,30 +157,33 @@
 </script>
 
 <div class="rows">
-  <div class="row" class:own={m('conversion.film') || m('conversion.bw')}>
-    <span>Film</span>
-    <div class="segmented">
-      {#each FILMS as [kind, label] (kind)}
-        <button class:on={film === kind} onclick={() => setFilm(kind)}>{label}</button>
-      {/each}
+  {#if !asIs}
+    <div class="row" class:own={m('conversion.film') || m('conversion.bw')}>
+      <span>Film</span>
+      <div class="segmented">
+        {#each FILMS as [kind, label] (kind)}
+          <button class:on={film === kind} onclick={() => setFilm(kind)}>{label}</button>
+        {/each}
+      </div>
     </div>
-  </div>
+  {/if}
   <!-- Format: the frame's size, on the holder's roll: frame finding looks
        for frames of it, and Ratio keeps its shape. -->
   {#if format}
     <div class="row">
       <span title="The frame's size: frame finding looks for it, and Ratio keeps its shape">Format</span>
-      <div class="segmented formats">
+      <select bind:value={format} aria-label="Format">
         {#each FORMATS as f (f.id)}
-          <button class:on={format === f.id} onclick={() => (format = f.id)}>{f.label}</button>
+          <option value={f.id}>{f.label}</option>
         {/each}
-      </div>
+      </select>
     </div>
   {/if}
   <!-- Turn: a quarter turn either way, for the level Adjust edits (the
        roll, a strip, a frame), as everything here. Stored as quarter turns
        clockwise; a strip loaded upside down in the holder takes two of its
        own, and its frames then number from the right (lib/names.ts). -->
+  {#if turn}
   <div class="row" class:own={m('turns')}>
     <span>Turn</span>
     <div class="turns">
@@ -186,8 +195,10 @@
       >
     </div>
   </div>
-  <!-- Source: only for open files. ScanRx's own scans are always linear. -->
-  {#if files && !asIs}
+  {/if}
+  <!-- Source: only for open files (ScanRx's own scans are always linear).
+       Shown in Original too: the file's own pixels show for the eye by it. -->
+  {#if files}
     <div class="row" class:own={m('conversion.source_gamma')}>
       <span class="name">
         Source
@@ -235,15 +246,15 @@
       </span>
     </div>
   {/if}
-  {#if level === 'roll' && negative}
+  {#if (level === 'roll' || balance) && negative}
     <div class="row" class:own={m('conversion.balance')}>
       <span title="Whose film sets each channel's ends: each frame's own, or the whole roll's, so frames match">Balance</span>
       <div class="segmented">
         <button class:on={settings.conversion.balance === 'frame'} onclick={() => (settings.conversion.balance = 'frame')}
-          >{files ? 'Each file' : 'Each frame'}</button
+          >Each frame</button
         >
         <button class:on={settings.conversion.balance === 'roll'} onclick={() => (settings.conversion.balance = 'roll')}
-          >{files ? 'All files' : 'Whole roll'}</button
+          >{files ? 'Whole strip' : 'Whole roll'}</button
         >
       </div>
     </div>
@@ -269,7 +280,7 @@
     </div>
   {/if}
   {#if asIs}
-    <p class="explain">As is: the picture's own pixels, copied exactly. Only the turn applies.</p>
+    <p class="explain">Original: the file as it is, and exported exactly so. Choose Converted, over the picture, to convert it.</p>
   {:else}
     <Slider
       label="Density"
@@ -382,10 +393,6 @@
     white-space: nowrap;
   }
   /* Seven formats in the panel's width. */
-  .formats button {
-    padding-inline: 7px;
-    font-size: 0.8rem;
-  }
   .turns {
     display: flex;
     gap: 7px;

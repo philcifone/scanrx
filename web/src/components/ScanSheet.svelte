@@ -162,9 +162,12 @@
     const picture = settings.output === 'project' ? 0 : settings.format === 'jpeg' ? 0 : frameMb;
     const jpeg = settings.output !== 'project' && settings.format !== 'tiff';
     const mb = project + picture;
+    // What 6400's warning light said: the V600 resolves about 2300 to
+    // 2600 dpi (SPEC 4), so past that a scan grows, not sharpens.
+    const slow = settings.dpi > 3200 ? ' Slow, and larger without more detail: the V600 resolves about 2400 dpi.' : '';
     return mb
-      ? `${settings.dpi} dpi, 16 bits a channel: about ${mb} MB a frame${jpeg ? ', and a JPEG' : ''}.`
-      : `${settings.dpi} dpi, 8-bit JPEG: a few MB a frame.`;
+      ? `${settings.dpi} dpi, 16 bits a channel: about ${mb} MB a frame${jpeg ? ', and a JPEG' : ''}.${slow}`
+      : `${settings.dpi} dpi, 8-bit JPEG: a few MB a frame.${slow}`;
   });
 
   async function start() {
@@ -206,42 +209,44 @@
   <div class="body">
     {#if settings}
       <section>
-        <div class="hwdeck">
-          <div class="set">
+        <!-- DPI, Output and File as glitchRx's Export dialog has its
+             choices: segmented controls on a card, saved at once to
+             settings.toml. 6400's warning is in the size line below. -->
+        <div class="card">
+          <div class="seg-row">
             <span>DPI</span>
-            <div class="row">
+            <div class="segmented" role="radiogroup" aria-label="DPI">
               {#each DPIS as d (d)}
                 <button
-                  class="hk"
+                  role="radio"
+                  aria-checked={settings.dpi === d}
                   class:on={settings.dpi === d}
-                  class:warn={d === 6400}
-                  aria-pressed={settings.dpi === d}
                   title="About {mbAt(d)} MB a 35 mm frame"
                   onclick={() => setKey({ dpi: d })}>{d}</button
                 >
               {/each}
             </div>
           </div>
-          <div class="set">
+          <div class="seg-row">
             <span>Output</span>
-            <div class="row">
+            <div class="segmented" role="radiogroup" aria-label="Output">
               {#each OUTPUTS as [o, label, title] (o)}
-                <button class="hk" class:on={settings.output === o} aria-pressed={settings.output === o} {title} onclick={() => setKey({ output: o })}
+                <button role="radio" aria-checked={settings.output === o} class:on={settings.output === o} {title} onclick={() => setKey({ output: o })}
                   >{label}</button
                 >
               {/each}
             </div>
           </div>
           <!-- File: the picture's type. A project always holds 16-bit
-               TIFFs, so with Project alone the keys rest. -->
-          <div class="set" class:resting={settings.output === 'project'}>
+               TIFFs, so with Project alone the control rests. -->
+          <div class="seg-row" class:resting={settings.output === 'project'}>
             <span>File</span>
-            <div class="row">
+            <div class="segmented" role="radiogroup" aria-label="File">
               {#each FORMATS as [f, label, title] (f)}
                 <button
-                  class="hk"
+                  role="radio"
+                  aria-checked={settings.format === f}
                   class:on={settings.format === f}
-                  aria-pressed={settings.format === f}
                   disabled={settings.output === 'project'}
                   title={settings.output === 'project' ? 'For the picture: a project holds 16-bit TIFFs' : title}
                   onclick={() => setKey({ format: f })}>{label}</button
@@ -348,31 +353,28 @@
     align-items: center;
     gap: 10px;
   }
-  /* The plate the hardware keys sit on (style C). */
-  .hwdeck {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 20px;
-    padding: 10px 12px 14px;
+  /* DPI, Output and File on one card, as glitchRx's Export dialog. */
+  .card {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
     border-radius: 12px;
     background: var(--bg);
   }
-  .set {
+  /* A label, then its segmented control filling the rest of the row. */
+  .seg-row {
     display: grid;
-    gap: 6px;
+    grid-template-columns: 4.5em 1fr;
+    align-items: center;
+    gap: 10px;
+  }
+  /* Four DPIs fit a phone's width with narrower segments. */
+  .seg-row .segmented button {
+    padding: 4px 6px;
   }
   /* File, while Project alone is chosen: it has nothing to set. */
-  .set.resting {
+  .seg-row.resting {
     opacity: 0.45;
-  }
-  .set > span {
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
-  }
-  .set .row {
-    gap: 7px;
   }
   .where {
     flex: 1;

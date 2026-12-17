@@ -22,6 +22,7 @@ mod project;
 mod scanner;
 mod settings;
 mod source;
+mod thumbs;
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
@@ -111,6 +112,9 @@ fn serve(args: ServeArgs) -> Result<()> {
             None => Box::new(scanner::Scanimage::new(profile::ACTIVE)),
         }),
         settings: settings::Store::open(&data)?,
+        thumbs: thumbs::default_dir()
+            .map(thumbs::Thumbs::in_dir)
+            .unwrap_or_default(),
     });
 
     let addr = SocketAddr::new(args.host, args.port);

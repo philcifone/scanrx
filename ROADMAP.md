@@ -57,13 +57,21 @@ preview, frames, scan, export.
 
 ## v0.2
 
-9. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
+9. ◐ **Working on files** (`docs/briefs/files.md`, options round
+   `docs/options/files/`). ● One file at a time, from Open with thumbnails.
+   ● Two places: Scanner and Open in the top bar, nothing of the scanner's
+   on a file's page. ● The caption box in place of the status line.
+   ● Original | Converted | Both; a file opens as it is. ● Previous and next
+   file in the folder. ○ Hold to see before the adjustments in the views
+   with boxes (Holder, Strip, a file's frames), not only on one picture.
+   ○ Shown to Phil on his phone.
+10. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
    so the Frame view's zoom turns sharp (as photoRx's sharp patch) for
    checking focus and grain before scanning the holder.
-10. ○ A contact sheet from the preview (the Holder view of positives, printed).
-11. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package;
+11. ○ A contact sheet from the preview (the Holder view of positives, printed).
+12. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package;
    `.snrx` opens from the file manager.
-12. ○ Flatbed documents.
+13. ○ Flatbed documents.
 
 ## Later
 

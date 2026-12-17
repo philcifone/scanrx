@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: working on files, options</title>
+<style>
+/* Static mock for the options round on working with files
+   (docs/briefs/files.md). Not app code. Styles from docs/options/lab/. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08); --fill-strong: rgb(235 219 178 / 0.16);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --stage: #262626;
+  --key: #3c3836; --key-top: rgb(255 255 255 / .06); --key-edge: #1d2021; --key-ink: #ebdbb2; --deck: #32302f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---- The page around the phones (not part of the proposal) ---- */
+header, section > .why { max-width: 1180px; padding: 0 16px; }
+header h1 { font: 1.5rem 'Young Serif'; margin: 18px 0 4px; }
+header p, .why { color: var(--fg-dim); font-size: .92rem; }
+section { border-top: 1px dashed var(--line); padding: 14px 0 22px; }
+section h2 { font: 1.2rem 'Young Serif'; margin: 0 0 4px; padding: 0 16px; }
+.why b { color: var(--fg); }
+.why ul { margin: 6px 0 0; padding-left: 18px; }
+.row { display: flex; gap: 22px; flex-wrap: wrap; padding: 10px 16px 0; align-items: flex-start; }
+figure { margin: 0; display: grid; gap: 8px; width: 360px; max-width: 100%; }
+figcaption { font-size: .88rem; color: var(--fg-dim); }
+figcaption b { color: var(--fg); font-size: .95rem; }
+figcaption .rec { color: var(--accent); font-weight: 600; }
+
+/* ---- A phone ---- */
+.phone { width: 360px; max-width: 100%; height: 700px; border-radius: 26px; border: 1px solid var(--line); overflow: hidden;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); background: var(--bg); position: relative; }
+
+/* The top bar (the app's, narrowed to a phone). */
+.bar { display: flex; align-items: center; gap: 2px; background: #282828; border-bottom: 1px solid var(--line); height: 44px; position: relative; z-index: 2; }
+.name { background: #1d2021; color: #d5c4a1; font: 1.05rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 16px 4px 12px;
+  border-radius: 0 0 20px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); flex: none; }
+.grow { flex: 1; }
+.ib { color: var(--accent); display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; }
+.ib.plain { color: var(--fg); }
+/* A place, not an action: an outline icon and its word, lit when you're there. */
+.place { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px; border-radius: 9px; color: var(--fg); font-size: .85rem; font-weight: 600; flex: none; }
+.place.here { background: var(--fill-strong); }
+.pill { height: 30px; padding: 0 10px; border-radius: 9px; background: var(--fill); font-size: .85rem; font-weight: 600; display: flex; align-items: center; gap: 6px; flex: none; color: var(--accent); }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); display: flex; align-items: center; gap: 6px; padding: 0 12px 4px 18px;
+  border-radius: 0 0 0 20px; flex: none; font-weight: 700; font-size: .9rem; }
+.tabs { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; margin-left: 4px; }
+.tabs button { padding: 0 9px; height: 30px; border-radius: 7px; font-size: .85rem; display: flex; align-items: center; gap: 4px; color: var(--fg-dim); }
+.tabs button.on { background: #504945; color: var(--fg); font-weight: 600; }
+
+/* The view bar under it. */
+.viewbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 12px; border-radius: 7px; min-height: 30px; font-size: .9rem; color: var(--fg-dim); }
+.seg button.on { background: #504945; color: var(--fg); box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.seg button:disabled { opacity: .35; cursor: default; }
+
+/* The stage: the picture, the caption box, the deck. */
+.stage { background: var(--stage); margin: 0 10px; border-radius: 14px; position: relative; overflow: hidden; display: grid; place-items: center; min-height: 0; }
+.pic { width: 92%; display: block; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.pic.single { width: auto; max-width: 86%; max-height: 62%; }
+.pic.neg { filter: invert(1); }
+.pic.neg.color { filter: invert(1) sepia(1) saturate(2.4) hue-rotate(-12deg) brightness(.95); }
+.pic.edited { filter: contrast(1.3) brightness(1.06); }
+/* The caption box: the file and what's going on, top left, over the stage. */
+.cap { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 5px 10px 6px; border-radius: 9px;
+  background: rgb(29 32 33 / .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .8rem; line-height: 1.3; z-index: 1; }
+.cap.narrow { max-width: calc(100% - 196px); }
+.cap b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap span { color: var(--fg-dim); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap .busy::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; animation: pulse 1s infinite alternate; }
+@keyframes pulse { to { opacity: .25; } }
+.over { position: absolute; top: 10px; right: 10px; z-index: 1; }
+.over .seg { background: rgb(29 32 33 / .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.over .seg button { padding: 3px 10px; font-size: .85rem; }
+.held { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 8px; background: rgb(29 32 33 / .75);
+  font-size: .8rem; pointer-events: none; display: none; }
+.held.show { display: block; }
+
+/* The deck (style B soft keys, style C hardware keys), as on the bench. */
+.deck { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--deck); box-shadow: inset 0 1px 0 var(--key-top), 0 6px 20px rgb(0 0 0 / .3);
+  border-radius: 14px; padding: 7px; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.key { display: grid; place-items: center; min-width: 40px; height: 40px; border-radius: 10px; background: var(--key); color: var(--key-ink); padding: 0 10px;
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); flex: none; font-weight: 600; font-size: .9rem; }
+.key.call { background: var(--accent); color: var(--accent-fg); }
+.hk { position: relative; min-width: 44px; height: 44px; padding: 8px 8px 0; border-radius: 6px; color: var(--key-ink); font-size: .78rem; font-weight: 600;
+  background: linear-gradient(var(--key-top), transparent 45%), var(--key); box-shadow: 0 4px 0 var(--key-edge), 0 6px 8px rgb(0 0 0 / .22); flex: none; }
+.hk::before { content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 2px; background: rgb(0 0 0 / .22); }
+.hk.on { transform: translateY(2px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / .2); }
+.hk.on::before { background: var(--accent); box-shadow: 0 0 6px 1px var(--accent); }
+
+/* Adjust, its top only (the sheet raised a little). */
+.adjust { margin: 8px 0 0; padding: 12px 14px 16px; background: var(--card); border-radius: 16px 16px 0 0; display: grid; gap: 10px; min-height: 170px; align-content: start; }
+.adjust .t { display: flex; align-items: center; justify-content: space-between; }
+.adjust h3 { margin: 0; font: 1.1rem 'Young Serif'; }
+.chip { padding: 3px 10px; border-radius: 9px; background: var(--fill); font-size: .82rem; font-weight: 600; }
+.r { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .92rem; }
+.r .seg button { padding: 3px 9px; font-size: .85rem; }
+.slider { flex: 1; max-width: 190px; height: 4px; border-radius: 2px; background: var(--fill-strong); position: relative; }
+.slider::after { content: ''; position: absolute; left: var(--v, 50%); top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--fg); }
+.note { color: var(--fg-dim); font-size: .85rem; margin: 0; }
+
+/* The Open sheet, glitchRx's: a grid of thumbnails, tap to open. */
+.sheet { position: absolute; inset: 52px 8px 8px; background: #32302f; border-radius: 18px; display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; z-index: 3;
+  box-shadow: 0 10px 40px rgb(0 0 0 / .5); }
+.sheet .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.sheet .head h3 { margin: 0; font: 1.25rem 'Young Serif'; }
+.sheet .nav { padding: 10px 14px 4px; display: grid; gap: 8px; }
+.back { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--fill); font-size: .88rem; }
+.back img { width: 44px; height: 28px; object-fit: cover; border-radius: 4px; filter: invert(1); }
+.crumbs { color: var(--accent); font-size: .88rem; }
+.crumbs i { color: var(--fg-dim); font-style: normal; margin: 0 5px; }
+.dir { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--fg); font-size: .9rem; }
+.dir svg { color: var(--accent); }
+.grid { overflow-y: auto; padding: 6px 14px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; align-content: start; }
+.thumb { display: grid; gap: 4px; font-size: .78rem; text-align: center; color: var(--fg); }
+.thumb .t { position: relative; aspect-ratio: 3 / 2; border-radius: 8px; background: #1d2021 center / cover; overflow: hidden; display: grid; place-items: center; }
+.thumb .t img { width: 100%; height: 100%; object-fit: cover; }
+.thumb .t.strip img { object-fit: contain; }
+.thumb .badge { position: absolute; top: 5px; left: 5px; padding: 1px 6px; border-radius: 6px; background: rgb(29 32 33 / .75); color: var(--accent); font-size: .7rem; font-weight: 600; }
+.thumb .t.wait { background: var(--fill); color: var(--fg-dim); font-size: .75rem; }
+.thumb .t.wait::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .05) 50%, transparent 70%); animation: sweep 1.4s infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.dim-app { position: absolute; inset: 0; background: rgb(0 0 0 / .45); z-index: 2; }
+
+.qs { margin: 0 16px; max-width: 1150px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 12px; font-size: .9rem; }
+.qs ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.qs small { color: var(--fg-dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Working on files: options</h1>
+  <p>For <code>docs/briefs/files.md</code>. One file open at a time, nothing about the scanner while it's open, and you choose when it's converted.
+  Phone size, the case that matters most. Tap and hold the pictures marked <b>hold</b>.</p>
+</header>
+
+<!-- ============================================================ -->
+<section>
+  <h2>1. Getting between the scanner and a file</h2>
+  <div class="why">
+    The top bar's status moves into the <b>caption box</b> at the stage's top left, in all of these: the file's name, then what's going on.
+    Preview is the scanner's, so it only shows on the scanner's page.
+  </div>
+  <div class="row" id="q1"></div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>2. Open, with thumbnails</h2>
+  <div class="why">
+    glitchRx's Open: a grid of thumbnails, tap one to open it. No ticks: opening another file closes this one (asking first if it has changes not exported).
+    <ul>
+      <li><b>Thumbnails</b> are made on the server as you browse, and kept in the data folder's cache (safe to delete). A 500 MB strip TIFF takes a few seconds the first time, shown as the shimmer, then it's instant. A <code>.snrx</code> carries its own preview.</li>
+      <li>Thumbnails show the file <b>as it is</b>: a negative looks like a negative, a scan converted elsewhere looks like a positive. That's what tells them apart.</li>
+      <li>The <b>Back to</b> row only appears if a file is still open behind it (option 1A).</li>
+    </ul>
+  </div>
+  <div class="row" id="q2"></div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>3. You convert it</h2>
+  <div class="why">
+    A file opens <b>as it is</b>, never inverted on its own. In every option, <b>holding the picture shows it before your adjustments</b> (the plain conversion),
+    in every view, not only Frame. Seeing the negative is a separate control.
+  </div>
+  <div class="row" id="q3"></div>
+</section>
+
+<section>
+  <div class="qs">
+    <b>To pick</b>
+    <ol>
+      <li>Getting around: <b>1A</b> or <b>1B</b>. And the name of the place button: "Scanner" (my pick: "Scan" is already the green tab's action) or "Scan".</li>
+      <li>Converting: <b>3A</b>, <b>3B</b> or <b>3C</b>. If 3A, are the words right: <b>Original</b>, <b>Converted</b>, <b>Both</b> (side by side)?</li>
+      <li>Frames from the <b>scanner</b>: open on Converted (it's film you just scanned), or as is, like a file? <small>My pick: Converted. The holder's view of positives in place depends on it.</small></li>
+      <li>Previous and next file in the folder, in the caption box: keep it, or drop it? <small>With 4 to 6 frame strips, it saves going back to Open for each strip of a roll.</small></li>
+    </ol>
+  </div>
+</section>
+
+<script>
+// Lucide icons (stroke 1.75), inline. From docs/options/lab/.
+const P = {
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  open: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+  eye: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.9 12.3a1 1 0 0 0 0-.7 7.5 7.5 0 0 0-13.8 0 1 1 0 0 0 0 .7 7.5 7.5 0 0 0 13.8 0"/>',
+  dl: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
+  chl: '<path d="m15 18-6-6 6-6"/>',
+  chr: '<path d="m9 18 6-6-6-6"/>',
+  ccw: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  cw: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+};
+const ic = (n, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${P[n]}</svg>`;
+
+// ---- Pieces of a phone ----
+
+/** The top bar. `left` is what sits after the name; `tab` the green tab. */
+const bar = (left, tab) => `<div class="bar"><span class="name">ScanRx</span>${left}<span class="grow"></span>
+  <button class="ib plain">${ic('gear', 18)}</button><button class="ib plain">${ic('sun', 18)}</button>${tab}</div>`;
+const exportTab = (n) => `<span class="go">${ic('dl', 18)} ${n}</span>`;
+const scanTab = (n) => `<span class="go">${ic('scan', 18)} ${n}</span>`;
+
+const viewbar = (views, on) => `<div class="viewbar"><div class="seg">${views.map((v) => `<button class="${v === on ? 'on' : ''}">${v}</button>`).join('')}</div>
+  <span class="grow"></span><button class="ib">${ic('undo', 18)}</button><button class="ib" style="opacity:.4">${ic('redo', 18)}</button></div>`;
+
+const cap = (name, line, cls = '') => `<div class="cap ${cls}"><b>${name}</b><span>${line}</span></div>`;
+
+const adjust = (level, rows) => `<div class="adjust"><div class="t"><h3>Adjust</h3><span class="chip">${level}</span></div>${rows}</div>`;
+const segRow = (label, opts, on) => `<div class="r"><span>${label}</span><div class="seg">${opts.map((o) => `<button class="${o === on ? 'on' : ''}">${o}</button>`).join('')}</div></div>`;
+const slider = (label, v = 50) => `<div class="r"><span>${label}</span><span class="slider" style="--v:${v}%"></span></div>`;
+const labRows = (film = 'B&W') => segRow('Film', ['Color', 'B&W', 'Slide'], film) + slider('Density', 56) + slider('Contrast', 62);
+
+const strip = (cls = '', extra = '') => `<img class="pic ${cls}" src="img/b1529-across.jpg" alt="" ${extra}>`;
+
+const phone = (inner) => `<div class="phone">${inner}</div>`;
+const fig = (title, text, inner, rec = false) =>
+  `<figure>${phone(inner)}<figcaption><b>${title}</b>${rec ? ' <span class="rec">Recommended</span>' : ''}<br>${text}</figcaption></figure>`;
+
+// ---- 1. Getting around ----
+const place = (label, here = false) => `<button class="place ${here ? 'here' : ''}">${ic('scan', 18)}${label}</button>`;
+
+document.getElementById('q1').innerHTML = [
+  fig('1A. Scanner and Open, as places',
+    'Your idea. On a file, <b>Scanner</b> takes you back to the holder; Open is the file side. The file stays open behind it, and Open offers <b>Back to</b> it. There\'s no Close: opening another file closes this one. Costs: one more key in the bar, which fits.',
+    bar(place('Scanner') + `<button class="ib">${ic('open', 19)}</button>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${cap('B1529-01.tif', '4 frames, 3 to export')}${strip()}
+      <div class="deck"><button class="hk on">Include</button><button class="key">Find frames</button></div></div>` +
+    adjust('This file', labRows()), true),
+  fig('1A, on the scanner',
+    'The same bar on the holder: Preview stands where Scanner was (you are already here), and the green tab reads Scan. Nothing about the open file shows here.',
+    bar(`<button class="pill">${ic('eye', 17)} Preview</button><button class="ib">${ic('open', 19)}</button>`, scanTab(6)) +
+    viewbar(['Holder', 'Strip', 'Frame'], 'Holder') +
+    `<div class="stage">${cap('Holder', '6 frames, 6 to scan')}<img class="pic" src="img/strip2.jpg" alt="">
+      <div class="deck"><button class="hk on">Include</button><button class="key">All</button><button class="key">None</button></div></div>` +
+    adjust('The roll', labRows('Color'))),
+  fig('1B. A Scanner / File switch',
+    'Two tabs in the bar, always there. File shows the open file, or Open if none; Open moves into the caption box (tap the name). Costs: the bar is full on a phone, and the switch shows even if you never scan.',
+    bar(`<div class="tabs"><button>${ic('scan', 16)}Scanner</button><button class="on">${ic('folder', 16)}File</button></div>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${cap('B1529-01.tif &#9662;', '4 frames, 3 to export')}${strip()}
+      <div class="deck"><button class="hk on">Include</button><button class="key">Find frames</button></div></div>` +
+    adjust('This file', labRows())),
+].join('');
+
+// ---- 2. Open ----
+const thumb = (src, name, badge, cls = '') =>
+  `<div class="thumb"><div class="t ${cls}">${src ? `<img src="${src}" alt="" ${cls.includes('negimg') ? 'style="filter:invert(1)"' : ''}>` : 'Making a thumbnail'}<span class="badge">${badge}</span></div>${name}</div>`;
+
+document.getElementById('q2').innerHTML = [
+  fig('2. Open',
+    'A strip shows whole, letterboxed; a frame fills its square. A folder of strips reads at a glance, and converted scans (B1528) stand apart from negatives.',
+    bar(place('Scanner') + `<button class="ib">${ic('open', 19)}</button>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${strip('neg')}</div>` +
+    adjust('This file', labRows()) +
+    `<div class="dim-app"></div>
+    <div class="sheet">
+      <div class="head"><h3>Open</h3><button class="ib">${ic('x', 22)}</button></div>
+      <div class="nav">
+        <div class="back"><img src="img/b1529-across.jpg" alt="">Back to B1529-01.tif<span class="grow"></span>${ic('chr', 16)}</div>
+        <div class="crumbs">phil<i>/</i>Pictures<i>/</i>filmscans<i>/</i>b1529</div>
+        <div class="dir">${ic('folder', 18)} ..</div>
+      </div>
+      <div class="grid">
+        ${thumb('img/b1529-across.jpg', 'B1529-01.tif', 'TIFF', 'strip negimg')}
+        ${thumb('img/b1529-across.jpg', 'B1529-02.tif', 'TIFF', 'strip negimg')}
+        ${thumb(null, 'B1529-03.tif', 'TIFF', 'wait')}
+        ${thumb('img/b1529-3.jpg', 'B1529-3-2.snrx', 'SNRX')}
+        ${thumb('img/color-1.jpg', 'B1528-1-1.tif', 'TIFF')}
+        ${thumb('img/color-3.jpg', 'B1528-1-3.tif', 'TIFF')}
+      </div>
+    </div>`),
+].join('');
+
+// ---- 3. You convert it ----
+// 3A is live: the segmented control switches, and holding the picture
+// shows it before the adjustments.
+const q3 = document.getElementById('q3');
+const S = { a: 'Original', b: false, c: 'None' };
+
+function render3() {
+  const aOrig = S.a === 'Original';
+  const aBoth = S.a === 'Both';
+  const a = fig('3A. Original | Converted, over the picture',
+    'Opens on <b>Original</b>, the file as it is. <b>Converted</b> converts it, as the Film below says; Adjust\'s lab controls only show then. <b>Both</b> is side by side. Replaces the arrows key, the split key and Film\'s As is. Costs: space at the stage\'s top, so the caption box narrows.',
+    bar(place('Scanner') + `<button class="ib">${ic('open', 19)}</button>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${cap('B1529-01.tif', aOrig ? 'As it is' : '4 frames, 3 to export', 'narrow')}
+      <div class="over"><div class="seg" data-a>${['Original', 'Converted', 'Both'].map((o) => `<button class="${S.a === o ? 'on' : ''}" data-v="${o}">${o}</button>`).join('')}</div></div>
+      ${aBoth
+        ? `<div style="display:grid;gap:8px;width:92%">${strip('neg', 'style="width:100%"')}${strip('edited', 'style="width:100%"')}</div>`
+        : strip(aOrig ? 'neg' : 'edited', 'data-hold')}
+      <span class="held">Before your adjustments</span>
+      <div class="deck"><button class="hk on">Include</button><button class="key">Find frames</button></div></div>` +
+    adjust('This file', aOrig
+      ? `<div class="r"><span>Turn</span><span><button class="key">${ic('ccw')}</button> <button class="key">${ic('cw')}</button></span></div>
+         <p class="note">Original: the file as it is. Choose Converted to convert it.</p>`
+      : labRows()), true);
+
+  const b = fig('3B. A Convert key',
+    'Opens as it is, with <b>Convert</b> in the deck. It asks what the film is, then converts. After that the deck holds an <b>Original</b> key (lit while it shows the file as it is). Costs: a choice to make before you see anything, and a key that changes.',
+    bar(place('Scanner') + `<button class="ib">${ic('open', 19)}</button>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${cap('B1529-01.tif', S.b ? '4 frames, 3 to export' : 'As it is: not converted')}
+      ${strip(S.b ? 'edited' : 'neg', S.b ? 'data-hold' : '')}
+      <span class="held">Before your adjustments</span>
+      <div class="deck">${S.b
+        ? `<button class="hk" data-b="orig">Original</button><button class="key">Find frames</button><button class="key" data-b="reset" title="Back to as it is (for the mock)">${ic('undo', 18)}</button>`
+        : `<button class="hk on">Include</button><button class="key call" data-b="go">Convert</button>`}</div></div>` +
+    adjust('This file', S.b
+      ? labRows()
+      : `<div class="r"><span>Convert as</span><div class="seg"><button>Color</button><button class="on">B&amp;W</button><button>Slide</button></div></div>
+         <p class="note">Not converted yet. Choose the film, then Convert.</p>`));
+
+  const cNone = S.c === 'None';
+  const c = fig('3C. Film starts at None',
+    'The smallest change: Film gets <b>None</b> first (today\'s As is, renamed), and a file opens on it. Picking Color, B&amp;W or Slide converts. The arrows key becomes a <b>Negative</b> key. Costs: converting is a setting in a list, not a moment of its own.',
+    bar(place('Scanner') + `<button class="ib">${ic('open', 19)}</button>`, exportTab(3)) +
+    viewbar(['File', 'Frame'], 'File') +
+    `<div class="stage">${cap('B1529-01.tif', cNone ? 'As it is' : '4 frames, 3 to export')}
+      ${strip(cNone ? 'neg' : 'edited', cNone ? '' : 'data-hold')}
+      <span class="held">Before your adjustments</span>
+      <div class="deck"><button class="hk on">Include</button>${cNone ? '' : '<button class="key">Negative</button>'}<button class="key">Find frames</button></div></div>` +
+    adjust('This file',
+      `<div class="r"><span>Film</span><div class="seg" data-c>${['None', 'Color', 'B&W', 'Slide'].map((o) => `<button class="${S.c === o ? 'on' : ''}" data-v="${o}">${o.replace('&', '&amp;')}</button>`).join('')}</div></div>` +
+      (cNone ? '<p class="note">None: the file as it is. Choose its film to convert it.</p>' : slider('Density', 56) + slider('Contrast', 62))));
+
+  q3.innerHTML = a + b + c;
+}
+
+// Clicks: 3A's segments, 3B's keys, 3C's Film.
+q3.addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.closest('[data-a]')) S.a = btn.dataset.v;
+  else if (btn.closest('[data-c]')) S.c = btn.dataset.v;
+  else if (btn.dataset.b === 'go') S.b = true;
+  else if (btn.dataset.b === 'reset') S.b = false;
+  else if (btn.dataset.b === 'orig') {
+    // Original, while held down in the app; here a toggle.
+    btn.classList.toggle('on');
+    const img = btn.closest('.stage').querySelector('.pic');
+    img.classList.toggle('neg');
+    img.classList.toggle('edited');
+    return;
+  } else return;
+  render3();
+});
+
+// Hold a converted picture: it shows before the adjustments.
+let held = null;
+q3.addEventListener('pointerdown', (e) => {
+  const img = e.target.closest('[data-hold]');
+  if (!img || img.classList.contains('neg')) return;
+  held = img;
+  img.classList.remove('edited');
+  img.parentElement.querySelector('.held').classList.add('show');
+});
+const release = () => {
+  if (!held) return;
+  held.classList.add('edited');
+  held.parentElement.querySelector('.held').classList.remove('show');
+  held = null;
+};
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, release);
+q3.addEventListener('contextmenu', (e) => e.target.closest('[data-hold]') && e.preventDefault());
+
+render3();
+</script>
+</body>
+</html>

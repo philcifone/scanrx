@@ -1,10 +1,15 @@
 <!-- The family top bar (~/.claude/patterns/top-bar.md), copied from
      photoRx's TopBar.svelte: "ScanRx" in a dark tab hanging from the
-     top-left corner, a frosted bar with the status, Preview (Cancel while
-     the scanner works, filling with its progress), Open and the theme
-     toggle, and at the right the name tab's mirror image in green: the main
-     action, Scan, with the count of frames it will scan; or, while open
-     files are shown, Export (glitchRx's tab), with the count to export.
+     top-left corner, a frosted bar, and at the right the name tab's mirror
+     image in green: the main action.
+
+     Two places (SPEC 8): the scanner's page has Preview (Cancel while the
+     scanner works, filling with its progress), Open, naming settings and
+     the theme toggle, and Scan with the count of frames it will scan. A
+     file's page has nothing of the scanner's: Scanner, a place rather than
+     an action, back to the holder; Open; the theme; and Export (glitchRx's
+     tab) with the count it takes. What is going on shows on the stage, in
+     its caption box, not here.
 
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
@@ -13,7 +18,7 @@
   import { setTheme, theme } from '../lib/theme.svelte';
 
   let {
-    status,
+    side,
     count,
     action = 'scan',
     dpi = null,
@@ -21,12 +26,13 @@
     onopen,
     onpreview,
     oncancel,
+    onscanner,
     onsettings,
     busy = false,
     progress = 0,
   }: {
-    /** One line about the scanner or the open files. */
-    status: string;
+    /** Which page: the scanner's, or an open file's. */
+    side: 'scanner' | 'file';
     /** Frames the tab will scan or export; the tab is off at 0. */
     count: number;
     /** The tab's action: Scan the holder, or Export the open files. */
@@ -39,6 +45,8 @@
     /** Preview the holder; stop the scanner's job. */
     onpreview: () => void;
     oncancel: () => void;
+    /** Back to the scanner's page, from a file's. */
+    onscanner: () => void;
     /** Open the naming settings. */
     onsettings: () => void;
     /** The scanner is working, and how far (0 to 1). */
@@ -75,24 +83,35 @@
   </a>
 
   <div class="middle">
-    <span class="where" title={status}>{status}</span>
-    <button
-      class="preview"
-      class:busy
-      onclick={busy ? oncancel : onpreview}
-      title={busy ? 'Stop the scanner' : 'Preview the holder (P)'}
-      aria-label={busy ? 'Cancel' : 'Preview'}
-    >
-      <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
-      {#if busy}<X size={18} strokeWidth={1.75} />{:else}<ScanEye size={18} strokeWidth={1.75} />{/if}
-      <span class="label">{busy ? 'Cancel' : 'Preview'}</span>
-    </button>
-    <button class="icon-btn" aria-label="Open" title="Open negatives (O)" onclick={onopen}>
+    {#if side === 'scanner'}
+      <button
+        class="preview"
+        class:busy
+        onclick={busy ? oncancel : onpreview}
+        title={busy ? 'Stop the scanner' : 'Preview the holder (P)'}
+        aria-label={busy ? 'Cancel' : 'Preview'}
+      >
+        <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
+        {#if busy}<X size={18} strokeWidth={1.75} />{:else}<ScanEye size={18} strokeWidth={1.75} />{/if}
+        <span class="label">{busy ? 'Cancel' : 'Preview'}</span>
+      </button>
+    {:else}
+      <!-- A place, not an action: plain ink, its word where there is
+           room. A scan still running fills it, as it fills Preview. -->
+      <button class="preview place" onclick={onscanner} title="The scanner and the holder" aria-label="Scanner">
+        <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
+        <ScanLine size={18} strokeWidth={1.75} />
+        <span class="word">Scanner</span>
+      </button>
+    {/if}
+    <button class="icon-btn" aria-label="Open" title="Open a negative (O)" onclick={onopen}>
       <FolderOpen size={20} strokeWidth={1.75} />
     </button>
-    <button class="icon-btn" aria-label="Naming settings" title="Naming settings" onclick={onsettings}>
-      <Settings size={20} strokeWidth={1.75} />
-    </button>
+    {#if side === 'scanner'}
+      <button class="icon-btn" aria-label="Naming settings" title="Naming settings" onclick={onsettings}>
+        <Settings size={20} strokeWidth={1.75} />
+      </button>
+    {/if}
     <button
       class="icon-btn theme"
       aria-label={dark ? 'Light theme' : 'Dark theme'}
@@ -306,14 +325,6 @@
     gap: 8px;
     padding: 0 4px 0 8px;
   }
-  .where {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--fg-dim);
-  }
   /* The frame count on the green tab, after its word. */
   .count {
     font-size: 0.8rem;
@@ -398,6 +409,20 @@
     }
     .preview {
       padding: 0 9px;
+    }
+  }
+  /* Scanner: a place, so no pill behind it as Preview has (an action);
+     only the hover's. */
+  .place {
+    background: none;
+  }
+  .place .word {
+    position: relative;
+  }
+  /* Its word goes on the narrowest phones, where it would push Open off. */
+  @media (max-width: 419px) {
+    .place .word {
+      display: none;
     }
   }
 </style>

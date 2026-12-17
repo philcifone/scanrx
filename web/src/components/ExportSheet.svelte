@@ -1,5 +1,6 @@
 <!-- The Export sheet (SPEC 6, Export), the Scan sheet's twin for open
-     files: Output and File (the same keys, kept in settings.toml), the
+     files: Output and File (the same settings, kept in settings.toml, as
+     segmented controls like glitchRx's Export dialog), the
      folder (Scan's, with the folder picker), and each picture's name,
      editable: a whole file's own name, or NAME-1, NAME-2 for frames cut
      from it. Every name is checked before anything is written, and no file
@@ -162,34 +163,34 @@
   </div>
   <div class="body">
     {#if settings}
-      <section>
-        <div class="hwdeck">
-          <div class="set">
-            <span>Output</span>
-            <div class="row">
-              {#each OUTPUTS as [o, label, title] (o)}
-                <button class="hk" class:on={settings.output === o} aria-pressed={settings.output === o} {title} onclick={() => setKey({ output: o })}
-                  >{label}</button
-                >
-              {/each}
-            </div>
+      <!-- Output and File as glitchRx's Export dialog has them: segmented
+           controls on a card. Still saved at once to settings.toml. -->
+      <section class="card">
+        <div class="seg-row">
+          <span>Output</span>
+          <div class="segmented" role="radiogroup" aria-label="Output">
+            {#each OUTPUTS as [o, label, title] (o)}
+              <button role="radio" aria-checked={settings.output === o} class:on={settings.output === o} {title} onclick={() => setKey({ output: o })}
+                >{label}</button
+              >
+            {/each}
           </div>
-          <!-- File: the picture's type. A project always holds 16-bit
-               TIFFs, so with Project alone the keys rest. -->
-          <div class="set" class:resting={settings.output === 'project'}>
-            <span>File</span>
-            <div class="row">
-              {#each FORMATS as [f, label, title] (f)}
-                <button
-                  class="hk"
-                  class:on={settings.format === f}
-                  aria-pressed={settings.format === f}
-                  disabled={settings.output === 'project'}
-                  title={settings.output === 'project' ? 'For the picture: a project holds 16-bit TIFFs' : title}
-                  onclick={() => setKey({ format: f })}>{label}</button
-                >
-              {/each}
-            </div>
+        </div>
+        <!-- File: the picture's type. A project always holds 16-bit
+             TIFFs, so with Project alone the control rests. -->
+        <div class="seg-row" class:resting={settings.output === 'project'}>
+          <span>File</span>
+          <div class="segmented" role="radiogroup" aria-label="File">
+            {#each FORMATS as [f, label, title] (f)}
+              <button
+                role="radio"
+                aria-checked={settings.format === f}
+                class:on={settings.format === f}
+                disabled={settings.output === 'project'}
+                title={settings.output === 'project' ? 'For the picture: a project holds 16-bit TIFFs' : title}
+                onclick={() => setKey({ format: f })}>{label}</button
+              >
+            {/each}
           </div>
         </div>
         <p class="dim">{outputWords}. At each file's own size; each file is read once.</p>
@@ -272,30 +273,22 @@
     align-items: center;
     gap: 10px;
   }
-  /* The plate the hardware keys sit on (style C). */
-  .hwdeck {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 20px;
-    padding: 10px 12px 14px;
+  /* Output and File on one card, as glitchRx's Export dialog. */
+  .card {
+    gap: 12px;
+    padding: 12px;
     border-radius: 12px;
     background: var(--bg);
   }
-  .set {
+  /* A label, then its segmented control filling the rest of the row. */
+  .seg-row {
     display: grid;
-    gap: 6px;
+    grid-template-columns: 4.5em 1fr;
+    align-items: center;
+    gap: 10px;
   }
-  .set.resting {
+  .seg-row.resting {
     opacity: 0.45;
-  }
-  .set > span {
-    font-size: 0.7rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
-  }
-  .set .row {
-    gap: 7px;
   }
   .where {
     flex: 1;

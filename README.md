@@ -10,7 +10,7 @@
   <img alt="Runs on Linux, and in the browser on any device" src="https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20any%20browser-a89984?style=flat-square&labelColor=1d2021">
 </p>
 
-**[Roadmap](ROADMAP.md)** · **[Spec](SPEC.md)** · **[photoRx](https://github.com/philcifone/photorx)** · **[glitchRx](https://github.com/philcifone/glitchrx)**
+**[What's new](CHANGELOG.md)** · **[Roadmap](ROADMAP.md)** · **[Spec](SPEC.md)** · **[photoRx](https://github.com/philcifone/photorx)** · **[glitchRx](https://github.com/philcifone/glitchrx)**
 
 <!-- Phil: an introduction in your own words goes here. -->
 

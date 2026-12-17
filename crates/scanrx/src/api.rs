@@ -20,6 +20,7 @@ use crate::browse::{BrowseError, Places};
 use crate::docs::{self, Docs, Render, Used};
 use crate::holder::{Area, ContactFrame, Station};
 use crate::settings::{Settings, Store};
+use crate::thumbs::Thumbs;
 
 /// Shared server state.
 pub struct AppState {
@@ -34,6 +35,8 @@ pub struct AppState {
     pub station: Station,
     /// settings.toml.
     pub settings: Store,
+    /// Open's thumbnails (thumbs.rs).
+    pub thumbs: Thumbs,
 }
 
 pub type Shared = Arc<AppState>;
@@ -50,6 +53,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/status", get(status))
         .route("/api/browse", get(browse))
         .route("/api/open", post(open))
+        .route("/api/thumb", get(file_thumb))
         .route("/api/mkdir", post(mkdir))
         .route("/api/docs/{id}", axum::routing::delete(close))
         .route("/api/docs/{id}/thumb", get(thumb))
@@ -70,6 +74,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/holder/render", post(holder_render))
         .route("/api/holder/contact", post(holder_contact))
         .route("/api/holder/base", post(holder_base))
+        .route("/api/holder/frames", post(holder_frames))
         .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -172,6 +177,47 @@ async fn open(State(st): State<Shared>, Json(b): Json<OpenBody>) -> Response {
         Ok(Ok(doc)) => Json(st.docs.add(doc)).into_response(),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ThumbQuery {
+    /// The file, as the browse listing gave it.
+    path: String,
+    /// The file's size and modification time, or anything that changes
+    /// with it: only the address changes, so the browser may keep the
+    /// thumbnail for as long as the address stands.
+    #[serde(default)]
+    v: Option<String>,
+}
+
+/// A small JPEG of a file Open offers, as it is (thumbs.rs): made once and
+/// kept, so a folder shown again fills at once.
+async fn file_thumb(State(st): State<Shared>, Query(q): Query<ThumbQuery>) -> Response {
+    let Ok(real) = st.places.resolve(&q.path) else {
+        return not_found();
+    };
+    if !real.is_file() || !crate::browse::is_openable(&real) {
+        return not_found();
+    }
+    match st.thumbs.get(real).await {
+        Ok(jpeg) => {
+            // Versioned addresses never change their answer.
+            let cache = if q.v.is_some() {
+                "private, max-age=31536000, immutable"
+            } else {
+                "private, max-age=600"
+            };
+            (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg"),
+                    (header::CACHE_CONTROL, cache),
+                ],
+                jpeg,
+            )
+                .into_response()
+        }
+        Err(e) => fail(StatusCode::UNPROCESSABLE_ENTITY, e),
     }
 }
 
@@ -686,6 +732,25 @@ async fn holder_contact(State(st): State<Shared>, Json(b): Json<ContactBody>) ->
 }
 
 /// The film base's color sampled at a point of the holder (shares of it).
+#[derive(Deserialize)]
+struct HolderFramesBody {
+    #[serde(default)]
+    format: crate::frames::Format,
+}
+
+/// Find the frames on the last preview again (SPEC 8, Find frames), as a
+/// preview does: for another format, or when the first try missed.
+async fn holder_frames(State(st): State<Shared>, Json(b): Json<HolderFramesBody>) -> Response {
+    let Some(h) = current_holder(&st) else {
+        return not_found();
+    };
+    let work = move || crate::frames::detect(&h.rgb, h.width, h.height, h.dpi, b.format);
+    match tokio::task::spawn_blocking(work).await {
+        Ok(found) => Json(found).into_response(),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 async fn holder_base(State(st): State<Shared>, Json(b): Json<BaseBody>) -> Response {
     let Some(h) = current_holder(&st) else {
         return not_found();
@@ -879,6 +944,7 @@ mod tests {
                 crate::profile::ACTIVE,
             ))),
             settings: Store::open(&std::env::temp_dir().join("scanrx-test-none")).unwrap(),
+            thumbs: Thumbs::default(),
         }))
     }
 
