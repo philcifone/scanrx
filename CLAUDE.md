@@ -1,12 +1,14 @@
 # CLAUDE.md
 
 Rules for agents on Scanaraxia, whose app and binary are **ScanRx** (`scanrx`).
-Where things stand: `ROADMAP.md`.
+Where things stand: `STATUS.md`. Read its "Phil's notes" at the start of
+every session.
 
 ## The docs: one home per fact
 
 | File | Holds | Changes |
 |---|---|---|
+| `STATUS.md` | released, waiting on Phil, in progress, next up; Phil's notes | end of every block of work, kept short |
 | `SPEC.md` | how ScanRx behaves now: invariants, formats, API, GUI | when behavior changes; no log, dates or names |
 | `ROADMAP.md` | slices with their status, ideas, items for photoRx | when plans change or a slice moves |
 | `docs/briefs/`, `docs/options/` | feature briefs, options rounds and mockups | while a feature is designed |
@@ -21,7 +23,7 @@ Precedence: this file, then `~/.claude/design.md`, then `~/.claude/CLAUDE.md`.
 ## The vault sync
 
 The docs are synced two-way with Phil's Obsidian vault by Unison (a
-systemd user timer, every minute): README, CLAUDE, SPEC, ROADMAP,
+systemd user timer, every minute): STATUS, README, CLAUDE, SPEC, ROADMAP,
 CHANGELOG, VOCAB and `docs/` (not `docs/options/`). His edits land here as
 uncommitted changes: before committing, check `git status` for doc edits
 you didn't make and commit them alone, as `docs: Phil's edits from the

@@ -1,7 +1,7 @@
 # Syncing the docs with the Obsidian vault
 
-ScanRx's docs (README, CLAUDE, SPEC, ROADMAP, CHANGELOG, VOCAB once it
-exists, and `docs/` but its options rounds) are kept in two places at
+ScanRx's docs (STATUS, README, CLAUDE, SPEC, ROADMAP, CHANGELOG, VOCAB
+once it exists, and `docs/` but its options rounds) are kept in two places at
 once: the repository, where agents read and write them, and the Obsidian
 vault, where Phil reads and edits them on any device. Unison copies each
 edit to the other side within a minute.

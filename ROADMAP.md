@@ -106,16 +106,17 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
    service), the QR code and the LAN address to open it from a phone, on
    ScanRx's port, 7676 (the service's and `serve`'s too). `.snrx` opens
    from the file manager.
-15. ○ **Packages: pacman and the Mac app.** A pacman package (as photoRx's
-   `packaging/aur`): the binary, the desktop app, the service unit at
-   `/usr/bin`, the icon. The Mac app as photoRx and glitchRx build theirs
-   (photoRx's `docs/macos.md`): a `docs/macos.md` of ScanRx's own, `just
-   mac-app` (Tauri, the server as a sidecar, ad-hoc signed, a zip; no
-   `.dmg`), the `.icns`, Keep running hidden there until a launchd agent.
-   On a Mac ScanRx opens and converts files only: the V600's driver
-   (`iscan` and Epson's plugin) is Linux-only, and macOS's SANE doesn't
-   drive it. Checked on a real Mac before the release.
-16. ○ **Release 0.2.0:** the version, the CHANGELOG's section, the tag.
+15. ○ **A pacman package** (as photoRx's `packaging/aur`): the binary, the
+   desktop app, the service unit at `/usr/bin`, the icon.
+16. ○ **Release 0.2.0,** for Linux: the version, the CHANGELOG's section,
+   the tag.
+17. ○ **The Mac app, released as 0.2.1,** built as photoRx and glitchRx
+   build theirs (photoRx's `docs/macos.md`), on Phil's M4, where both
+   already build: a `docs/macos.md` of ScanRx's own, `just mac-app`
+   (Tauri, the server as a sidecar, ad-hoc signed, a zip; no `.dmg`), the
+   `.icns`, Keep running hidden there until a launchd agent. On a Mac
+   ScanRx opens and converts files only: the V600's driver (`iscan` and
+   Epson's plugin) is Linux-only, and macOS's SANE doesn't drive it.
 
 ## v0.3.0: the copy stand
 
