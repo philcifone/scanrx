@@ -2,14 +2,11 @@
      docs/options/lab option A): a view bar, one stage, and Adjust.
 
      Two places (SPEC 8): the scanner's, and an open file's, one file at a
-     time. Three views of the holder: Holder (every frame as its positive,
-     in place), Strip (one strip, larger) and Frame (one frame, with Crop
-     and per-frame fixes). The view is what Adjust edits: the roll, the
-     strip, the frame. A file has two: File (the whole of it, or its frames
-     on it) and Frame (one frame cut from it).
-
-     Over the picture, Original | Converted | Both: a file opens as it is
-     and the person converts it; the holder's frames show converted.
+     time. Each has two views (docs/options/two-pages): Split, where the
+     frames are found, fixed and converted as a roll (the holder, or the
+     file with its frames on it), and Frame, one frame at a time. On the
+     split page Adjust edits the roll or one strip of it (a file: the file);
+     on Frame, the frame. A file that is one frame opens on Frame.
 
      Settings come in levels (lib/roll.ts): the roll, each strip, each
      frame. Each level follows the one above it, except for settings it has
@@ -17,11 +14,11 @@
      frame's settings with every render, so it keeps only the pictures.
      Every change to boxes and settings can be undone. -->
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Crop, FlipHorizontal2, Redo2, RotateCcw, RotateCw, Save, Trash2, Undo2 } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, Crop, Redo2, Save, Trash2, Undo2 } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import Adjust from './components/Adjust.svelte';
   import AskDialog from './components/AskDialog.svelte';
-  import Boxes, { label, type FrameBox } from './components/Boxes.svelte';
+  import Boxes, { extentOf, label, type FrameBox } from './components/Boxes.svelte';
   import LiveScan from './components/LiveScan.svelte';
   import NamingDialog from './components/NamingDialog.svelte';
   import WarmBulb from './components/WarmBulb.svelte';
@@ -32,7 +29,7 @@
   import OpenDialog from './components/OpenDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import * as api from './lib/api';
-  import { shapeOf, type FilmFormat } from './lib/formats';
+  import { FORMATS, acrossMm, shapeOf, type FilmFormat } from './lib/formats';
   import { analyse, clipMask, type Histogram } from './lib/histogram';
   import { tip } from './lib/hold';
   import { advance, parseRange } from './lib/names';
@@ -50,13 +47,13 @@
   } from './lib/types';
 
   type Source = 'holder' | 'files';
-  type View = 'holder' | 'strip' | 'frame';
+  /** The two pages: Split (the holder, or the file) and Frame. */
+  type View = 'split' | 'frame';
 
   // ---- The two rolls: the holder's frames and the open files -------------
 
   let source = $state<Source>('holder');
-  /** Holder (or Files), Strip (or File), Frame. */
-  let view = $state<View>('holder');
+  let view = $state<View>('split');
   let rolls = $state<Record<Source, Settings>>({ holder: defaultSettings(), files: defaultSettings() });
 
   /** The holder preview, its frames, and each frame's settings by id. */
@@ -76,8 +73,6 @@
     /** Where it is, as the browse listing gave it: for previous and next. */
     path: string;
     settings: Settings;
-    /** The film Converted gives it, kept while it shows Original. */
-    convertAs: { film: Settings['conversion']['film']; bw: boolean };
     /** Its state when opened or last exported, to ask before losing
      *  changes (sigOf). */
     baseline: string;
@@ -88,6 +83,10 @@
     /** The frames cut from it; none: the file is one picture. */
     frames: FrameBox[];
     partSettings: Record<number, Settings>;
+    /** The Turn it opened in (a standing strip: 3, lying down). Its frames
+     *  number along it as it lay then; turned end over end from it, from
+     *  the other end. */
+    rest: number;
   }
   let files = $state<FileItem[]>([]);
   let currentFile = $state<number | null>(null);
@@ -107,10 +106,17 @@
   const frame = $derived(frames.find((f) => f.id === currentFrame) ?? null);
   const file = $derived(files.find((f) => f.info.id === currentFile) ?? null);
 
-  /** A file's frames in order along it: across a wide file, down a tall one. */
+  /** Turned end over end from how it opened: its frames number from the
+   *  other end, as a strip lying reversed in the holder does. */
+  const endOver = (it: FileItem) => (((it.settings.turns - it.rest) % 4) + 4) % 4 === 2;
+
+  /** A file's frames in order along it, as it lay when it opened: across a
+   *  wide file, down a tall one (whose first frame was then at the left);
+   *  from the other end when it is turned end over end. */
   function partsOf(it: FileItem): FrameBox[] {
     const wide = it.info.width >= it.info.height;
-    return [...it.frames].sort((a, b) => (wide ? a.x - b.x : a.y - b.y));
+    const along = [...it.frames].sort((a, b) => (wide ? a.x - b.x : a.y - b.y));
+    return endOver(it) ? along.reverse() : along;
   }
   const part = $derived(file?.frames.find((f) => f.id === currentPart) ?? null);
   // Another file, or its frames changed: choose its first frame.
@@ -234,32 +240,57 @@
 
   // ---- Views ------------------------------------------------------------------
 
+  /** The part of the holder the split page shows: the film, from the
+   *  frames found (and a frame's room either end), not the empty holder.
+   *  Set when frames are found, held still while boxes move. */
+  let filmView = $state({ x: 0, y: 0, w: 1, h: 1 });
 
-  /** The view is what Adjust edits: the roll, the strip, the frame. For
-   *  open files: all files, one file (as a strip, when cut into frames),
-   *  one frame of it. */
-  const target = $derived<'roll' | 'strip' | 'frame'>(view === 'holder' ? 'roll' : view === 'strip' ? 'strip' : 'frame');
+  /** A file standing upright (a strip scanned along its height) lies down
+   *  on its split page, its first frame at the left. */
+  const tall = $derived(!!file && file.info.height > file.info.width);
+
+  /** The holder's strips, by number. */
+  const strips = $derived([...new Set(frames.map((f) => f.strip))].sort((a, b) => a - b));
+  /** What Adjust edits on the holder's split page: the roll (0), or one
+   *  strip by its number (its own film, turn and flip). */
+  let scope = $state(0);
+  const scopeStrip = $derived(source === 'holder' && view === 'split' && strips.includes(scope) ? scope : null);
+
+  // Adjusting a strip, a box chosen on another strip: Adjust follows it.
+  $effect(() => {
+    const n = frame?.strip;
+    untrack(() => {
+      if (scope && n !== undefined && n !== scope) scope = n;
+    });
+  });
+
+  /** The level Adjust edits: on the split page the roll or a strip (a
+   *  file: the file, which stands where a strip stands); on Frame, the frame. */
+  const target = $derived<'roll' | 'strip' | 'frame'>(
+    view === 'frame' ? 'frame' : source === 'files' || scopeStrip !== null ? 'strip' : 'roll',
+  );
 
   /** The picture view (zoomable): a frame, or a file not cut into frames. */
-  const pictureView = $derived(view === 'frame' || (source === 'files' && view === 'strip' && !!file && !file.frames.length));
-  /** The File view of a file cut into frames: its boxes on it. */
-  const onFileBoxes = $derived(source === 'files' && view === 'strip' && !!file && file.frames.length > 0);
+  const pictureView = $derived(view === 'frame' || (source === 'files' && !!file && !!file.info.project));
+  /** The split page of a file cut into frames: its boxes on it. */
+  /** A file's split page: its boxes on it (none yet, for + and Find
+   *  frames). A project is one picture, shown whole there. */
+  const onFileBoxes = $derived(source === 'files' && view === 'split' && !!file && !file.info.project);
 
   function setView(v: View) {
-    if (v === 'frame' && source === 'files' && !part) return;
-    // A file has no view of all files: its first view is the file.
-    if (v === 'holder' && source === 'files') v = 'strip';
+    // A file's Frame: one of its frames, or the file when it is one picture.
+    if (v === 'frame' && (source === 'holder' ? !frame : !file || (file.frames.length > 0 && !part))) return;
     view = v;
     picking = false;
     cropping = false;
   }
 
-  /** The settings Adjust and the deck's keys change now. */
+  /** The settings Adjust and the keys change now. */
   function edited(): Settings | null {
     if (target === 'roll') return rolls[source];
     if (target === 'strip') {
       if (source === 'files') return file?.settings ?? null;
-      return frame ? (stripSettings[frame.strip] ?? null) : null;
+      return scopeStrip !== null ? (stripSettings[scopeStrip] ?? null) : null;
     }
     return shownSettings;
   }
@@ -282,39 +313,6 @@
     const s = edited();
     return s && parent ? own(s, parent) : [];
   });
-
-  // The Strip view: the chosen frame's strip, with a little film around it.
-  const strips = $derived([...new Set(frames.map((f) => f.strip))].sort((a, b) => a - b));
-  const stripNo = $derived(frame?.strip ?? strips[0] ?? null);
-  /** The strip's part of the holder: set when the strip is chosen, and
-   *  held while its boxes move, so the view doesn't jump. */
-  let stripRect = $state({ x: 0, y: 0, w: 1, h: 1 });
-  $effect(() => {
-    if (view !== 'strip' || stripNo === null) return;
-    const n = stripNo;
-    void holder?.serial;
-    untrack(() => {
-      const fs = frames.filter((f) => f.strip === n);
-      if (!fs.length) return;
-      const x0 = Math.min(...fs.map((f) => f.x));
-      const x1 = Math.max(...fs.map((f) => f.x + f.w));
-      const y0 = Math.min(...fs.map((f) => f.y));
-      const y1 = Math.max(...fs.map((f) => f.y + f.h));
-      const mx = 0.012;
-      const my = (y1 - y0) * 0.1;
-      const x = Math.max(0, x0 - mx);
-      const y = Math.max(0, y0 - my);
-      stripRect = { x, y, w: Math.min(1, x1 + mx) - x, h: Math.min(1, y1 + my) - y };
-    });
-  });
-
-  /** The strip before or after: its first frame is chosen. */
-  function stepStrip(by: number) {
-    if (stripNo === null) return;
-    const next = strips[strips.indexOf(stripNo) + by];
-    const first = ordered.find((f) => f.strip === next);
-    if (first) currentFrame = first.id;
-  }
 
   // ---- Rolls, for Balance Roll ----------------------------------------------
 
@@ -397,35 +395,68 @@
     const info = await api.holder();
     if (!info) return;
     holder = info;
-    frames = info.frames.map((b) => ({ ...b, id: nextId++, keep: true }));
+    // Find frames after a preview (Settings), or start with no boxes.
+    const auto = scanCfg?.auto_find ?? true;
+    frames = auto ? info.frames.map((b) => ({ ...b, id: nextId++, keep: true })) : [];
     // Every strip and frame starts as the roll.
     beforeStrip = {};
     const roll = $state.snapshot(rolls.holder);
     stripSettings = Object.fromEntries([...new Set(frames.map((f) => f.strip))].map((n) => [n, structuredClone(roll)]));
     frameSettings = Object.fromEntries(frames.map((f) => [f.id, structuredClone(roll)]));
     currentFrame = frames[0]?.id ?? null;
-    source = 'holder';
-    view = 'holder';
+    filmView = extentOf(frames);
+    scope = 0;
+    // The holder shows it; a file's page stays as it is (a preview that
+    // lands while a file is open doesn't close the file under the person).
+    views.holder = 'split';
+    if (source === 'holder') view = 'split';
     // Undo doesn't reach back past a new preview: the old boxes were on
     // another holder.
     forget();
+    // Nothing found with the Format: the others are tried.
+    if (auto && !frames.length) void findHolderFrames();
+  }
+
+  /** The frames on the holder for this Format; none found, for each other
+   *  Format in turn, until one finds some (a Format left set for another
+   *  roll finds nothing on this one). Says which Format found them. */
+  async function holderFramesTrying(format: FilmFormat) {
+    const first = await api.findHolderFrames(format);
+    if (first.frames.length) return { frames: first.frames, format };
+    for (const f of FORMATS) {
+      if (f.id === format) continue;
+      const found = await api.findHolderFrames(f.id);
+      if (found.frames.length) return { frames: found.frames, format: f.id };
+    }
+    return { frames: [], format };
   }
 
   /** Find the frames on the holder again (another format, or a first try
    *  that missed): new boxes in place of these, each frame starting as its
-   *  strip. Undo brings the old ones back. */
+   *  strip. None found with the Format, another that finds them is set,
+   *  and the caption says so. Undo brings the old boxes, and the Format,
+   *  back. */
   async function findHolderFrames() {
     if (!holder || scan?.job) return;
     failure = null;
     try {
-      const found = await api.findHolderFrames(filmFormat);
+      flush();
+      const found = await holderFramesTrying(filmFormat);
+      const switched = found.format !== filmFormat;
+      filmFormat = found.format;
       const roll = $state.snapshot(rolls.holder);
       const boxes = found.frames.map((b) => ({ ...b, id: nextId++, keep: true }));
       for (const n of new Set(boxes.map((f) => f.strip))) stripSettings[n] ??= structuredClone(roll);
       frameSettings = Object.fromEntries(boxes.map((f) => [f.id, structuredClone($state.snapshot(stripSettings[f.strip]))]));
       frames = boxes;
       currentFrame = frames[0]?.id ?? null;
-      notice = frames.length ? `Found ${frames.length} frame${frames.length === 1 ? '' : 's'}` : 'No frames found: draw them by hand';
+      filmView = extentOf(frames);
+      const n = `${frames.length} frame${frames.length === 1 ? '' : 's'}`;
+      notice = !frames.length
+        ? 'No frames found with any Format: draw them by hand'
+        : switched
+          ? `Found ${n} as ${formatLabel}: Format set to it`
+          : `Found ${n}`;
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     }
@@ -435,7 +466,7 @@
     if (scan?.job) return;
     failure = null;
     source = 'holder';
-    view = 'holder';
+    view = 'split';
     cropping = false;
     picking = false;
     try {
@@ -563,6 +594,7 @@
       frameSettings: $state.snapshot(frameSettings),
       stripSettings: $state.snapshot(stripSettings),
       rolls: $state.snapshot(rolls),
+      format: filmFormat,
       files: Object.fromEntries(
         files.map((f) => [
           f.info.id,
@@ -638,6 +670,7 @@
     frameSettings = s.frameSettings;
     stripSettings = s.stripSettings;
     rolls = s.rolls;
+    filmFormat = s.format;
     for (const f of files) {
       const k = s.files[f.info.id];
       if (!k) continue;
@@ -776,24 +809,45 @@
    *  changes not exported. */
   async function mayClose(): Promise<boolean> {
     if (!file || !changed) return true;
-    return ask.show(
-      'Close this file?',
-      `${file.info.name} has changes that aren't exported. Opening another file closes it.`,
-      'Close it',
-    );
+    return ask.show('Close this file?', `${file.info.name} has changes that aren't exported.`, 'Close it');
   }
 
-  /** The film Converted gives a file at first: the roll's, as settings.toml
-   *  remembers it (Color unless chosen). */
-  function firstFilm(): FileItem['convertAs'] {
-    const f = scanCfg?.film ?? 'color';
-    return { film: f === 'slide' ? 'positive' : 'negative', bw: f === 'bw' };
+  /** Close the open file, on the server too. */
+  function closeFiles() {
+    for (const old of files) void api.close(old.info.id);
+    files = [];
+    currentFile = null;
+    currentPart = null;
   }
 
-  /** Open one file in place of the one open (SPEC 5, Open). It starts as it
-   *  is (Original), never converted on its own; a project starts as it was
-   *  saved. From previous or next, `carry` is the file before's settings:
-   *  the next strip of a roll starts as the last one was left. */
+  /** Scanner, from a file's page: the file closes (asking first when it has
+   *  changes) and the scanner's page shows as it was left. */
+  async function toScanner() {
+    if (!(await mayClose())) return;
+    closeFiles();
+    // The file's news ("Found 5 frames") isn't the holder's.
+    notice = null;
+    failure = null;
+    setSource('holder');
+  }
+
+  /** The film a file is most likely, before the person says: the roll's,
+   *  as settings.toml remembers it (Color unless chosen). Frame finding
+   *  looks for its kind of gaps first in a file still As is. */
+  function likelyFilm(): Settings['conversion']['film'] {
+    return scanCfg?.film === 'slide' ? 'positive' : 'negative';
+  }
+
+  /** Found boxes that are really one picture: a single frame filling the
+   *  file (a frame cut and scanned on its own). */
+  const onePicture = (boxes: { w: number; h: number }[]) => boxes.length === 1 && boxes[0].w * boxes[0].h > 0.8;
+
+  /** Open one file in place of the one open (SPEC 5, Open). It starts As
+   *  is, never converted on its own; a project starts as it was saved. A
+   *  strip is cut into frames and opens on the split page; one frame (or a
+   *  project) opens on Frame. From previous or next, `carry` is the file
+   *  before's settings: the next strip of a roll starts as the last one
+   *  was left. */
   async function openPath(path: string, carry: FileItem | null = null) {
     if (!(await mayClose())) return;
     failure = null;
@@ -802,7 +856,6 @@
     try {
       const info = await api.open(path);
       const settings = carry ? structuredClone($state.snapshot(carry.settings)) : structuredClone($state.snapshot(rolls.files));
-      let convertAs = carry ? { ...carry.convertAs } : firstFilm();
       if (!carry) settings.conversion.film = 'as-is';
       // How it stores light, when the file says.
       if (info.source !== null) settings.conversion.source_gamma = info.source;
@@ -811,31 +864,47 @@
         settings.conversion = structuredClone(info.project.conversion);
         settings.turns = 0;
         settings.flip = false;
-        if (settings.conversion.film !== 'as-is') convertAs = { film: settings.conversion.film, bw: settings.conversion.bw };
       }
-      // The file before closes: one open at a time.
-      for (const old of files) void api.close(old.info.id);
-      const it: FileItem = { info, path, settings, convertAs, baseline: '', rev: 0, keep: true, frames: [], partSettings: {} };
-      // Cut into frames on opening (a project is one picture). None found,
-      // it stays whole; a failure here is no failure of the opening.
+      const it: FileItem = { info, path, settings, baseline: '', rev: 0, keep: true, frames: [], partSettings: {}, rest: 0 };
+      // Cut into frames on opening (a project is one picture), with Auto
+      // in Settings. None found, or one filling it, it stays whole; a
+      // failure here is no failure of the opening.
+      const auto = scanCfg?.auto_find ?? true;
       let found = 0;
-      if (!info.project) {
+      let strip = false;
+      if (!info.project && auto) {
         try {
           const boxes = await framesAlong(it);
-          cutInto(it, boxes);
-          found = boxes.length;
+          if (!onePicture(boxes)) {
+            cutInto(it, boxes);
+            found = boxes.length;
+            strip = true;
+          }
         } catch {
           /* Find frames, by hand, says why. */
         }
       }
+      // With Auto off, a strip is told by its shape: one side at least
+      // 1.8 times the other (two 6x6 frames are about 2).
+      const long = Math.max(info.width, info.height);
+      if (!info.project && !auto) strip = long >= Math.min(info.width, info.height) * 1.8;
+      // A standing strip lies down, as on the holder, and its frames (now
+      // or later) start turned so. Turn then turns it from there.
+      if (strip && info.height > info.width) {
+        it.settings.turns = 3;
+        for (const p of it.frames) it.partSettings[p.id].turns = 3;
+      }
+      it.rest = it.settings.turns;
       it.baseline = sigOf(it);
+      // The file before closes: one open at a time.
+      closeFiles();
       files = [it];
       currentFile = info.id;
       currentPart = partsOf(it)[0]?.id ?? null;
       if (found) notice = `Found ${found} frame${found === 1 ? '' : 's'}`;
-      split = false;
       setSource('files');
-      view = 'strip';
+      // A strip to split (with or without its boxes); one picture to adjust.
+      view = strip ? 'split' : 'frame';
       void findSiblings(path);
     } catch (e) {
       failure = `${path.split('/').pop()}: ${e instanceof Error ? e.message : e}`;
@@ -939,7 +1008,7 @@
   }
 
   /** Each place's view, kept while the other is shown. */
-  const views: Record<Source, View> = { holder: 'holder', files: 'strip' };
+  const views: Record<Source, View> = { holder: 'split', files: 'split' };
 
   /** Go to the scanner's page or the file's, each in the view it was left in. */
   function setSource(s: Source) {
@@ -947,9 +1016,8 @@
     views[source] = view;
     source = s;
     view = views[s];
-    if (s === 'files' && view === 'frame' && !part) view = 'strip';
+    if (s === 'files' && view === 'frame' && file?.frames.length && !part) view = 'split';
     picking = false;
-    split = false;
   }
 
   // ---- Frames cut from open files -------------------------------------------
@@ -958,11 +1026,11 @@
    *  on the holder, each starting with the file's settings. None found: one
    *  box to move and resize, or draw more. */
   /** The frames along a file. A negative's gaps are clear film, a
-   *  positive's dark. In Original the film isn't set: the film it converts
-   *  as says, and if nothing is found that way, the other is tried (a scan
-   *  converted elsewhere). */
+   *  positive's dark. As is, the film isn't set: the likely one says, and
+   *  if nothing is found that way, the other is tried (a scan converted
+   *  elsewhere). */
   async function framesAlong(it: FileItem) {
-    const film = it.settings.conversion.film === 'as-is' ? it.convertAs.film : it.settings.conversion.film;
+    const film = it.settings.conversion.film === 'as-is' ? likelyFilm() : it.settings.conversion.film;
     const positive = film !== 'negative';
     const found = await api.findFrames(it.info.id, filmFormat, positive);
     if (found.length || it.settings.conversion.film !== 'as-is') return found;
@@ -1002,7 +1070,7 @@
     delete it.partSettings[p.id];
     const rest = partsOf(it);
     currentPart = rest[Math.min(i, rest.length - 1)]?.id ?? null;
-    if (!rest.length && view === 'frame') view = 'strip';
+    // The last gone, the file is one picture again: Frame shows it whole.
     say(`Frame ${i + 1} removed`);
   }
 
@@ -1025,57 +1093,13 @@
    *  view holds still as the box's edges move. */
   let cropView = $state({ x: 0, y: 0, w: 1, h: 1 });
 
-  // ---- Original | Converted | Both, over the picture (SPEC 8) -------------
-  //
-  // A file opens as it is (its film "as-is", which Export copies exactly)
-  // and the person converts it: Converted gives it the film it converts as
-  // (FileItem.convertAs). The holder's frames are always converted: their
-  // Original is a view of the scan, not a setting. Both shows Original and
-  // Converted side by side, where there is one picture to show.
-
-  /** The holder's frames shown as scanned. */
-  let showNegative = $state(false);
-  /** Both: Original and Converted side by side. */
-  let split = $state(false);
-
-  /** The shown file, or frame of it, is its Original. */
-  const fileOriginal = $derived(source === 'files' && shownSettings?.conversion.film === 'as-is');
-  /** Both needs one picture: the Frame view, or a file not cut into frames. */
-  const bothOk = $derived(pictureView && !cropping);
-  /** What the control over the picture shows. */
-  const mode = $derived<'original' | 'converted' | 'both'>(
-    (source === 'holder' ? showNegative : fileOriginal) ? 'original' : split && bothOk ? 'both' : 'converted',
-  );
-  /** Original shown through the eye's gamma (a "negative" render): the
-   *  holder's scans and a linear file, or they show nearly black. A file
-   *  that is gamma-encoded already shows its own pixels (an as-is render). */
-  const negativeView = $derived(
-    source === 'holder' ? showNegative : fileOriginal && shownSettings?.conversion.source_gamma === 1,
-  );
-
-  function setMode(m: 'original' | 'converted' | 'both') {
-    split = m === 'both';
-    if (source === 'holder') {
-      showNegative = m === 'original';
-      return;
-    }
-    const it = file;
-    if (!it) return;
-    // The file and every frame cut from it: converting is the file's.
-    const all = [it.settings, ...Object.values(it.partSettings)];
-    if (m === 'original') {
-      const c = it.settings.conversion;
-      if (c.film !== 'as-is') it.convertAs = { film: c.film, bw: c.bw };
-      for (const st of all) st.conversion.film = 'as-is';
-    } else {
-      for (const st of all) {
-        if (st.conversion.film !== 'as-is') continue;
-        st.conversion.film = it.convertAs.film;
-        st.conversion.bw = it.convertAs.bw;
-      }
-    }
-  }
-
+  /** A file As is (its own pixels), as shown: nothing converted, so no
+   *  histogram, no default look to hold, nothing clipped to mark. */
+  const asIs = $derived(source === 'files' && shownSettings?.conversion.film === 'as-is');
+  /** As is, a linear file is shown through the eye's gamma (a "negative"
+   *  render), or it would look nearly black; a gamma-encoded one shows its
+   *  own pixels. */
+  const negativeView = $derived(asIs && shownSettings?.conversion.source_gamma === 1);
 
   function startCrop() {
     if (!frame) return;
@@ -1101,46 +1125,95 @@
     untrack(() => (cropping = false));
   });
 
-  /** A quarter turn right (R) or left (Shift+R), for the level the view edits. */
+  /** A quarter turn right (R) or left (Shift+R), for the level Adjust
+   *  edits; a strip of the holder turns end over end either way. */
   function rotate(by: 1 | -1) {
     const s = edited();
-    if (s) s.turns = (s.turns + 4 + by) % 4;
+    if (!s) return;
+    s.turns = (s.turns + 4 + (target === 'strip' && source === 'holder' ? 2 : by)) % 4;
   }
 
-  /** The Strip view's Turn: end over end, for a strip loaded upside down. */
-  function turnStrip() {
-    const s = frame ? stripSettings[frame.strip] : null;
-    if (s) s.turns = (s.turns + 2) % 4;
-  }
-
-  /** The Strip view's Flip: left to right, for a strip loaded emulsion up. */
-  function flipStrip() {
-    const s = frame ? stripSettings[frame.strip] : null;
-    if (s) s.flip = !s.flip;
-  }
-
-  /** What Include acts on: the chosen frame on the holder; for open
-   *  files, the chosen frame of a file cut into frames, else the file. */
-  const includeTarget = $derived<{ keep: boolean } | null>(
-    source === 'holder' ? frame : view !== 'holder' && file?.frames.length ? part : file,
-  );
+  /** What Include acts on: the chosen frame on the holder; for a file, its
+   *  chosen frame, or the file when it is one picture. */
+  const includeTarget = $derived<{ keep: boolean } | null>(source === 'holder' ? frame : file?.frames.length ? part : file);
 
   function setKeep(keep: boolean) {
     if (includeTarget) includeTarget.keep = keep;
   }
 
-  /** Include (or skip) every frame on the holder; every open file, or every
-   *  frame of the shown file. */
+  /** Include (or skip) every frame on the holder, or of the file. */
   function includeAll(keep: boolean) {
-    const all = source === 'holder' ? frames : view !== 'holder' && file?.frames.length ? file.frames : files;
+    const all = source === 'holder' ? frames : file?.frames.length ? file.frames : files;
     for (const f of all) f.keep = keep;
   }
   /** How many includeAll would reach, and how many are included. */
   const includeCount = $derived.by(() => {
-    const all: { keep: boolean }[] =
-      source === 'holder' ? frames : view !== 'holder' && file?.frames.length ? file.frames : files;
+    const all: { keep: boolean }[] = source === 'holder' ? frames : file?.frames.length ? file.frames : files;
     return { all: all.length, kept: all.filter((f) => f.keep).length };
   });
+
+  /** Add a box of the Format's size: beside the chosen box, as large as
+   *  it (it shows how big a frame is on this scan), or with none, in the
+   *  middle of the film at the Format's size. Inside `area`, the part of
+   *  the picture on screen. Shares of the picture; the strip runs along
+   *  `x`, or along `y` on a standing file. */
+  function placeBox(
+    boxes: { x: number; y: number; w: number; h: number }[],
+    near: { x: number; y: number; w: number; h: number } | undefined,
+    first: { w: number; h: number },
+    alongY: boolean,
+    area: { x: number; y: number; w: number; h: number },
+  ) {
+    const size = near ?? boxes[boxes.length - 1] ?? first;
+    const w = Math.min(size.w, area.w);
+    const h = Math.min(size.h, area.h);
+    const fitX = (x: number) => Math.max(area.x, Math.min(area.x + area.w - w, x));
+    const fitY = (y: number) => Math.max(area.y, Math.min(area.y + area.h - h, y));
+    if (!near && !boxes.length) {
+      return { x: fitX(area.x + area.w / 2 - w / 2), y: fitY(area.y + area.h / 2 - h / 2), w, h };
+    }
+    const ref = near ?? boxes[boxes.length - 1];
+    const free = (x: number, y: number) =>
+      x >= area.x &&
+      y >= area.y &&
+      x + w <= area.x + area.w + 1e-9 &&
+      y + h <= area.y + area.h + 1e-9 &&
+      !boxes.some((b) => x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y);
+    // Along the strip from the chosen box, after it, then before it.
+    const step = (alongY ? h : w) * 1.03;
+    for (let k = 1; k < 40; k++) {
+      for (const d of [k, -k]) {
+        const x = alongY ? ref.x : ref.x + d * step;
+        const y = alongY ? ref.y + d * step : ref.y;
+        if (free(x, y)) return { x, y, w, h };
+      }
+    }
+    // The strip full: over the chosen box, half off it, to move by hand.
+    return { x: fitX(ref.x + w / 2), y: fitY(ref.y + h / 2), w, h };
+  }
+
+  /** The + key on the split page: a new box, chosen. */
+  function addFrame() {
+    if (source === 'holder' && holder) {
+      const across = acrossMm(filmFormat);
+      const px = holder.dpi / 25.4;
+      const first = { w: (across * shapeOf(filmFormat) * px) / holder.width, h: (across * px) / holder.height };
+      const near = frame ?? undefined;
+      const b = placeBox(frames, near, first, false, filmView);
+      frames.push({ ...b, id: nextId++, strip: near?.strip ?? frames[frames.length - 1]?.strip ?? 1, keep: true });
+      currentFrame = frames[frames.length - 1].id;
+    } else if (source === 'files' && file) {
+      const it = file;
+      // No resolution: as tall as most of the strip, the Format's shape.
+      const { width: W, height: H } = it.info;
+      const short = Math.min(W, H) * 0.9;
+      const along = short * shapeOf(filmFormat);
+      const first = tall ? { w: short / W, h: along / H } : { w: along / W, h: short / H };
+      const b = placeBox(it.frames, part ?? undefined, first, tall, { x: 0, y: 0, w: 1, h: 1 });
+      it.frames.push({ ...b, id: nextId++, strip: 1, keep: true });
+      currentPart = it.frames[it.frames.length - 1].id;
+    }
+  }
 
   function deleteFrame() {
     if (!frame) return;
@@ -1185,7 +1258,6 @@
   let frameUrl = $state<string | null>(null);
   /** The shown render itself, for its histogram. */
   let frameBlob = $state.raw<Blob | null>(null);
-  let negativeUrl = $state<string | null>(null);
   let rendering = $state(false);
   /** What the shown frame's conversion used: its base and channel ends. */
   let used = $state<Used | null>(null);
@@ -1252,17 +1324,15 @@
       });
     } else if (source === 'files' && file && shownSettings) {
       const id = file.info.id;
-      // A frame of the file, in the Frame view; else the whole file. With
-      // its boxes on it, the file shows unturned, as the holder does.
+      // A frame of the file, on Frame; else the whole file. With its boxes
+      // on it (its split page), at its own Turn: lying down as it opened,
+      // and turning with Turn.
       const p = view === 'frame' ? part : null;
       const area = p ? api.areaOf(p) : null;
       const s = $state.snapshot(shownSettings);
-      if (onFileBoxes) {
-        s.turns = 0;
-        s.flip = false;
-      }
+      if (onFileBoxes) s.flip = false;
       const roll = fileRollOf(shownSettings);
-      const key = `d${id}:${p ? p.id : onFileBoxes ? 'boxes' : ''}`;
+      const key = `d${id}:${p ? p.id : onFileBoxes ? `boxes${s.turns}` : ''}`;
       shownKey = key;
       schedule(async () => {
         const r = await api.render(id, s, negative, roll, area);
@@ -1278,46 +1348,6 @@
       used = null;
     }
   });
-
-  // The negative, for the side-by-side view: rendered when it is on and
-  // the negative isn't the current one. It depends only on the box, the
-  // turn and how the file stores light.
-  const scheduleNegative = queue(() => {});
-  let negativeFor = '';
-  const negativeSig = $derived(
-    source === 'holder' && frame && shownSettings
-      ? JSON.stringify(['f', frame.id, frame.x, frame.y, frame.w, frame.h, shownSettings.turns, shownSettings.flip])
-      : source === 'files' && file && shownSettings
-        ? JSON.stringify([
-            'd',
-            file.info.id,
-            view === 'frame' && part ? api.areaOf(part) : null,
-            shownSettings.turns,
-            shownSettings.flip,
-            shownSettings.conversion.source_gamma,
-          ])
-        : null,
-  );
-  $effect(() => {
-    const sig = negativeSig;
-    if (!sig || mode !== 'both' || sig === negativeFor) return;
-    const box = frame && source === 'holder' ? $state.snapshot(frame) : null;
-    const s = $state.snapshot(shownSettings!);
-    const id = file?.info.id;
-    const area = source === 'files' && view === 'frame' && part ? api.areaOf(part) : null;
-    // A gamma-encoded file's Original is its own pixels; a linear one's,
-    // as the eye would see it.
-    const own = !box && s.conversion.source_gamma !== 1;
-    if (own) s.conversion.film = 'as-is';
-    scheduleNegative(async () => {
-      const r = box ? await api.renderFrame(box, s, true, []) : await api.render(id!, s, !own, [], area);
-      if (negativeSig !== sig) return;
-      negativeUrl = swap(negativeUrl, r.blob);
-      negativeFor = sig;
-    });
-  });
-  /** The negative, when it is the shown frame's. */
-  const currentNegative = $derived(negativeUrl && negativeFor === negativeSig ? negativeUrl : null);
 
   // The default look, while the picture is held: the same film, base, turn
   // and Balance, with the look's settings (Density, Contrast, C/M/Y, the
@@ -1368,12 +1398,12 @@
   /** The default look, when it is the shown frame's. */
   const currentDefault = $derived(defaultUrl && defaultFor === defaultSig ? defaultUrl : null);
 
-  // The Holder and Strip views show every frame as its positive, in place
+  // The holder's split page shows every frame as its positive, in place
   // (the contact render), whenever the boxes or their settings change.
   let contactUrl = $state<string | null>(null);
   let contactSerial = 0;
   $effect(() => {
-    if (source !== 'holder' || !holder || view === 'frame' || showNegative || scan?.job) return;
+    if (source !== 'holder' || !holder || view === 'frame' || scan?.job) return;
     const serial = holder.serial;
     const list = frames
       .filter((f) => frameSettings[f.id])
@@ -1385,20 +1415,17 @@
       contactSerial = serial;
     });
   });
-  /** The holder's picture for the Holder and Strip views. */
+  /** The holder's picture for its split page: the contact render once
+   *  there is one, the scan until then. */
   const holderSrc = $derived(
-    holder
-      ? !showNegative && contactUrl && contactSerial === holder.serial
-        ? contactUrl
-        : api.holderImageUrl(holder.serial)
-      : '',
+    holder ? (contactUrl && contactSerial === holder.serial ? contactUrl : api.holderImageUrl(holder.serial)) : '',
   );
 
   // The shown frame's histogram, from its render.
   let hist = $state<Histogram | null>(null);
   $effect(() => {
     const blob = frameBlob;
-    if (!blob || mode === 'original') {
+    if (!blob || asIs) {
       hist = null;
       return;
     }
@@ -1416,7 +1443,7 @@
   let clipUrl = $state<string | null>(null);
   $effect(() => {
     const blob = frameBlob;
-    const on = showClipped && pictureView && mode === 'converted' && !cropping;
+    const on = showClipped && pictureView && !asIs && !cropping;
     untrack(() => {
       if (!on || !blob) {
         if (clipUrl) URL.revokeObjectURL(clipUrl);
@@ -1441,13 +1468,14 @@
       const i = ordered.findIndex((f) => f.id === currentFrame);
       const next = ordered[i + by];
       if (next) currentFrame = next.id;
-    } else if (view === 'frame' && file) {
+    } else if (view === 'frame' && file?.frames.length) {
       // The frames of the shown file.
       const list = partsOf(file);
       const next = list[list.findIndex((f) => f.id === currentPart) + by];
       if (next) currentPart = next.id;
     } else {
-      // The File view: the file before or after in its folder.
+      // The file's page, or a file that is one picture: the file before
+      // or after in its folder.
       stepFile(by < 0 ? prevFile : nextFile);
     }
   }
@@ -1455,7 +1483,7 @@
   /** Whether there is a frame before and after the one shown, for the
    *  arrows on its edges (a file's own neighbours are in the caption box). */
   const neighbours = $derived.by(() => {
-    if (source === 'files' && view !== 'frame') return { prev: false, next: false };
+    if (source === 'files' && (view === 'split' || !file?.frames.length)) return { prev: false, next: false };
     const list = source === 'holder' ? ordered.map((f) => f.id) : file ? partsOf(file).map((f) => f.id) : [];
     const i = list.indexOf((source === 'holder' ? currentFrame : currentPart) ?? -1);
     return { prev: i > 0, next: i >= 0 && i < list.length - 1 };
@@ -1485,23 +1513,22 @@
     if (mod || e.altKey || t.closest('input')) return;
     const onHolder = source === 'holder' && frame;
     // A frame of an open file, chosen on it or shown.
-    const onPart = source === 'files' && view !== 'holder' && !!part;
+    const onPart = source === 'files' && !!part;
     if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
-    else if (e.key === '1') setView('holder');
-    else if (e.key === '2') setView('strip');
-    else if (e.key === '3') setView('frame');
+    else if (e.key === '1') setView('split');
+    else if (e.key === '2') setView('frame');
     else if (e.key === 'o') openDialog.show();
     else if (e.key === 'p' && source === 'holder') void startPreview();
-    else if (e.key === 'n') setMode(mode === 'original' ? 'converted' : 'original');
     else if (e.key === 'b') picking = !picking;
+    else if (e.key === 'a' && (holderSplit || onFileBoxes)) addFrame();
     else if (e.key === 'z' && view === 'frame') zoomFrame?.toggleZoom();
     else if (e.key === 'r') rotate(1);
     else if (e.key === 'R') rotate(-1);
     else if (e.key === 'k' && includeTarget) setKeep(true);
     else if (e.key === 'K' && (holder || files.length)) includeAll(true);
     else if (e.key === 'X' && (holder || files.length)) includeAll(false);
-    else if (e.key === 'l' && (onHolder || onPart)) lock = !lock;
+    else if (e.key === 'l' && cropping) lock = !lock;
     else if (e.key === 'x' && includeTarget) setKeep(false);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && onPart) deletePart();
     else if (e.key === 'c' && onHolder) cropping ? (cropping = false) : startCrop();
@@ -1534,7 +1561,7 @@
       if (scan?.error) return { line: scan.error, bad: true };
       if (failure) return { line: failure, bad: true };
       if (notice) return { line: notice, bad: false };
-      return { line: holder ? `${frames.length} frames, ${kept} to scan` : '', bad: false };
+      return { line: holder ? `${frames.length} frame${frames.length === 1 ? '' : 's'}, ${kept} to scan` : '', bad: false };
     }
     if (opening > 0) return { line: 'Reading the file...', bad: false };
     if (failure) return { line: failure, bad: true };
@@ -1558,13 +1585,13 @@
 
   const shownLabel = $derived(
     source === 'holder'
-      ? view === 'holder'
-        ? 'Holder'
-        : view === 'strip' && stripNo !== null
-          ? `Strip ${stripNo}`
-          : frame
-            ? `Frame ${label(frame, frames, reversed)}`
-            : ''
+      ? view === 'split'
+        ? scopeStrip !== null
+          ? `Strip ${scopeStrip}`
+          : 'Holder'
+        : frame
+          ? `Frame ${label(frame, frames, reversed)}`
+          : ''
       : file
         ? view === 'frame' && part
           ? `${file.info.name}, frame ${partsOf(file).indexOf(part) + 1}`
@@ -1572,9 +1599,14 @@
         : '',
   );
 
-  /** The deck turns the picture where there is one (the Frame view, a file
-   *  not cut into frames); elsewhere Adjust keeps its Turn row. */
-  const deckTurns = $derived(view === 'frame' || (source === 'files' && view === 'strip' && !!file && !file.frames.length));
+  /** The holder's split page: Adjust edits the roll, or one strip chosen
+   *  by the tabs at its top (when there is more than one). */
+  const holderSplit = $derived(source === 'holder' && view === 'split' && !!holder);
+  const tabs = $derived(holderSplit && strips.length > 1);
+
+  /** Previous and next file, in the caption box: a file's page, except
+   *  among the frames cut from it (they have their own, on the frame). */
+  const fileSteps = $derived(source === 'files' && !!file && (view === 'split' || !file.frames.length));
 
   /** The caption box shows, over the stage's top: there is something there. */
   const topped = $derived((source === 'holder' && (!!holder || !!scan?.job)) || (source === 'files' && (!!file || opening > 0)));
@@ -1587,15 +1619,28 @@
         : 'All files'
       : target === 'strip'
         ? source === 'holder'
-          ? `Strip ${frame?.strip ?? ''}`
+          ? `Strip ${scopeStrip ?? ''}`
           : 'This file'
         : source === 'holder' || !file
           ? frame
             ? `Frame ${label(frame, frames, reversed)}`
             : ''
-          : `Frame ${part ? partsOf(file).indexOf(part) + 1 : ''}`,
+          : part
+            ? `Frame ${partsOf(file).indexOf(part) + 1}`
+            : 'This file',
   );
 </script>
+
+<!-- Add's mark: a plus inside four rounded corner marks (Lucide's
+     "scan" corners, as the top bar's Scan key and the icon), so it reads as
+     "add a frame". -->
+{#snippet addMark()}
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"
+    stroke-linecap="round" aria-hidden="true">
+    <path d="M10 16v-3a3 3 0 0 1 3-3h3M32 10h3a3 3 0 0 1 3 3v3M38 32v3a3 3 0 0 1-3 3h-3M16 38h-3a3 3 0 0 1-3-3v-3" />
+    <path d="M24 18v12M18 24h12" stroke-width="2" />
+  </svg>
+{/snippet}
 
 <svelte:window {onkeydown} />
 
@@ -1608,7 +1653,7 @@
     onscan={source === 'files' ? openExport : openSheet}
     onsettings={() => naming.show()}
     onopen={() => openDialog.show()}
-    onscanner={() => setSource('holder')}
+    onscanner={toScanner}
     onpreview={startPreview}
     oncancel={() => api.cancel()}
     busy={!!scan?.job}
@@ -1622,36 +1667,18 @@
     class:grabbing={dragShare !== null}
     style:grid-template-rows={dragRows}
   >
-    <!-- The view bar: which view, where in it, the input, and undo. -->
+    <!-- The view bar: the two pages, and undo. -->
     <nav class="viewbar" aria-label="Views">
       <div class="segmented views">
-        {#if source === 'holder'}
-          <button class:on={view === 'holder'} onclick={() => setView('holder')}
-            title="The whole holder: choose frames, set the roll (1)">Holder</button
-          >
-          <button class:on={view === 'strip'} onclick={() => setView('strip')} disabled={!frame}
-            title="One strip: turn or flip it, set its frames (2)">Strip</button
-          >
-        {:else}
-          <button class:on={view === 'strip'} onclick={() => setView('strip')} disabled={!file}
-            title="The file: the whole picture, or its frames on it (1)">File</button
-          >
-        {/if}
-        <button class:on={view === 'frame'} onclick={() => setView('frame')} disabled={source === 'holder' ? !frame : !part}
-          title={source === 'holder' ? 'One frame: crop and fix it (3)' : 'One frame cut from the file (3)'}>Frame</button
+        <button class:on={view === 'split'} onclick={() => setView('split')} disabled={source === 'files' && !file}
+          title={source === 'holder' ? 'The holder: find, fix and convert the frames (1)' : 'The file: find, fix and convert its frames (1)'}
+          >{source === 'holder' ? 'Holder' : 'File'}</button
+        >
+        <button class:on={view === 'frame'} onclick={() => setView('frame')}
+          disabled={source === 'holder' ? !frame : !file || (file.frames.length > 0 && !part)}
+          title="One frame: adjust it (2)">Frame</button
         >
       </div>
-      {#if view === 'strip' && source === 'holder' && stripNo !== null}
-        <span class="ctx">
-          <button class="icon-btn" onclick={() => stepStrip(-1)} disabled={strips.indexOf(stripNo) <= 0}
-            title="The strip above" aria-label="The strip above"><ChevronLeft size={18} strokeWidth={1.75} /></button
-          >
-          <b>Strip {stripNo}</b><span class="of">&nbsp;of {strips.length}</span>
-          <button class="icon-btn" onclick={() => stepStrip(1)} disabled={strips.indexOf(stripNo) >= strips.length - 1}
-            title="The strip below" aria-label="The strip below"><ChevronRight size={18} strokeWidth={1.75} /></button
-          >
-        </span>
-      {/if}
       <span class="grow"></span>
       <button {@attach tip} class="icon-btn" onclick={undo} disabled={!past.length} title="Undo (Ctrl+Z)" aria-label="Undo"
         ><Undo2 size={20} strokeWidth={1.75} /></button
@@ -1664,14 +1691,13 @@
     <section
       class="stage"
       class:topped
-      class:controlled={topped && !!shownSettings && !cropping}
-      aria-label={view === 'frame' ? 'Frame' : view === 'strip' ? (source === 'holder' ? 'Strip' : 'File') : 'Holder'}
+      aria-label={view === 'frame' ? 'Frame' : source === 'holder' ? 'Holder' : 'File'}
     >
       {#if topped}
         <!-- The caption box: what is shown, then what is going on; a file's
              previous and next in its folder. Over the picture, frosted. -->
-        <div class="caption" class:narrow={!!shownSettings}>
-          {#if source === 'files' && file && view !== 'frame'}
+        <div class="caption">
+          {#if fileSteps}
             <button class="step" onclick={() => stepFile(prevFile)} disabled={!prevFile}
               title={prevFile ? `The file before: ${prevFile.name}` : 'No file before this one'} aria-label="The file before"
               ><ChevronLeft size={16} strokeWidth={1.75} /></button
@@ -1687,32 +1713,16 @@
             <!-- A box removed: Undo beside the words that say so. -->
             <button class="undo" onclick={undo}>Undo</button>
           {/if}
-          {#if source === 'files' && file && view !== 'frame'}
+          {#if fileSteps}
             <button class="step" onclick={() => stepFile(nextFile)} disabled={!nextFile}
               title={nextFile ? `The file after: ${nextFile.name}` : 'No file after this one'} aria-label="The file after"
               ><ChevronRight size={16} strokeWidth={1.75} /></button
             >
           {/if}
         </div>
-        {#if shownSettings && !cropping}
-          <!-- Original | Converted | Both: who converts is the person. -->
-          <div class="segmented over" role="radiogroup" aria-label="Original or converted">
-            <button role="radio" aria-checked={mode === 'original'} class:on={mode === 'original'} onclick={() => setMode('original')}
-              title={source === 'holder' ? 'The scan as it is, not converted (N)' : 'The file as it is (N)'}>Original</button
-            >
-            <button role="radio" aria-checked={mode === 'converted'} class:on={mode === 'converted'} onclick={() => setMode('converted')}
-              title={source === 'holder' ? 'Converted (N)' : 'Convert it, as the Film in Adjust says (N)'}>Converted</button
-            >
-            {#if bothOk}
-              <button role="radio" aria-checked={mode === 'both'} class:on={mode === 'both'} onclick={() => setMode('both')}
-                title="Original and Converted side by side">Both</button
-              >
-            {/if}
-          </div>
-        {/if}
       {/if}
       {#if !pictureView}
-        <!-- The Holder (or Files) and Strip (or File) views. -->
+        <!-- The split page: the holder, or a file cut into frames. -->
         {#if source === 'holder' && scan?.job}
           <div class="fit">
             <LiveScan status={scan} fit="100cqh" areaMm={profile?.film_area_mm} oncancel={() => api.cancel()} />
@@ -1734,7 +1744,9 @@
               height={holder.height}
               bind:frames
               bind:current={currentFrame}
-              view={view === 'strip' ? stripRect : undefined}
+              view={filmView}
+              zoomable
+              resetKey={holder.serial}
               draw
               include
               fit="100cqh"
@@ -1742,58 +1754,40 @@
               {picking}
               {landing}
               {reversed}
-              {lock}
+              lock
               shape={shapeOf(filmFormat)}
               onpick={pickOnHolder}
-              ondelete={deleteFrame}
               onopen={() => setView('frame')}
             />
           </div>
           {#if picking}<p class="hint">Click clear film: between frames, or the rebate</p>{/if}
           <div class="under">
+            <!-- Every frame at once (soft keys: they act rather than hold a
+                 state); each box's badge is its own Include. -->
             <div class="deck keys">
-              {#if view === 'strip'}
-                <!-- A strip's own keys: loaded upside down, or emulsion up. -->
-                <button {@attach tip} class="key" class:on={frame ? stripSettings[frame.strip]?.turns % 4 === 2 : false} onclick={turnStrip}
-                  title="Turn the strip end over end (upside down in the holder)"><RotateCw size={20} strokeWidth={1.75} /></button
-                >
-                <button {@attach tip} class="key" class:on={frame ? stripSettings[frame.strip]?.flip : false} onclick={flipStrip}
-                  title="Flip the strip left to right (emulsion side up)"><FlipHorizontal2 size={20} strokeWidth={1.75} /></button
-                >
-              {:else if frame}
-                <button class="hk include" class:on={frame.keep} onclick={() => setKeep(!frame.keep)} aria-pressed={frame.keep}
-                  title={frame.keep ? 'Included: Scan takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
-                  >Include</button
-                >
-                <!-- Every frame at once: soft keys, as they act rather than hold a state. -->
-                <button class="key text" onclick={() => includeAll(true)} disabled={kept === frames.length}
-                  title="Include every frame (Shift+K)">All</button
-                >
-                <button class="key text" onclick={() => includeAll(false)} disabled={kept === 0}
-                  title="Skip every frame (Shift+X)">None</button
-                >
-              {/if}
-              {#if view === 'holder'}
-                <span class="gap"></span>
-                <button class="key text" onclick={findHolderFrames} disabled={!!scan?.job}
-                  title="Find the frames again, in place of these (for the Format in Adjust)">Find frames</button
-                >
-                <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
-                  title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
-                  >Ratio</button
-                >
-                {#if frame}
-                  <span class="gap"></span>
-                  <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"
-                    ><Trash2 size={20} strokeWidth={1.75} /></button
-                  >
-                {/if}
-              {/if}
+              <button class="key text" onclick={() => includeAll(true)} disabled={kept === frames.length}
+                title="Include every frame (Shift+K)">All</button
+              >
+              <button class="key text" onclick={() => includeAll(false)} disabled={kept === 0}
+                title="Skip every frame (Shift+X)">None</button
+              >
+              <span class="gap"></span>
+              <button class="key text" onclick={findHolderFrames} disabled={!!scan?.job}
+                title="Find the frames again, in place of these (for the Format in Adjust)">Find frames</button
+              >
+              <span class="gap"></span>
+              <button {@attach tip} class="key danger" onclick={deleteFrame} disabled={!frame} title="Remove the chosen box (Delete)"
+                aria-label="Remove the chosen box"><Trash2 size={20} strokeWidth={1.75} /></button
+              >
             </div>
+            <!-- Add, apart from the deck and green: the way to make a box. -->
+            <button {@attach tip} class="key call add" onclick={addFrame} title="Add a frame box, the Format's size (A)"
+              aria-label="Add a frame box">{@render addMark()}</button
+            >
           </div>
         {:else if onFileBoxes && file}
-          <!-- The File view of a file cut into frames: its boxes on it, as
-               on the holder (draw, move, resize, include, remove). -->
+          <!-- A file's split page: its frames on it, as on the holder
+               (draw, move, resize, include, remove). -->
           {#if frameUrl}
             <div class="fit">
               <Boxes
@@ -1802,6 +1796,11 @@
                 height={file.info.height}
                 bind:frames={file.frames}
                 bind:current={currentPart}
+                zoomable
+                resetKey={file.info.id}
+                turns={file.settings.turns}
+                numberTurns={file.rest}
+                reversed={{ 1: endOver(file) }}
                 draw
                 include
                 verb="Export"
@@ -1809,10 +1808,9 @@
                 fit="100cqh"
                 marks={partMarks}
                 {picking}
-                {lock}
+                lock
                 shape={shapeOf(filmFormat)}
                 onpick={pickOnFile}
-                ondelete={deletePart}
                 onopen={() => setView('frame')}
               />
             </div>
@@ -1822,12 +1820,6 @@
           {#if picking}<p class="hint">Click clear film: between frames, or the rebate</p>{/if}
           <div class="under">
             <div class="deck keys">
-              {#if part}
-                <button class="hk include" class:on={part.keep} onclick={() => setKeep(!part.keep)} aria-pressed={part.keep}
-                  title={part.keep ? 'Included: Export takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
-                  >Include</button
-                >
-              {/if}
               <button class="key text" onclick={() => includeAll(true)} disabled={includeCount.kept === includeCount.all}
                 title="Include every frame of the file (Shift+K)">All</button
               >
@@ -1836,17 +1828,15 @@
               >
               <span class="gap"></span>
               <button class="key text" onclick={findFileFrames} title="Find the frames again, in place of these">Find frames</button>
-              <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
-                title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
-                >Ratio</button
+              <span class="gap"></span>
+              <button {@attach tip} class="key danger" onclick={deletePart} disabled={!part} title="Remove the chosen box (Delete)"
+                aria-label="Remove the chosen box"><Trash2 size={20} strokeWidth={1.75} /></button
               >
-              {#if part}
-                <span class="gap"></span>
-                <button {@attach tip} class="key danger" onclick={deletePart} title="Remove this box (Delete)"
-                  ><Trash2 size={20} strokeWidth={1.75} /></button
-                >
-              {/if}
             </div>
+            <!-- Add, apart from the deck and green: the way to make a box. -->
+            <button {@attach tip} class="key call add" onclick={addFrame} title="Add a frame box, the Format's size (A)"
+              aria-label="Add a frame box">{@render addMark()}</button
+            >
           </div>
         {:else}
           <div class="empty">
@@ -1874,8 +1864,9 @@
           {/if}
         </div>
       {:else if shownSettings && (cropping ? holder && frame : frameUrl)}
-        <!-- The Frame view: one frame, as large as fits; or, cropping, its
-             box on the holder. -->
+        <!-- The Frame page: one frame, as large as fits; or, cropping, its
+             box on the holder. (A file that is one picture shows here on
+             its split page too, to find frames in.) -->
         <div class="pic" class:crop={cropping}>
           <!-- Previous and next, on the frame's edges (also the arrow keys,
                and a swipe on a touch screen). Not while cropping. -->
@@ -1904,23 +1895,18 @@
               shape={shapeOf(filmFormat)}
               fit="100cqh"
             />
-          {:else if mode === 'both' && currentNegative}
-            <div class="split">
-              <img src={currentNegative} alt="Original" />
-              <img src={frameUrl} alt="Converted" />
-            </div>
           {:else if frameUrl}
             <!-- The picture, zoomable; held, it shows before the adjustments.
                  Over it, where it clips (from the histogram). -->
             <ZoomFrame
               bind:this={zoomFrame}
               src={frameUrl}
-              held={mode === 'converted' ? currentDefault : null}
+              held={asIs ? null : currentDefault}
               overlay={clipUrl}
               alt={shownLabel}
               {picking}
               reset={source === 'holder' ? currentFrame : `${currentFile}:${view === 'frame' ? currentPart : ''}`}
-              onhold={(on) => (holding = on && mode === 'converted')}
+              onhold={(on) => (holding = on && !asIs)}
               onpick={pickOnFrame}
               onstep={step}
             />
@@ -1929,64 +1915,53 @@
         {#if picking && !cropping}<p class="hint">Click the film base: clear film between frames, or the rebate</p>{/if}
         <div class="under">
           <div class="deck keys">
-            {#if source === 'holder' && frame}
-              <!-- Include is a hardware key (style C): its light is on while
-                   Scan takes the frame. K includes, X skips. -->
-              <button class="hk include" class:on={frame.keep} onclick={() => setKeep(!frame.keep)}
-                title={frame.keep ? 'Included: Scan takes this frame. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
-                aria-pressed={frame.keep}>Include</button
-              >
-              <span class="gap"></span>
-            {:else if source === 'files' && includeTarget}
-              <!-- Export takes the file, or this frame of it. -->
-              <button class="hk include" class:on={includeTarget.keep} onclick={() => setKeep(!includeTarget!.keep)}
-                title={includeTarget.keep ? 'Included: Export takes it. Press to skip it (X)' : 'Skipped. Press to include it (K)'}
-                aria-pressed={includeTarget.keep}>Include</button
-              >
-              <span class="gap"></span>
-            {/if}
-            {#if !cropping}
-              <!-- Turn, a quarter either way, on the picture it turns (R,
-                   Shift+R): the level Adjust edits. -->
-              <button {@attach tip} class="key" onclick={() => rotate(-1)} title="Turn left (Shift+R)" aria-label="Turn left"
-                ><RotateCcw size={20} strokeWidth={1.75} /></button
-              >
-              <button {@attach tip} class="key" onclick={() => rotate(1)} title="Turn right (R)" aria-label="Turn right"
-                ><RotateCw size={20} strokeWidth={1.75} /></button
-              >
-              <span class="gap"></span>
-            {/if}
-            {#if source === 'files' && file && !file.frames.length}
-              <!-- A strip scan: cut it into frames, on it in the File view. -->
+            {#if view === 'split'}
+              <!-- A file that is one picture, on its split page: cut it. -->
               <button class="key text" onclick={findFileFrames} title="Find the frames along this strip, to cut it into pictures"
                 >Find frames</button
               >
-              {#if file.info.project}
+            {:else}
+              {#if includeTarget}
+                <!-- Include is a hardware key (style C): its light is on while
+                     Scan (or Export) takes the frame. K includes, X skips. -->
+                <button class="hk include" class:on={includeTarget.keep} onclick={() => setKeep(!includeTarget!.keep)}
+                  title={includeTarget.keep
+                    ? `Included: ${source === 'holder' ? 'Scan' : 'Export'} takes it. Press to skip it (X)`
+                    : 'Skipped. Press to include it (K)'}
+                  aria-pressed={includeTarget.keep}>Include</button
+                >
+                <span class="gap"></span>
+              {/if}
+              {#if source === 'holder' && frame}
+                {#if cropping}
+                  <!-- Ratio, only while cropping: its light on while resizing
+                       keeps the Format's shape (L). Done ends the crop. -->
+                  <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
+                    title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
+                    >Ratio</button
+                  >
+                  <button class="key text call" onclick={() => (cropping = false)} title="Done cropping (C, Escape)">Done</button>
+                {:else}
+                  <button {@attach tip} class="key" onclick={startCrop} title="Fine-tune the frame's edges (C)"><Crop size={20} strokeWidth={1.75} /></button>
+                {/if}
+                <span class="gap"></span>
+                <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
+              {/if}
+              {#if source === 'files' && file?.info.project}
                 <!-- A project saves over itself, after asking. -->
                 <button {@attach tip} class="key" onclick={askSave} title="Save the project (Ctrl+S)" aria-label="Save the project"
                   ><Save size={20} strokeWidth={1.75} /></button
                 >
               {/if}
-            {/if}
-            {#if source === 'files' && view === 'frame' && part}
-              <button {@attach tip} class="key danger" onclick={deletePart} title="Remove this frame (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
-            {/if}
-            {#if source === 'holder' && frame}
-              <button {@attach tip} class="key" class:on={cropping} onclick={() => (cropping ? (cropping = false) : startCrop())}
-                title="Fine-tune the frame's edges (C)" aria-pressed={cropping}><Crop size={20} strokeWidth={1.75} /></button
-              >
-              <!-- Ratio: a hardware key, its light on while resizing keeps
-                   the frame's shape (L). -->
-              <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
-                title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}>Ratio</button>
-              <span class="gap"></span>
-              <button {@attach tip} class="key danger" onclick={deleteFrame} title="Remove this box (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
+              {#if source === 'files' && part}
+                <button {@attach tip} class="key danger" onclick={deletePart} title="Remove this frame (Delete)"><Trash2 size={20} strokeWidth={1.75} /></button>
+              {/if}
             {/if}
           </div>
         </div>
       {:else}
         <p class="empty">
-          {source === 'holder' ? (holder ? 'Choose a frame in the Holder view' : 'The preview shows here') : file ? 'Rendering...' : 'Open a negative to see it here'}
+          {source === 'holder' ? (holder ? 'Choose a frame on the holder' : 'The preview shows here') : file ? 'Rendering...' : 'Open a negative to see it here'}
         </p>
       {/if}
 
@@ -2012,16 +1987,30 @@
       >
       <div class="panel-body">
         <div class="card">
+          <!-- On the holder's split page, the roll or one strip: tabs when the
+               holder has more than one strip; elsewhere the level's chip. -->
           <div class="head">
             <h2>Adjust</h2>
-            {#if shownSettings || (target === 'roll' && holder)}
+            {#if (shownSettings || holderSplit) && !tabs}
               <span class="scope" class:roll={target === 'roll'}>{scopeLabel}</span>
             {/if}
           </div>
-          {#if shownSettings || (target === 'roll' && holder)}
+          {#if tabs}
+            <div class="segmented scopes" role="radiogroup" aria-label="What Adjust edits">
+              <button role="radio" aria-checked={scopeStrip === null} class:on={scopeStrip === null} onclick={() => (scope = 0)}
+                title="Every strip and frame">Roll</button
+              >
+              {#each strips as n (n)}
+                <button role="radio" aria-checked={scopeStrip === n} class:on={scopeStrip === n} onclick={() => (scope = n)}
+                  title="Strip {n} and its frames: its own film, turn and flip">Strip {n}</button
+                >
+              {/each}
+            </div>
+          {/if}
+          {#if shownSettings || holderSplit}
             {#if target === 'roll'}
               <p class="sub">Every strip and frame; carries to the next holder load</p>
-              <Adjust turn={!deckTurns} bind:settings={rolls.holder} level="roll" {used} {hist} bind:showClipped bind:picking bind:format={filmFormat} />
+              <Adjust bind:settings={rolls.holder} level="roll" {used} {hist} bind:showClipped bind:picking bind:format={filmFormat} />
             {:else if source === 'holder'}
               {@const above = target === 'strip' ? 'the roll' : 'the strip'}
               <p class="sub">
@@ -2035,10 +2024,10 @@
                   {/if}
                 </span>
               </p>
-              {#if target === 'strip' && frame && stripSettings[frame.strip]}
-                <Adjust turn={!deckTurns} bind:settings={stripSettings[frame.strip]} {parent} marks={ownLeaves} level="strip" {used} {hist} bind:showClipped bind:picking />
+              {#if target === 'strip' && scopeStrip !== null && stripSettings[scopeStrip]}
+                <Adjust bind:settings={stripSettings[scopeStrip]} {parent} marks={ownLeaves} level="strip" {used} {hist} bind:showClipped bind:picking />
               {:else if frame}
-                <Adjust turn={!deckTurns} bind:settings={frameSettings[frame.id]} {parent} marks={ownLeaves} level="frame" {used} {hist} bind:showClipped bind:picking />
+                <Adjust bind:settings={frameSettings[frame.id]} {parent} marks={ownLeaves} level="frame" {used} {hist} bind:showClipped bind:picking />
               {/if}
             {:else if target === 'frame' && file && part && file.partSettings[part.id]}
               <p class="sub">
@@ -2050,12 +2039,12 @@
                   {/if}
                 </span>
               </p>
-              <Adjust turn={!deckTurns} bind:settings={file.partSettings[part.id]} {parent} marks={ownLeaves} level="frame" files {used} {hist} bind:showClipped bind:picking />
+              <Adjust bind:settings={file.partSettings[part.id]} {parent} marks={ownLeaves} level="frame" files {used} {hist} bind:showClipped bind:picking />
             {:else if file}
               <!-- The file: the whole of it, or every frame cut from it. Its
-                   Format is the frames' size, for Find frames and Ratio. -->
+                   Format is the frames' size, for Find frames. -->
               <p class="sub">{file.frames.length ? 'The file and its frames' : 'The whole file'}</p>
-              <Adjust turn={!deckTurns}
+              <Adjust
                 bind:settings={file.settings}
                 level="strip"
                 files
@@ -2079,13 +2068,18 @@
 
 <OpenDialog
   bind:this={openDialog}
+  start={scanCfg?.folder}
   onopen={(path) => void openPath(path)}
-  back={source === 'holder' && file ? { name: file.info.name, thumb: api.thumbUrl(file.info.id, file.rev) } : null}
-  onback={() => setSource('files')}
 />
 <AskDialog bind:this={ask} />
 <ScanSheet bind:this={sheet} dpis={profile?.dpis} onstarted={scanStarted} onnaming={() => naming.show()} onsettings={(s) => (scanCfg = s)} />
-<NamingDialog bind:this={naming} onsaved={(s) => sheet.renumber(s)} />
+<NamingDialog
+  bind:this={naming}
+  onsaved={(s) => {
+    scanCfg = s;
+    sheet.renumber(s);
+  }}
+/>
 <SaveDialog bind:this={saveDialog} onsave={saveFile} />
 <ExportSheet bind:this={exportSheet} onstatus={exported} />
 
@@ -2129,15 +2123,6 @@
   }
   .views button:disabled {
     opacity: 0.45;
-  }
-  .ctx {
-    display: flex;
-    align-items: center;
-    white-space: nowrap;
-    font-size: 0.9rem;
-  }
-  .ctx .of {
-    color: var(--fg-dim);
   }
   .grow {
     flex: 1;
@@ -2225,10 +2210,6 @@
     line-height: 1.3;
     pointer-events: none;
   }
-  /* Room for the control at the right. */
-  .caption.narrow {
-    max-width: calc(100% - 290px);
-  }
   .caption .words {
     display: grid;
     min-width: 0;
@@ -2276,42 +2257,10 @@
   .caption .step:disabled {
     opacity: 0.3;
   }
-  .over {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 3;
-    background: var(--glass);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-  }
-  .over button {
-    color: #eee;
-    padding: 4px 10px;
-  }
-  .over button.on {
-    background: rgb(255 255 255 / 0.18);
-  }
-  /* A phone: the control takes the top row, the caption sits under it. */
-  @media (max-width: 599px) {
-    .caption.narrow {
-      top: 52px;
-      max-width: calc(100% - 20px);
-    }
-    .over {
-      left: 10px;
-    }
-  }
-  /* The picture starts below them, so they never cover it. */
+  /* The picture starts below the caption box, so it never covers it. */
   .stage.topped .fit,
   .stage.topped .pic {
     margin-top: 64px;
-  }
-  @media (max-width: 599px) {
-    .stage.controlled .fit,
-    .stage.controlled .pic {
-      margin-top: 104px;
-    }
   }
 
   /* The picture fits the room there is: a size container, so the image
@@ -2351,16 +2300,6 @@
   .nav.next {
     right: 4px;
   }
-  .split {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    align-items: center;
-  }
-  .split img {
-    max-width: 100%;
-    max-height: 100cqh;
-  }
   .hint {
     position: absolute;
     left: 50%;
@@ -2378,7 +2317,15 @@
   .under {
     display: flex;
     justify-content: center;
+    align-items: center;
+    gap: 10px;
     padding: 0 12px 14px;
+  }
+  /* Add, a green key on its own beside the deck, a little larger. */
+  .key.add {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
   }
   /* The soft keys' deck (app.css .deck and .key, photoRx's style B). */
   .keys {
@@ -2410,6 +2357,13 @@
   }
   .key.danger {
     color: var(--label-red);
+  }
+  /* Done, ending a mode (Crop): the accent, so the way out is plain. */
+  .key.call {
+    --key-top: var(--call-top);
+    --key-edge: var(--call-edge);
+    background: var(--accent);
+    color: var(--accent-fg, #1d2021);
   }
   /* A removal's notice, with Undo, above the deck. */
   /* A render under way: a dot in the label pulses (after a moment, so a
@@ -2486,6 +2440,14 @@
   .scope.roll {
     background: color-mix(in srgb, var(--accent) 20%, transparent);
   }
+  /* Roll | Strip 1 | Strip 2, at Adjust's top on the holder's split page. */
+  .scopes {
+    margin: 4px 0 10px;
+  }
+  .scopes button {
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
   .sub {
     display: flex;
     justify-content: space-between;
@@ -2558,9 +2520,6 @@
     .views button {
       min-width: 0;
       padding-inline: 12px;
-    }
-    .ctx .of {
-      display: none;
     }
     /* The sheet's rounded top overlaps the stage by its radius; the keys
        stay clear of it. */

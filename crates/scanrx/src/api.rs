@@ -4,6 +4,7 @@
 //! glitchRx's), kept behaviorally identical: a cookie, or `?token=` once,
 //! which sets the cookie and redirects to the clean URL.
 
+use crate::sync::Grab;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub station: Station,
     /// settings.toml.
     pub settings: Store,
+    /// Heavy work under way: at most HEAVY at once (`heavy`).
+    pub heavy: tokio::sync::Semaphore,
     /// Open's thumbnails (thumbs.rs).
     pub thumbs: Thumbs,
 }
@@ -97,9 +100,30 @@ async fn status() -> Json<Status> {
 
 // ---- Open files ---------------------------------------------------------
 
-/// An error as the browser gets it: a status and one line of text.
+/// An error as the browser gets it: a status and one line of text. A
+/// server error (a bug, not a bad request) goes to the log too.
 fn fail(status: StatusCode, msg: impl Into<String>) -> Response {
-    (status, msg.into()).into_response()
+    let msg = msg.into();
+    if status.is_server_error() {
+        fault!("{status}: {msg}");
+    }
+    (status, msg).into_response()
+}
+
+/// How much heavy work runs at once.
+pub const HEAVY: usize = 2;
+
+/// Run heavy work on a blocking thread: reading a file, rendering,
+/// finding frames, exporting. Each can hold hundreds of MB, so at most
+/// [`HEAVY`] run at once and the rest wait their turn: two devices
+/// dragging sliders on a big strip can't stack renders up past the
+/// memory. (Scans and previews are the scanner's one job, apart.)
+async fn heavy<T: Send + 'static>(
+    st: &Shared,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    let _turn = st.heavy.acquire().await.expect("never closed");
+    tokio::task::spawn_blocking(work).await
 }
 
 fn not_found() -> Response {
@@ -173,9 +197,23 @@ async fn open(State(st): State<Shared>, Json(b): Json<OpenBody>) -> Response {
     if !real.is_file() || !crate::browse::is_openable(&real) {
         return not_found();
     }
-    match tokio::task::spawn_blocking(move || docs::read(&real)).await {
-        Ok(Ok(doc)) => Json(st.docs.add(doc)).into_response(),
-        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+    let t = std::time::Instant::now();
+    let shown = b.path.clone();
+    match heavy(&st, move || docs::read(&real)).await {
+        Ok(Ok(doc)) => {
+            let info = st.docs.add(doc);
+            note!(
+                "opened {shown} ({} x {}) in {:.1} s",
+                info.width,
+                info.height,
+                t.elapsed().as_secs_f64()
+            );
+            Json(info).into_response()
+        }
+        Ok(Err(e)) => {
+            fault!("could not open {shown}: {e:#}");
+            fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"))
+        }
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -288,7 +326,7 @@ async fn render(
     };
     let roll = roll_stats(&st, &b.roll);
     let work = move || docs::render(&doc, &b.render, b.area.as_ref(), roll.as_ref());
-    match tokio::task::spawn_blocking(work).await {
+    match heavy(&st, work).await {
         Ok(Ok((jpg, used))) => render_response(jpg, &used),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -336,7 +374,7 @@ async fn find_frames(
         return not_found();
     };
     let work = move || crate::frames::on_strip(&doc.rgb, doc.pw, doc.ph, b.format, b.positive);
-    match tokio::task::spawn_blocking(work).await {
+    match heavy(&st, work).await {
         Ok(found) => Json(found).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -470,6 +508,27 @@ async fn export_doc(
             render: p.render,
         })
         .collect();
+    // Room for it: the file read whole again, and every picture written.
+    let (w, h) = (doc.width as u64, doc.height as u64);
+    let sizes: Vec<u64> = items
+        .iter()
+        .map(|i| match &i.area {
+            Some(a) => (a.w * w as f64) as u64 * (a.h * h as f64) as u64,
+            None => w * h,
+        })
+        .collect();
+    let mut needs = crate::room::Needs::of(&sizes, dest.output, dest.format);
+    needs.memory += w * h * crate::room::PIXEL;
+    if let Err(why) = needs.check(&dest.folder) {
+        return fail(StatusCode::INSUFFICIENT_STORAGE, why);
+    }
+    let shown = format!(
+        "{} ({} pictures) into {}",
+        doc.name,
+        items.len(),
+        dest.folder.display()
+    );
+    let t = std::time::Instant::now();
     let work = move || {
         let mut files = Vec::new();
         let r = docs::export(
@@ -482,7 +541,17 @@ async fn export_doc(
         );
         (r, files)
     };
-    match tokio::task::spawn_blocking(work).await {
+    let result = heavy(&st, work).await;
+    match &result {
+        Ok((Ok(()), files)) => note!(
+            "exported {shown} in {:.0} s: {}",
+            t.elapsed().as_secs_f64(),
+            files.join(", ")
+        ),
+        Ok((Err(e), _)) => fault!("export of {shown} failed: {e:#}"),
+        Err(_) => {}
+    }
+    match result {
         Ok((Ok(()), files)) => Json(Written { files }).into_response(),
         Ok((Err(e), files)) if !files.is_empty() => fail(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -508,7 +577,7 @@ async fn save(State(st): State<Shared>, Path(id): Path<u64>, Json(b): Json<DocRe
     }
     let roll = roll_stats(&st, &b.roll);
     let work = move || docs::save_project(&doc, &b.render, roll.as_ref());
-    match tokio::task::spawn_blocking(work).await {
+    match heavy(&st, work).await {
         Ok(Ok(new)) => Json(st.docs.put(id, new)).into_response(),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -548,7 +617,7 @@ async fn profile() -> Json<&'static crate::profile::Profile> {
 
 /// The scanner's job, progress and last error, for the page to poll.
 async fn scanner(State(st): State<Shared>) -> Json<crate::holder::Status> {
-    Json(st.station.status.lock().unwrap().clone())
+    Json(st.station.status.grab().clone())
 }
 
 /// Start a preview of the film holder; 409 while the scanner is busy.
@@ -557,7 +626,7 @@ async fn preview(State(st): State<Shared>) -> Response {
         return fail(StatusCode::CONFLICT, e.to_string());
     }
     // Frame finding looks for frames of the roll's format.
-    let format = st.settings.current.lock().unwrap().film_format;
+    let format = st.settings.current.grab().film_format;
     tokio::task::spawn_blocking(move || st.station.preview(format));
     StatusCode::ACCEPTED.into_response()
 }
@@ -593,7 +662,7 @@ struct ScanFrame {
 /// Scan the frames and write them: 202, or an error before the lamp
 /// moves (no preview, a bad folder or name, a file already there).
 async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
-    if st.station.holder.lock().unwrap().is_none() {
+    if st.station.holder.grab().is_none() {
         return fail(StatusCode::CONFLICT, "Preview the holder first.");
     }
     if b.frames.is_empty() {
@@ -613,7 +682,7 @@ async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
         folder,
         output,
         format,
-        dpi: st.settings.current.lock().unwrap().dpi,
+        dpi: st.settings.current.grab().dpi,
         frames: b
             .frames
             .into_iter()
@@ -627,6 +696,12 @@ async fn scan(State(st): State<Shared>, Json(b): Json<ScanBody>) -> Response {
             })
             .collect(),
     };
+    // Room for it on the disk and in memory, before the lamp moves.
+    if let Some(needs) = st.station.needs(&job)
+        && let Err(why) = needs.check(&job.folder)
+    {
+        return fail(StatusCode::INSUFFICIENT_STORAGE, why);
+    }
     if let Err(e) = st.station.begin("scan") {
         return fail(StatusCode::CONFLICT, e.to_string());
     }
@@ -644,7 +719,7 @@ async fn cancel(State(st): State<Shared>) -> StatusCode {
 
 /// The running scan so far, as the eye sees it: a JPEG, 404 when none.
 async fn live(State(st): State<Shared>) -> Response {
-    let jpg = st.station.live.lock().unwrap().as_ref().map(|l| l.jpeg());
+    let jpg = st.station.live.grab().as_ref().map(|l| l.jpeg());
     match jpg {
         Some(Ok(bytes)) => jpeg_response(bytes),
         Some(Err(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")),
@@ -663,7 +738,7 @@ struct HolderInfo {
 }
 
 fn current_holder(st: &Shared) -> Option<Arc<crate::holder::Holder>> {
-    st.station.holder.lock().unwrap().clone()
+    st.station.holder.grab().clone()
 }
 
 /// The last preview: its size, the frames found and the film base.
@@ -706,8 +781,7 @@ async fn holder_render(State(st): State<Shared>, Json(b): Json<FrameRender>) -> 
     let Some(h) = current_holder(&st) else {
         return not_found();
     };
-    match tokio::task::spawn_blocking(move || h.render(&b.area, &b.render, b.strip, &b.roll)).await
-    {
+    match heavy(&st, move || h.render(&b.area, &b.render, b.strip, &b.roll)).await {
         Ok(Ok((jpg, used))) => render_response(jpg, &used),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -724,7 +798,7 @@ async fn holder_contact(State(st): State<Shared>, Json(b): Json<ContactBody>) ->
     let Some(h) = current_holder(&st) else {
         return not_found();
     };
-    match tokio::task::spawn_blocking(move || h.contact(&b.frames)).await {
+    match heavy(&st, move || h.contact(&b.frames)).await {
         Ok(Ok(jpg)) => jpeg_response(jpg),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -745,7 +819,7 @@ async fn holder_frames(State(st): State<Shared>, Json(b): Json<HolderFramesBody>
         return not_found();
     };
     let work = move || crate::frames::detect(&h.rgb, h.width, h.height, h.dpi, b.format);
-    match tokio::task::spawn_blocking(work).await {
+    match heavy(&st, work).await {
         Ok(found) => Json(found).into_response(),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -762,7 +836,7 @@ async fn holder_base(State(st): State<Shared>, Json(b): Json<BaseBody>) -> Respo
 }
 
 async fn settings(State(st): State<Shared>) -> Json<Settings> {
-    Json(st.settings.current.lock().unwrap().clone())
+    Json(st.settings.current.grab().clone())
 }
 
 async fn save_settings(State(st): State<Shared>, Json(s): Json<Settings>) -> Response {
@@ -937,7 +1011,7 @@ mod tests {
     fn app(token: Option<&str>) -> Router {
         router(Arc::new(AppState {
             token: token.map(str::to_string),
-            cookie: token_cookie(4343),
+            cookie: token_cookie(7676),
             places: Places::default(),
             docs: Docs::default(),
             station: Station::new(Box::new(crate::scanner::Scanimage::new(
@@ -945,6 +1019,7 @@ mod tests {
             ))),
             settings: Store::open(&std::env::temp_dir().join("scanrx-test-none")).unwrap(),
             thumbs: Thumbs::default(),
+            heavy: tokio::sync::Semaphore::new(HEAVY),
         }))
     }
 
@@ -1005,7 +1080,7 @@ mod tests {
         assert_eq!(res.status(), StatusCode::SEE_OTHER);
         assert_eq!(res.headers()[header::LOCATION], "/");
         let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
-        assert!(cookie.starts_with("scanrx_token_4343=s3cret;"));
+        assert!(cookie.starts_with("scanrx_token_7676=s3cret;"));
         assert!(cookie.contains("HttpOnly"));
         // A wrong one doesn't.
         let res = get(app(Some("s3cret")), "/api/status?token=nope", &[]).await;
@@ -1017,7 +1092,7 @@ mod tests {
         let res = get(
             app(Some("s3cret")),
             "/api/status",
-            &[("cookie", "other=1; scanrx_token_4343=s3cret")],
+            &[("cookie", "other=1; scanrx_token_7676=s3cret")],
         )
         .await;
         assert_eq!(res.status(), StatusCode::OK);

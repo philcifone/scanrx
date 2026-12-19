@@ -136,10 +136,8 @@ fn pack<W: Write + Seek>(out: W, c: &Contents) -> Result<W> {
     let deflated = base.compression_method(CompressionMethod::Deflated);
     // A TIFF over 4 GB needs zip64; flag only those, so ordinary projects
     // stay readable by the oldest unzip tools.
-    let big = |n: usize| stored.large_file(n as u64 >= u32::MAX as u64);
+    let big = |n: u64| stored.large_file(n >= u32::MAX as u64);
 
-    let negative = tiff(c.negative)?;
-    let positive = tiff(c.positive)?;
     let preview = preview(c.positive)?;
 
     let mut z = ZipWriter::new(out);
@@ -151,16 +149,30 @@ fn pack<W: Write + Seek>(out: W, c: &Contents) -> Result<W> {
     z.write_all(toml::to_string(c.sidecar)?.as_bytes())?;
     // Pictures are stored: they read back faster, and a 16-bit scan's
     // noise hardly compresses.
-    z.start_file("negative.tif", big(negative.len()))?;
-    z.write_all(&negative)?;
-    z.start_file("positive.tif", big(positive.len()))?;
-    z.write_all(&positive)?;
+    for (name, img) in [("negative.tif", c.negative), ("positive.tif", c.positive)] {
+        match img {
+            // 16 bits, as a scan always is: streamed in, never whole in
+            // memory as a file (tiffw.rs).
+            DynamicImage::ImageRgb16(px) => {
+                z.start_file(name, big(crate::tiffw::size(px.width(), px.height())))?;
+                crate::tiffw::write(&mut z, px.width(), px.height(), px.as_raw())
+                    .with_context(|| format!("writing {name}"))?;
+            }
+            // Anything else (an 8-bit file's negative): small, made whole.
+            _ => {
+                let bytes = tiff(img)?;
+                z.start_file(name, big(bytes.len() as u64))?;
+                z.write_all(&bytes)?;
+            }
+        }
+    }
     z.start_file("preview.jpg", stored)?;
     z.write_all(&preview)?;
     Ok(z.finish()?)
 }
 
-/// A 16-bit TIFF in memory (the encoder needs to seek, a zip entry can't).
+/// A TIFF in memory (the encoder needs to seek, a zip entry can't), for a
+/// picture that isn't 16-bit RGB.
 fn tiff(img: &DynamicImage) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     img.write_with_encoder(image::codecs::tiff::TiffEncoder::new(&mut out))

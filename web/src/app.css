@@ -35,6 +35,11 @@
   --key-edge: #d5cbb0;
   --key-ink: #504945;
   --key-pick: #79740e;
+  /* The accent key (+, Done): its own edge, the accent darker, and a faint
+     top light. A paper key's white top and cream edge, under olive, look
+     pasted on. */
+  --call-top: rgb(255 255 255 / 0.18);
+  --call-edge: #57530a;
   --bar: rgb(251 247 236 / 0.82);
   --glass: rgb(40 40 40 / 0.55); /* controls floating on a photo */
   color-scheme: light;
@@ -65,6 +70,8 @@
     --key-edge: #1d2021;
     --key-ink: #d5c4a1;
     --key-pick: #fff;
+    --call-top: rgb(255 255 255 / 0.07);
+    --call-edge: #1d2021;
     color-scheme: dark;
   }
 }
@@ -92,6 +99,8 @@
   --key-edge: #1d2021;
   --key-ink: #d5c4a1;
   --key-pick: #fff;
+  --call-top: rgb(255 255 255 / 0.07);
+  --call-edge: #1d2021;
   color-scheme: dark;
 }
 

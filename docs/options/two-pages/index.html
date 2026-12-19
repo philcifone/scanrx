@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: two pages, options</title>
+<style>
+/* Static mock for the options round on two pages (docs/briefs/two-pages.md).
+   Not app code. Styles from docs/options/files/. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08); --fill-strong: rgb(235 219 178 / 0.16);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --yellow: #fabd2f; --stage: #262626;
+  --key: #3c3836; --key-top: rgb(255 255 255 / .06); --key-edge: #1d2021; --key-ink: #ebdbb2; --deck: #32302f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+code { font-size: .88em; }
+
+/* ---- The page around the mocks (not part of the proposal) ---- */
+header, .why, .qs { max-width: 1180px; padding: 0 16px; }
+header h1 { font: 1.6rem 'Young Serif'; margin: 18px 0 4px; }
+header p, .why { color: var(--fg-dim); font-size: .93rem; }
+.why b, header b { color: var(--fg); }
+.why ul { margin: 6px 0 0; padding-left: 18px; }
+section { border-top: 1px dashed var(--line); padding: 14px 0 24px; }
+section h2 { font: 1.25rem 'Young Serif'; margin: 0 0 4px; padding: 0 16px; }
+.row { display: flex; gap: 22px; flex-wrap: wrap; padding: 12px 16px 0; align-items: flex-start; }
+figure { margin: 0; display: grid; gap: 8px; width: 340px; max-width: 100%; }
+figcaption { font-size: .88rem; color: var(--fg-dim); }
+figcaption b { color: var(--fg); font-size: .95rem; }
+.rec { color: var(--accent); font-weight: 600; }
+
+/* The flow at the top. */
+.flow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 16px 0; font-size: .92rem; }
+.flow span { padding: 6px 12px; border-radius: 10px; background: var(--fill); }
+.flow span.pg { background: var(--fill-strong); font-weight: 600; }
+.flow i { color: var(--fg-dim); font-style: normal; }
+
+/* ---- The audit ---- */
+table.audit { margin: 10px 16px 0; border-collapse: collapse; max-width: 1150px; font-size: .9rem; }
+.audit th { text-align: left; color: var(--fg-dim); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.audit td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.audit td:first-child { white-space: nowrap; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dot.r { background: var(--red); } .dot.y { background: var(--yellow); } .dot.g { background: var(--accent); }
+.audit .st { white-space: nowrap; color: var(--fg-dim); }
+.audit .st.done { color: var(--accent); }
+.shots { display: flex; gap: 14px; flex-wrap: wrap; padding: 14px 16px 0; }
+.shots figure { width: 230px; }
+.shots img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+.shots figure.wide { width: 360px; }
+
+/* ---- A phone ---- */
+.phone { width: 340px; max-width: 100%; height: 690px; border-radius: 26px; border: 1px solid var(--line); overflow: hidden;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); background: var(--bg); position: relative; }
+.phone.nobar { grid-template-rows: auto minmax(0, 1fr) auto; }
+.bar { display: flex; align-items: center; gap: 2px; background: #282828; border-bottom: 1px solid var(--line); height: 44px; position: relative; z-index: 2; }
+.name { background: #1d2021; color: #d5c4a1; font: 1.05rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 16px 4px 12px;
+  border-radius: 0 0 20px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); flex: none; }
+.grow { flex: 1; }
+.ib { color: var(--accent); display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; }
+.ib.plain { color: var(--fg); }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); display: flex; align-items: center; gap: 6px; padding: 0 12px 4px 18px;
+  border-radius: 0 0 0 20px; flex: none; font-weight: 700; font-size: .9rem; }
+.viewbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 12px; border-radius: 7px; min-height: 30px; font-size: .9rem; color: var(--fg-dim); }
+.seg button.on { background: #504945; color: var(--fg); box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.stage { background: var(--stage); margin: 0 10px; border-radius: 14px; position: relative; overflow: hidden; display: grid; place-items: center; min-height: 0; }
+.cap { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 5px 10px 6px; border-radius: 9px; display: flex; align-items: center; gap: 8px;
+  background: rgb(29 32 33 / .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .8rem; line-height: 1.3; z-index: 1; }
+.cap b { font-weight: 600; display: block; white-space: nowrap; }
+.cap span { color: var(--fg-dim); display: block; white-space: nowrap; }
+.cap .back { color: var(--accent); display: flex; align-items: center; font-weight: 600; padding-right: 6px; border-right: 1px solid var(--line); }
+.cap .icons { display: flex; gap: 2px; margin-left: 6px; }
+.cap .icons .ib { width: 28px; height: 28px; color: var(--fg); }
+
+/* The holder or a file, with its boxes, in the holder's own terms (%). */
+.film { position: relative; width: 94%; overflow: visible; }
+.film .clip { position: relative; overflow: hidden; }
+.film .clip > .inner { position: relative; }
+.film img { display: block; width: 100%; }
+.box { position: absolute; border: 2px solid rgb(184 187 38 / .55); border-radius: 2px; }
+.box.cur { border-color: var(--accent); z-index: 1; }
+.box.skip { border-style: dashed; border-color: rgb(235 219 178 / .35); background: rgb(0 0 0 / .5); }
+.box .tag { position: absolute; left: 3px; top: 2px; font-size: .62rem; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; }
+.box .chk { position: absolute; left: 3px; top: 3px; width: 13px; height: 13px; border-radius: 4px; background: var(--accent); }
+.box .tag.withchk { left: 19px; }
+/* 5A: the number badge is the Include toggle. */
+.box .badge { position: absolute; left: 3px; top: 3px; padding: 1px 6px; border-radius: 7px; font-size: .68rem; font-weight: 700; background: var(--accent); color: var(--accent-fg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+.box.skip .badge { background: rgb(29 32 33 / .85); color: var(--fg-dim); text-decoration: line-through; }
+/* 5B: numbers in the gap under the frame, like the film's edge print. */
+.edge { position: absolute; font-size: .62rem; font-weight: 700; color: var(--yellow); transform: translateX(-50%); }
+.h { position: absolute; width: 12px; height: 12px; background: var(--accent); border: 2px solid #1d2021; border-radius: 4px; }
+.h.nw { left: -7px; top: -7px; } .h.ne { right: -7px; top: -7px; } .h.sw { left: -7px; bottom: -7px; } .h.se { right: -7px; bottom: -7px; }
+.del { position: absolute; left: 50%; top: calc(100% + 3px); width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: rgb(29 32 33 / .85);
+  display: grid; place-items: center; color: var(--red); }
+.del svg { width: 12px; height: 12px; }
+.stripchip { position: absolute; left: -2px; transform: translateX(-100%); padding: 1px 6px; border-radius: 7px; font-size: .68rem; font-weight: 700;
+  background: rgb(29 32 33 / .85); color: var(--fg); border: 1px solid var(--line); }
+.stripchip.on { background: var(--fg); color: #1d2021; }
+.pinch { position: absolute; right: 12px; bottom: 74px; font-size: .72rem; color: var(--fg-dim); background: rgb(29 32 33 / .7); padding: 3px 8px; border-radius: 8px; }
+.zoomhint { position: absolute; inset: 0; pointer-events: none; }
+
+/* One frame, as on the Adjust page. */
+.pic { max-width: 90%; max-height: 66%; display: block; border-radius: 2px; }
+.pic.r180 { transform: rotate(180deg); }
+.nav { position: absolute; top: 46%; width: 34px; height: 34px; border-radius: 50%; background: rgb(29 32 33 / .5); display: grid; place-items: center; color: #eee; }
+.nav.l { left: 8px; } .nav.r { right: 8px; }
+
+/* The deck: soft keys (B) and hardware keys (C). */
+.deck { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--deck); box-shadow: inset 0 1px 0 var(--key-top), 0 6px 20px rgb(0 0 0 / .3);
+  border-radius: 14px; padding: 7px; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.deck .gap { width: 4px; }
+.key { display: grid; place-items: center; min-width: 40px; height: 40px; border-radius: 10px; background: var(--key); color: var(--key-ink); padding: 0 10px;
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); flex: none; font-weight: 600; font-size: .85rem; }
+.key.danger { color: var(--red); }
+.key.on { transform: translateY(1px); background: color-mix(in srgb, var(--accent) 16%, var(--key)); }
+.key.call { background: var(--accent); color: var(--accent-fg); display: flex; gap: 2px; }
+.hk { position: relative; min-width: 44px; height: 44px; padding: 8px 8px 0; border-radius: 6px; color: var(--key-ink); font-size: .76rem; font-weight: 600;
+  background: linear-gradient(var(--key-top), transparent 45%), var(--key); box-shadow: 0 4px 0 var(--key-edge), 0 6px 8px rgb(0 0 0 / .22); flex: none; }
+.hk::before { content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 2px; background: rgb(0 0 0 / .22); }
+.hk.on { transform: translateY(2px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / .2); }
+.hk.on::before { background: var(--accent); box-shadow: 0 0 6px 1px var(--accent); }
+
+/* Adjust, its top (the sheet raised a little). */
+.adjust { margin: 8px 0 0; padding: 12px 14px 16px; background: var(--card); border-radius: 16px 16px 0 0; display: grid; gap: 10px; min-height: 200px; align-content: start; }
+.adjust .t { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.adjust h3 { margin: 0; font: 1.1rem 'Young Serif'; }
+.chip { padding: 3px 10px; border-radius: 9px; background: var(--fill); font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.r { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.r .seg button { padding: 3px 9px; font-size: .84rem; }
+.r .keys { display: flex; gap: 6px; }
+.r .keys .key { min-width: 36px; height: 34px; padding: 0 8px; }
+.slider { flex: 1; max-width: 180px; height: 4px; border-radius: 2px; background: var(--fill-strong); position: relative; }
+.slider::after { content: ''; position: absolute; left: var(--v, 50%); top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--fg); }
+.note { color: var(--fg-dim); font-size: .82rem; margin: 0; }
+.mark { outline: 2px dashed var(--yellow); outline-offset: 3px; border-radius: 9px; }
+.menu { position: absolute; right: 14px; top: 96px; background: #3c3836; border-radius: 12px; box-shadow: 0 8px 30px rgb(0 0 0 / .5); padding: 6px; display: grid; z-index: 3; font-size: .88rem; }
+.menu div { padding: 7px 12px; border-radius: 8px; }
+.menu div.on { background: var(--fill-strong); font-weight: 600; }
+
+.qs { margin: 0 16px; max-width: 1150px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 12px; font-size: .92rem; }
+.qs ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.qs small { color: var(--fg-dim); }
+.eng { margin: 10px 16px 0; max-width: 1150px; display: grid; gap: 8px; font-size: .92rem; }
+.eng div { padding: 10px 14px; border-radius: 12px; background: var(--fill); }
+.eng b { color: var(--fg); }
+.eng span { color: var(--fg-dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Two pages: options</h1>
+  <p>For <code>docs/briefs/two-pages.md</code>. Whatever comes in, the work is two steps, and the app should have two pages, not three.
+  Phone size, the case that matters most. Pictures from the app on a sample holder and Phil's strip <code>B1529-01.tif</code>.</p>
+</header>
+<div class="flow">
+  <span>Scan (Preview)</span><i>or</i><span>Open a strip</span><i>&rarr;</i><span class="pg">1. Split and convert</span><i>&rarr;</i><span class="pg">2. Adjust each frame</span><i>&larr;</i><span>Open one frame</span>
+</div>
+
+<!-- ============================================================ -->
+<section>
+  <h2>What I found</h2>
+  <div class="why">Every page at phone and desktop width, by hand and with the code. <span class="dot r"></span>gets in the way, <span class="dot y"></span>rough,
+    <span class="dot g"></span>fixed already (on 7171 after a rebuild).</div>
+  <table class="audit">
+    <tr><th>Finding</th><th>What I propose</th><th>Where</th></tr>
+    <tr><td><span class="dot g"></span>Handles cut off at the film's edge</td><td>Only the film is clipped now; handles and buttons hang into the gray.</td><td class="st done">Fixed</td></tr>
+    <tr><td><span class="dot g"></span>A missed handle draws a new box</td><td>The handle takes a finger-wide press (about 46 px) while looking small, and a press near the chosen box's corner takes the corner, on it or not.</td><td class="st done">Fixed</td></tr>
+    <tr><td><span class="dot g"></span>"Found 1 frame" follows you to the holder</td><td>A file's news is cleared when it closes.</td><td class="st done">Fixed</td></tr>
+    <tr><td><span class="dot r"></span>Three views for two steps</td><td>The Strip view goes; what only it did (a strip's film, turn, flip) moves to Adjust.</td><td class="st">1, 2</td></tr>
+    <tr><td><span class="dot r"></span>The holder is tiny on a phone</td><td>A 35 mm frame is about 50 px wide; the handles cover it. Crop to the film and zoom.</td><td class="st">4</td></tr>
+    <tr><td><span class="dot r"></span>Frames cut from a file are soft</td><td>A file is read once at 1,600 px long, so a frame of a 6-frame strip is about 260 px (a holder frame: about 1,100). Read each frame from the file at the screen's size.</td><td class="st">E1</td></tr>
+    <tr><td><span class="dot r"></span>A mixed holder needs Film per strip</td><td>The sample holder has a B&amp;W strip and a color one; the roll says Color. Only the Strip view can set a strip's film, or turn one loaded upside down (as strip 1 is).</td><td class="st">2</td></tr>
+    <tr><td><span class="dot y"></span>Turn in three places</td><td>Under one picture, in Adjust otherwise, and the Strip view's own keys. Adjust only.</td><td class="st">6</td></tr>
+    <tr><td><span class="dot y"></span>Include, trash and Find frames twice</td><td>The box has a checkbox and the deck an Include key; trash on the box and on the deck; Find frames on three decks.</td><td class="st">5, 6</td></tr>
+    <tr><td><span class="dot y"></span>Ratio on three decks</td><td>Only while cropping; on the split page boxes keep the Format.</td><td class="st">5</td></tr>
+    <tr><td><span class="dot y"></span>Original | Converted | Both</td><td>On a phone it takes a row over the picture, and while previewing the scan's progress lands on top of it. Film "As is" in Adjust instead.</td><td class="st">3</td></tr>
+    <tr><td><span class="dot y"></span>A single frame file is cut into one frame</td><td>One box over the whole picture, then Frame to work on it. Open it on Adjust.</td><td class="st">E2</td></tr>
+    <tr><td><span class="dot y"></span>A wrong Format finds nothing, silently</td><td>Format 6x8 saved, a 35 mm holder: "0 frames", no hint. Try the others and say so. B1529's boxes also came out half a frame off.</td><td class="st">E3</td></tr>
+    <tr><td><span class="dot y"></span>A portrait strip file sits small in the middle</td><td>B1529 stands upright: a third of the stage's width is used. Show it lying down.</td><td class="st">4</td></tr>
+    <tr><td><span class="dot y"></span>The holder's empty end is shown</td><td>The sample's strips fill two thirds of the holder; the rest is white. Crop to the film.</td><td class="st">4</td></tr>
+    <tr><td><span class="dot y"></span>Open starts at home on every page load</td><td>Start in the scan folder, then where you left it.</td><td class="st">E4</td></tr>
+  </table>
+  <div class="shots">
+    <figure><img src="img/now-03-holder-chosen.jpg" alt=""><figcaption><b>The holder on a phone.</b> A chosen box's handles cover the frame.</figcaption></figure>
+    <figure><img src="img/now-preview-overlap.jpg" alt=""><figcaption><b>Previewing.</b> Progress lands on Original | Converted.</figcaption></figure>
+    <figure><img src="img/now-12-file-strip-converted.jpg" alt=""><figcaption><b>A strip file.</b> Upright, small; boxes half a frame off.</figcaption></figure>
+    <figure><img src="img/now-16-file-single.jpg" alt=""><figcaption><b>A single frame.</b> Cut into one frame, still on the split page.</figcaption></figure>
+    <figure class="wide"><img src="img/now-soft-frame.jpg" alt=""><figcaption><b>A frame cut from a file</b>, on a desktop: about 260 px from a 358 MB scan.</figcaption></figure>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>1. Two pages, and getting between them</h2>
+  <div class="why">Holder, Strip, Frame becomes two. On the split page you find, fix and convert the frames as a roll; on Adjust, one frame at a time.
+    Double tap a box to adjust it, in both options.</div>
+  <div class="row" id="q1"></div>
+</section>
+
+<section>
+  <h2>2. A strip's own settings</h2>
+  <div class="why">Today only the Strip view can give one strip its own <b>film</b> (a B&amp;W strip in a color holder), <b>turn</b> it end over end
+    (loaded upside down, which also numbers its frames from the right) or <b>flip</b> it (emulsion up). Without the view, these need a home.</div>
+  <div class="row" id="q2"></div>
+</section>
+
+<section>
+  <h2>3. Converting, without Original | Converted | Both</h2>
+  <div class="why">Who converts stays the person: a file opens as it is. In both options <b>holding the picture</b> still shows it before your adjustments.</div>
+  <div class="row" id="q3"></div>
+</section>
+
+<section>
+  <h2>4. The split page on a phone</h2>
+  <div class="why">Both crop to the film (the holder's empty end goes) and lay a standing strip file down, so it fills the stage. Handles stay their size on screen.</div>
+  <div class="row" id="q4"></div>
+</section>
+
+<section>
+  <h2>5. Drawing, numbering and fixing boxes</h2>
+  <div class="why">Boxes are numbered by <b>where they are</b>, not the order you draw them: strip, then along it ("1-3"), or 1, 2, 3 on a file. Draw out of order and
+    the numbers sort themselves. What's missing is numbers you can read. In both options:
+    <ul>
+      <li><b>On a touch screen, a new box needs a press and hold</b> (about a third of a second) before the drag. A quick swipe never draws. A mouse draws as now.</li>
+      <li><b>Ratio only while cropping.</b> On the split page boxes always keep the Format's shape (lying or standing); in Crop, Ratio (on at first) frees it.</li>
+    </ul></div>
+  <div class="row" id="q5"></div>
+</section>
+
+<section>
+  <h2>6. The decks, with Turn only in Adjust</h2>
+  <div class="why">Each control in one place, next to what it acts on. Find frames only on the split page; Turn only in Adjust; Crop only on Adjust.</div>
+  <div class="row" id="q6"></div>
+</section>
+
+<section>
+  <h2>Engine (no layout to choose, a yes or no each)</h2>
+  <div class="eng">
+    <div><b>E1. Sharp frames from files.</b> <span>Adjust renders a frame cut from a file from the file itself, read for that frame at the screen's size, as the holder does.
+      Server only; Export already reads the whole file. A 358 MB strip: the first frame about a second, then cached.</span></div>
+    <div><b>E2. One frame opens on Adjust.</b> <span>A file where frame finding finds one frame filling it, or a project, opens straight on the Adjust page. Find frames is on
+      the split page if it was a strip after all.</span></div>
+    <div><b>E3. Frame finding says why.</b> <span>Nothing found with the Format: try the others, and the caption box says "Found 8 as 35 mm" with the Format switched (Undo puts
+      it back). And I look into B1529's boxes coming out half a frame off.</span></div>
+    <div><b>E4. Open starts in the scan folder.</b> <span>The first time on a page load; after that where you left it, remembered in the browser.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="qs">
+    <b>To pick</b>
+    <ol>
+      <li>The two pages: <b>1A</b> or <b>1B</b>. And their names: keep <b>Holder</b> (File) and <b>Frame</b>, or something else?
+        <small>My pick: 1A, and the names as they are: they say what's shown, as the rest of the app does.</small></li>
+      <li>A strip's own settings: <b>2A</b>, <b>2B</b> or <b>2C</b>.</li>
+      <li>Converting: <b>3A</b> or <b>3B</b>.</li>
+      <li>The split page on a phone: <b>4A</b> or <b>4B</b>.</li>
+      <li>Numbers: <b>5A</b> or <b>5B</b>. And press-and-hold to draw on touch, and Ratio only in Crop: yes?</li>
+      <li>Decks: <b>6A</b> or <b>6B</b>.</li>
+      <li>Engine: E1 to E4, each yes or no.</li>
+    </ol>
+    <p><small>Slices once picked: (1) two pages, strip settings, converting, decks, numbers; (2) the split page's zoom and crop, press-and-hold;
+      (3) the engine items. Each works on its own.</small></p>
+  </div>
+</section>
+
+<script>
+// Lucide icons (stroke 1.75), inline.
+const P = {
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  open: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+  eye: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.9 12.3a1 1 0 0 0 0-.7 7.5 7.5 0 0 0-13.8 0 1 1 0 0 0 0 .7 7.5 7.5 0 0 0 13.8 0"/>',
+  dl: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
+  chl: '<path d="m15 18-6-6 6-6"/>',
+  chr: '<path d="m9 18 6-6-6-6"/>',
+  ccw: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  cw: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  pipette: '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>',
+  flip: '<path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/>',
+};
+const ic = (n, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${P[n]}</svg>`;
+
+// ---- Pieces of a phone ---------------------------------------------------
+
+/** The top bar: the scanner's page or a file's. */
+function bar(side = 'scanner', count = 8) {
+  const left = side === 'scanner'
+    ? `<span class="ib">${ic('eye')}</span><span class="ib">${ic('open')}</span><span class="ib">${ic('gear')}</span><span class="ib plain">${ic('moon')}</span>`
+    : `<span class="ib plain">${ic('scan')}</span><span class="ib">${ic('open')}</span><span class="ib plain">${ic('moon')}</span>`;
+  const go = side === 'scanner' ? `${ic('scan', 18)} ${count}` : `${ic('dl', 18)} ${count}`;
+  return `<div class="bar"><span class="name">ScanRx</span>${left}<span class="grow"></span><span class="go">${go}</span></div>`;
+}
+
+/** The view bar: two tabs, then undo and redo. */
+function viewbar(tabs, on) {
+  const t = tabs.map((n) => `<button class="${n === on ? 'on' : ''}">${n}</button>`).join('');
+  return `<div class="viewbar"><div class="seg">${t}</div><span class="grow"></span><span class="ib plain" style="opacity:.5">${ic('undo')}</span><span class="ib plain" style="opacity:.35">${ic('redo')}</span></div>`;
+}
+
+// The sample holder's frames, in shares of its picture (1024 by 290).
+const STRIPS = [{ y: 8.3, h: 34.5 }, { y: 61.4, h: 34.5 }];
+const XS = [3.7, 19.7, 35.4, 51.0];
+const W = 14.7;
+
+/** The holder with its boxes. `crop`: show only the film (holder-film.jpg,
+ *  x from 2% to 67% of the holder). `upright`: the film turned a quarter
+ *  clockwise, strips standing (strip 1 on the right). `style`: how boxes
+ *  are marked ('check' today, 'badge' 5A, 'edge' 5B, 'tag' plain). */
+function holder({ crop = false, upright = false, cur = '1-3', style = 'check', skip = [], chips = false, chipOn = null, zoom = 1 } = {}) {
+  const fx = (x) => (crop ? ((x - 2) / 65) * 100 : x);
+  const fw = (w) => (crop ? (w / 65) * 100 : w);
+  let boxes = '';
+  STRIPS.forEach((s, si) => {
+    XS.forEach((x, fi) => {
+      const id = `${si + 1}-${fi + 1}`;
+      const isCur = id === cur, isSkip = skip.includes(id);
+      let inside = '';
+      if (style === 'check') inside = `${isSkip ? '' : '<i class="chk"></i>'}<span class="tag withchk">${id}</span>`;
+      if (style === 'badge') inside = `<span class="badge">${id}</span>`;
+      if (style === 'tag') inside = `<span class="tag">${id}</span>`;
+      if (isCur) inside += '<i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i>' + (style === 'badge' || style === 'edge' ? `<span class="del">${ic('trash')}</span>` : '');
+      // Turned a quarter clockwise: x runs down, y runs right to left.
+      const [l, t, w, h] = upright ? [100 - s.y - s.h, fx(x), s.h, fw(W)] : [fx(x), s.y, fw(W), s.h];
+      boxes += `<div class="box${isCur ? ' cur' : ''}${isSkip ? ' skip' : ''}" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%">${inside}</div>`;
+      // Edge print in the gap between the strips: under strip 1, over strip 2.
+      if (style === 'edge') boxes += `<span class="edge" style="left:${fx(x) + fw(W) / 2}%;top:${si === 0 ? s.y + s.h + 2 : s.y - 9}%">${id}</span>`;
+    });
+    if (chips) boxes += `<span class="stripchip${chipOn === si + 1 ? ' on' : ''}" style="left:${fx(XS[0]) - 0.5}%;top:${s.y + s.h / 2 - 5}%">${si + 1}</span>`;
+  });
+  if (upright) {
+    return `<div class="film" style="width:auto;height:250px;margin-bottom:40px;aspect-ratio:290 / 666"><div class="clip" style="height:100%"><div class="inner" style="height:100%">
+      <img src="img/holder-up.jpg" alt="" style="height:100%;width:100%">${boxes}</div></div></div>`;
+  }
+  return `<div class="film" style="width:${94 * zoom}%"><div class="clip"><div class="inner">
+    <img src="img/${crop ? 'holder-film.jpg' : 'holder.jpg'}" alt="">${boxes}</div></div></div>`;
+}
+
+/** A deck of keys. */
+const deck = (keys) => `<div class="deck">${keys}</div>`;
+const K = {
+  all: '<button class="key">All</button>', none: '<button class="key">None</button>', find: '<button class="key">Find frames</button>',
+  inc: '<button class="hk on">Include</button>', ratio: '<button class="hk on">Ratio</button>',
+  crop: `<button class="key">${ic('crop')}</button>`, cropOn: `<button class="key on">${ic('crop')}</button>`,
+  trash: `<button class="key danger">${ic('trash')}</button>`, gap: '<span class="gap"></span>',
+  ccw: `<button class="key">${ic('ccw')}</button>`, cw: `<button class="key">${ic('cw')}</button>`,
+  adjust: `<button class="key call">Adjust ${ic('chr', 16)}</button>`, done: '<button class="key call">Done</button>',
+};
+
+/** Adjust's top rows. */
+function adjust(scope, rows) {
+  return `<div class="adjust"><div class="t"><h3>Adjust</h3><span class="chip">${scope}</span></div>${rows}</div>`;
+}
+const R = {
+  film: (on = 'Color', opts = ['Color', 'B&W', 'Slide'], mark = false) =>
+    `<div class="r"><span>Film</span><div class="seg${mark ? ' mark' : ''}">${opts.map((o) => `<button class="${o === on ? 'on' : ''}">${o}</button>`).join('')}</div></div>`,
+  turn: (mark = false, flip = false) =>
+    `<div class="r"><span>Turn</span><div class="keys${mark ? ' mark' : ''}"><button class="key">${ic('ccw', 18)}</button><button class="key">${ic('cw', 18)}</button>${flip ? `<button class="key">${ic('flip', 18)}</button>` : ''}</div></div>`,
+  format: '<div class="r"><span>Format</span><span class="chip">35 &#9662;</span></div>',
+  base: `<div class="r"><span>Film base</span><div class="keys"><span class="note" style="align-self:center">Auto</span><button class="key">${ic('pipette', 18)}</button></div></div>`,
+  slider: (n, v = 50) => `<div class="r"><span>${n}</span><span class="slider" style="--v:${v}%"></span></div>`,
+  note: (t) => `<p class="note">${t}</p>`,
+};
+
+/** A whole phone. */
+function phone({ side = 'scanner', count = 8, tabs = null, on = null, cap = '', stage = '', deckKeys = '', adj = '', extra = '' }) {
+  return `<div class="phone${tabs ? '' : ' nobar'}">${bar(side, count)}${tabs ? viewbar(tabs, on) : ''}
+    <div class="stage">${cap}${stage}${deckKeys ? deck(deckKeys) : ''}${extra}</div>${adj}</div>`;
+}
+const cap = (title, line = '', back = '', icons = '') =>
+  `<div class="cap">${back ? `<span class="back">${ic('chl', 16)}${back}</span>` : ''}<div><b>${title}</b>${line ? `<span>${line}</span>` : ''}</div>${icons}</div>`;
+const undoIcons = `<span class="icons"><span class="ib">${ic('undo', 16)}</span><span class="ib" style="opacity:.4">${ic('redo', 16)}</span></span>`;
+
+function fig(id, phoneHtml, title, text, rec = false) {
+  document.getElementById(id).insertAdjacentHTML('beforeend',
+    `<figure>${phoneHtml}<figcaption><b>${title}</b>${rec ? ' <span class="rec">Recommended</span>' : ''}<br>${text}</figcaption></figure>`);
+}
+
+const splitKeys = K.all + K.none + K.gap + K.find;
+const rollRows = R.film() + R.format + R.turn() + R.base;
+
+// ---- 1. Two pages --------------------------------------------------------
+fig('q1', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 8 to scan'), stage: holder({ crop: true, style: 'badge' }),
+  deckKeys: splitKeys, adj: adjust('Roll', rollRows) }),
+  '1A. Two tabs', 'The view bar as today, Strip gone: <b>Holder | Frame</b> (a file: <b>File | Frame</b>). Undo and redo stay at the right. Nothing new to learn.', true);
+fig('q1', phone({ cap: cap('Holder', '8 frames, 8 to scan', '', undoIcons), stage: holder({ crop: true, style: 'badge' }),
+  deckKeys: splitKeys + K.gap + K.adjust, adj: adjust('Roll', rollRows) }),
+  '1B. A step forward and back', 'No view bar: 44 px more picture on a phone. <b>Adjust &rsaquo;</b> on the deck goes in; on the Adjust page the caption box starts with <b>&lsaquo; Holder</b>. Undo and redo move into the caption box.');
+
+// ---- 2. Strip settings ---------------------------------------------------
+const scopeTabs = (on) => `<div class="r"><div class="seg mark">${['Roll', 'Strip 1', 'Strip 2'].map((o) => `<button class="${o === on ? 'on' : ''}">${o}</button>`).join('')}</div></div>`;
+fig('q2', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Strip 1', '4 frames, B&W'), stage: holder({ crop: true, style: 'badge', cur: '' }),
+  deckKeys: splitKeys, adj: `<div class="adjust"><div class="t"><h3>Adjust</h3></div>${scopeTabs('Strip 1')}${R.film('B&W')}${R.turn(false, true)}${R.note('Turn here turns the strip end over end; Flip, emulsion up.')}</div>` }),
+  '2A. Roll | Strip 1 | Strip 2 in Adjust', 'On the split page, Adjust edits the roll or one strip, chosen at its top. A file has one strip: no tabs. Explicit; a segmented control as everywhere else.', true);
+fig('q2', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Strip 1', 'Tap the gray for the roll'), stage: holder({ crop: true, style: 'badge', cur: '', chips: true, chipOn: 1 }),
+  deckKeys: splitKeys, adj: adjust('Strip 1', R.film('B&W') + R.turn(false, true)) }),
+  '2B. Tap the strip\'s number', 'Each strip has its number at its left end; tap it to adjust that strip, tap the gray for the roll. Saves a row, but the control hides in the picture.');
+fig('q2', phone({ tabs: ['Holder', 'Frame'], on: 'Frame', cap: cap('Frame 1-3', '8 frames, 8 to scan'), stage: '<img class="pic" src="img/frame-upside.jpg" alt="">',
+  deckKeys: K.inc + K.gap + K.crop + K.trash, adj: adjust('Frame 1-3', R.film('Color') + R.turn(true)), extra: '<div class="menu"><div>This frame</div><div class="on">Its strip</div><div>Every frame</div></div>' }),
+  '2C. No strip level', 'The split page edits the roll only. On Adjust, changing Film or Turn asks how far it goes: this frame, its strip, every frame. A question on every change.');
+
+// ---- 3. Converting -------------------------------------------------------
+// The strip file, lying down, with the five boxes found.
+const stripFile = `<div class="film"><div class="clip"><div class="inner"><img src="img/file-strip-across.jpg" alt="">${[1, 2, 3, 4, 5]
+  .map((n, i) => `<div class="box${i === 0 ? ' cur' : ''}" style="left:${1.5 + i * 19.6}%;top:6%;width:18.5%;height:88%"><span class="badge">${n}</span>${i === 0 ? '<i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i>' : ''}</div>`).join('')}</div></div></div>`;
+fig('q3', phone({ side: 'file', count: 5, tabs: ['File', 'Frame'], on: 'File', cap: cap('B1529-01.tif', 'Found 5 frames'),
+  stage: stripFile, deckKeys: splitKeys,
+  adj: adjust('This file', R.film('As is', ['As is', 'Color', 'B&W', 'Slide'], true) + R.format + R.turn() + R.note('As is: the file as it is, exported exactly.')) }),
+  '3A. Film: As is | Color | B&amp;W | Slide', 'The Film row gains a first choice. A file starts <b>As is</b>; the holder at the roll\'s film. Nothing over the picture. (Film had "As is" before slice 9.)', true);
+fig('q3', phone({ side: 'file', count: 5, tabs: ['File', 'Frame'], on: 'File', cap: cap('B1529-01.tif', 'Found 5 frames'),
+  stage: stripFile, deckKeys: splitKeys,
+  adj: adjust('This file', `<div class="r"><span>Convert</span><span class="seg mark"><button>Off</button><button class="on">On</button></span></div>` + R.film('B&W') + R.format) }),
+  '3B. A Convert switch', 'A row above Film: off, the file as it is; on, Film below says how. Two controls for one choice.');
+
+// ---- 4. Phone ------------------------------------------------------------
+fig('q4', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 8 to scan'), stage: holder({ crop: true, style: 'badge', zoom: 1.9 }),
+  deckKeys: splitKeys, adj: adjust('Roll', rollRows), extra: '<span class="pinch">Pinch, or double tap: 1 strip</span>' }),
+  '4A. Crop to the film, and zoom', 'Pinch, a double tap and a drag, as on Adjust (ZoomFrame\'s gestures, reused). A double tap fills the stage with the strip under it: the old Strip view, as a zoom.', true);
+fig('q4', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 8 to scan'),
+  stage: holder({ crop: true, upright: true, style: 'badge' }),
+  deckKeys: splitKeys, adj: adjust('Roll', rollRows) }),
+  '4B. The holder stands up on a phone', 'In portrait the strips run top to bottom, side by side (strip 1 on the right): frames about twice as large with no zoom. But the holder no longer lies as it does in the scanner, and the pictures stand sideways.');
+
+// ---- 5. Numbers ----------------------------------------------------------
+fig('q5', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 7 to scan'), stage: holder({ crop: true, style: 'badge', skip: ['2-2'], zoom: 1.9 }),
+  deckKeys: splitKeys, adj: adjust('Roll', rollRows) }),
+  '5A. The number is the Include toggle', 'A badge in the box\'s corner, "1-3", green while Scan takes the frame; tap it to skip (gray, struck, the box dashed). One control where there were two (design rule 1: a badge that shows a state changes it).', true);
+fig('q5', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 7 to scan'), stage: holder({ crop: true, style: 'edge', skip: ['2-2'], zoom: 1.9 }),
+  deckKeys: splitKeys, adj: adjust('Roll', rollRows) }),
+  '5B. Numbers in the gap, like edge print', 'Numbers sit in the gap under each frame, in the film\'s edge-print yellow; the box stays clean. Include stays a checkbox (here: tap the box\'s corner). Needs a gap: a strip its frames fill has none.');
+
+// ---- 6. Decks ------------------------------------------------------------
+fig('q6', phone({ tabs: ['Holder', 'Frame'], on: 'Frame', cap: cap('Frame 2-2', '8 frames, 8 to scan'), stage: `<img class="pic" src="img/frame.jpg" alt=""><span class="nav l">${ic('chl')}</span><span class="nav r">${ic('chr')}</span>`,
+  deckKeys: K.inc + K.gap + K.crop + K.gap + K.trash, adj: adjust('Frame 2-2', R.film() + R.turn(true) + R.base) }),
+  '6A. One key, one place', 'Split page: <b>All, None, Find frames</b>; the box carries its badge and trash. Adjust page: <b>Include, Crop, trash</b>; while cropping, <b>Ratio</b> and <b>Done</b> take Crop\'s place. Turn only in Adjust.', true);
+fig('q6', phone({ tabs: ['Holder', 'Frame'], on: 'Holder', cap: cap('Holder', '8 frames, 8 to scan'), stage: holder({ crop: true, style: 'badge', zoom: 1.9 }).replace(/<span class="del">.*?<\/span>/, ''),
+  deckKeys: splitKeys + K.gap + K.trash, adj: adjust('Roll', rollRows) }),
+  '6B. Trash on the deck only', 'As 6A, but the chosen box carries no trash button: the deck\'s removes it. Cleaner boxes on a phone; the trash further from the box.');
+</script>
+</body>
+</html>

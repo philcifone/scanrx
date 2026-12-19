@@ -1,4 +1,7 @@
-<!-- Naming settings (SPEC 6), kept in settings.toml: the sheet's strips and
+<!-- Settings, kept in settings.toml: whether frames are found by
+     themselves, after a preview and as a file opens (Auto, a hardware key:
+     off, the holder starts with no boxes, a file opens whole, and the + key
+     adds boxes), and naming (SPEC 6): the sheet's strips and
      frames as ranges (a 35 mm sleeve page: strips 1-7, frames 1-5), and the
      sheet strip the next holder load starts at. A sheet then scans in
      sequential batches: each load takes the next strips; after the last
@@ -18,6 +21,7 @@
   let frames = $state('');
   let next = $state(1);
   let prefix = $state('');
+  let auto = $state(true);
   let error = $state<string | null>(null);
 
   export async function show() {
@@ -25,6 +29,7 @@
     settings = await api.scanSettings();
     ({ strips, frames, prefix } = settings);
     next = settings.next_strip;
+    auto = settings.auto_find;
     dialog.showModal();
   }
 
@@ -35,7 +40,7 @@
   async function save() {
     if (!settings || !ok) return;
     try {
-      const s = await api.saveScanSettings({ ...settings, strips, frames, next_strip: next, prefix: prefix.trim() });
+      const s = await api.saveScanSettings({ ...settings, strips, frames, next_strip: next, prefix: prefix.trim(), auto_find: auto });
       dialog.close();
       onsaved(s);
     } catch (e) {
@@ -47,10 +52,17 @@
 <dialog bind:this={dialog} aria-labelledby="naming-title">
   <div class="head">
     <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><X size={20} strokeWidth={1.75} /></button>
-    <h2 id="naming-title">Naming</h2>
+    <h2 id="naming-title">Settings</h2>
     <button class="button primary" onclick={save} disabled={!ok}>Save</button>
   </div>
   <div class="body">
+    <h3>Frames</h3>
+    <div class="row">
+      <span>Find frames after a preview, and as a file opens</span>
+      <button class="hk" class:on={auto} aria-pressed={auto} onclick={() => (auto = !auto)}>Auto</button>
+    </div>
+    <p class="dim">Off, a preview starts with no boxes and a file opens whole: add boxes with +, or press Find frames.</p>
+    <h3>Naming</h3>
     <p class="dim">
       A frame's name is the prefix, the sheet's strip and the frame along it: {prefix.trim() || 'MB1068'}-{next}-{fr?.[0] ?? 1}.
     </p>
@@ -95,6 +107,17 @@
     padding: var(--pad);
     display: grid;
     gap: 12px;
+  }
+  h3 {
+    margin: 4px 0 0;
+    font-size: 0.95rem;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.9rem;
   }
   label {
     display: grid;

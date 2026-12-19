@@ -10,6 +10,16 @@
 //! copied from photoRx's `crates/photorx/src/main.rs`; read that before
 //! changing a copied piece.
 
+/// A line of the server's log (SPEC 3.1, Log): stderr, kept by journald
+/// when ScanRx runs as a service, which adds the time. `note!` for what
+/// happened, `fault!` for what failed.
+macro_rules! note {
+    ($($t:tt)*) => { eprintln!("scanrx: {}", format_args!($($t)*)) };
+}
+macro_rules! fault {
+    ($($t:tt)*) => { eprintln!("scanrx: error: {}", format_args!($($t)*)) };
+}
+
 mod api;
 mod assets;
 mod browse;
@@ -19,10 +29,14 @@ mod frames;
 mod holder;
 mod profile;
 mod project;
+mod room;
 mod scanner;
 mod settings;
 mod source;
+mod spool;
+mod sync;
 mod thumbs;
+mod tiffw;
 
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
@@ -58,7 +72,7 @@ struct ServeArgs {
     #[arg(long, default_value = "127.0.0.1")]
     host: IpAddr,
     /// Port to listen on.
-    #[arg(long, default_value_t = 4343)]
+    #[arg(long, default_value_t = 7676)]
     port: u16,
     /// The data folder: settings and the desktop app's token. Default:
     /// $XDG_DATA_HOME/scanrx, or ~/.local/share/scanrx.
@@ -110,8 +124,10 @@ fn serve(args: ServeArgs) -> Result<()> {
                 dpi: args.fake_scan_dpi,
             }),
             None => Box::new(scanner::Scanimage::new(profile::ACTIVE)),
-        }),
+        })
+        .spooling(spool::default_dir()),
         settings: settings::Store::open(&data)?,
+        heavy: tokio::sync::Semaphore::new(api::HEAVY),
         thumbs: thumbs::default_dir()
             .map(thumbs::Thumbs::in_dir)
             .unwrap_or_default(),

@@ -18,6 +18,10 @@
 //! A stretch as wide as two or more frames, whose gap was too faint to
 //! find, is split evenly. The gaps also give each strip's **film base**:
 //! their median color.
+//!
+//! 120 film takes another way for steps 3 and 4 (`by_base`): its gaps
+//! are anything from 1 mm to 15, so a gap is a column of flat film base,
+//! and each picture between gaps becomes a frame the Format's length.
 
 use serde::{Deserialize, Serialize};
 
@@ -169,38 +173,16 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32, format: Format
             continue;
         }
 
-        // 3. Gaps: smoothed over about 1 mm, well above the film's median.
-        let r = (mm / 2.0).max(1.0) as usize;
-        let smooth: Vec<f64> = (fx0..fx1)
-            .map(|x| {
-                let (a, b) = (x.saturating_sub(r).max(fx0), (x + r + 1).min(fx1));
-                col[a..b].iter().sum::<f64>() / (b - a) as f64
-            })
-            .collect();
-        let mut sorted = smooth.clone();
-        sorted.sort_by(|a, b| a.total_cmp(b));
-        let median = sorted[sorted.len() / 2];
-        let top = sorted[sorted.len() * 99 / 100];
-        let line = median + (top - median) * 0.5;
-        let mut gaps: Vec<(usize, usize)> = Vec::new();
-        let mut g = None;
-        for (i, &v) in smooth.iter().enumerate() {
-            let x = fx0 + i;
-            // A gap only between frames: not hugging the film's ends.
-            let margin = (mm * 3.0) as usize;
-            let inside = x > fx0 + margin && x + margin < fx1;
-            match (v > line && inside, g) {
-                (true, None) => g = Some(x),
-                (false, Some(s)) => {
-                    gaps.push((s, x));
-                    g = None;
-                }
-                _ => {}
-            }
-        }
-        // A real gap is narrow (under 4 mm on 35 mm film): a wide bright
-        // run is a light frame, not unexposed film.
-        gaps.retain(|&(a, b)| ((b - a) as f64) < gap_most_mm * mm && b > a);
+        // 3. Gaps, and 4. the frames between them. 120 film by its base
+        // (below); 35 mm and sheets by the brightest columns.
+        let (spans, gaps) = if matches!(format, Format::Mm35 | Format::F45) {
+            let gaps = bright_gaps(&col, fx0, fx1, mm, gap_most_mm);
+            let spans = cut_spans(fx0, fx1, &gaps, frame_mm * mm, gap_mm * mm);
+            (spans, gaps)
+        } else {
+            let rows = (y0 + (y1 - y0) / 10, y1 - (y1 - y0) / 10);
+            by_base(&at, (fx0, fx1), rows, frame_mm * mm, gap_mm * mm, mm)
+        };
 
         // This strip's film base: the median color of its gaps.
         let mut px: Vec<[u16; 3]> = Vec::new();
@@ -214,8 +196,6 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32, format: Format
         }
         bases.push(median_color(&px));
 
-        // 4. Frames between the edges.
-        let spans = cut_spans(fx0, fx1, &gaps, frame_mm * mm, gap_mm * mm);
         // A hair in from each edge, so no gap or holder shows.
         let inset = (mm * 0.3) as usize;
         for (a, b) in spans {
@@ -232,6 +212,152 @@ pub fn detect(rgb: &[u16], width: usize, height: usize, dpi: u32, format: Format
     }
 
     Found { frames, bases }
+}
+
+/// 35 mm gaps (step 3): the unexposed film between frames is the clearest
+/// part of a negative, so runs of columns well above the film's median
+/// brightness (`col`, smoothed over about 1 mm), not hugging its ends, and
+/// narrower than `gap_most_mm`.
+fn bright_gaps(col: &[f64], fx0: usize, fx1: usize, mm: f64, gap_most_mm: f64) -> Vec<Span> {
+    let r = (mm / 2.0).max(1.0) as usize;
+    let smooth: Vec<f64> = (fx0..fx1)
+        .map(|x| {
+            let (a, b) = (x.saturating_sub(r).max(fx0), (x + r + 1).min(fx1));
+            col[a..b].iter().sum::<f64>() / (b - a) as f64
+        })
+        .collect();
+    let mut sorted = smooth.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let median = sorted[sorted.len() / 2];
+    let top = sorted[sorted.len() * 99 / 100];
+    let line = median + (top - median) * 0.5;
+    let mut gaps: Vec<Span> = Vec::new();
+    let mut g = None;
+    for (i, &v) in smooth.iter().enumerate() {
+        let x = fx0 + i;
+        // A gap only between frames: not hugging the film's ends.
+        let margin = (mm * 3.0) as usize;
+        let inside = x > fx0 + margin && x + margin < fx1;
+        match (v > line && inside, g) {
+            (true, None) => g = Some(x),
+            (false, Some(s)) => {
+                gaps.push((s, x));
+                g = None;
+            }
+            _ => {}
+        }
+    }
+    // A real gap is narrow (under 4 mm on 35 mm film): a wide bright run
+    // is a light frame, not unexposed film.
+    gaps.retain(|&(a, b)| ((b - a) as f64) < gap_most_mm * mm && b > a);
+    gaps
+}
+
+/// 120 frames (steps 3 and 4) along the film from `film.0` to `film.1`,
+/// looked at over the rows `rows`; `at` is a sample's linear brightness.
+///
+/// 120 cameras space their frames unevenly, and a gap can be 1 mm or 15,
+/// so no rhythm is assumed. Unexposed film is the film base, flat and the
+/// same everywhere: a column is a gap when nearly all its samples are the
+/// base's brightness (the brightest level the film holds, short of the
+/// lamp). The runs of other columns are pictures. Each becomes a frame
+/// `frame` long, the Format's: a run about that long with a sharp edge at
+/// each end is the frame as it is; a shorter one is a picture whose edge
+/// fades into a shadow (as clear as the base on a negative), so the frame
+/// starts at its sharp edge; a run as long as two or more frames is split
+/// evenly. Returns the frames and the gaps (whose color is the base).
+fn by_base(
+    at: &impl Fn(usize, usize) -> f64,
+    film: Span,
+    rows: Span,
+    frame: f64,
+    gap: f64,
+    mm: f64,
+) -> (Vec<Span>, Vec<Span>) {
+    let ((fx0, fx1), (ry0, ry1)) = (film, rows);
+    if fx1 <= fx0 || ry1 <= ry0 {
+        return (vec![], vec![]);
+    }
+    // Gamma-encoded, so a step means the same in the shadows and the base.
+    let enc = |x: usize, y: usize| at(x, y).powf(1.0 / 2.2);
+    let n = (ry1 - ry0) as f64;
+    let mut means: Vec<f64> = (fx0..fx1)
+        .map(|x| (ry0..ry1).map(|y| enc(x, y)).sum::<f64>() / n)
+        .collect();
+    means.sort_by(|a, b| a.total_cmp(b));
+    let base = means[means.len() * 95 / 100];
+    if base < 0.05 {
+        return (vec![], vec![]);
+    }
+    // Each column's share of samples at the base, within 4%.
+    let near = base * 0.04;
+    let flat: Vec<f64> = (fx0..fx1)
+        .map(|x| {
+            (ry0..ry1)
+                .filter(|&y| (enc(x, y) - base).abs() < near)
+                .count() as f64
+                / n
+        })
+        .collect();
+    let is_gap = |x: usize| flat[x - fx0] > 0.9;
+
+    // Runs of picture columns, and of gap columns.
+    let (mut runs, mut gaps): (Vec<Span>, Vec<Span>) = (vec![], vec![]);
+    let mut start = fx0;
+    for x in fx0 + 1..=fx1 {
+        if x == fx1 || is_gap(x) != is_gap(start) {
+            if is_gap(start) {
+                gaps.push((start, x));
+            } else {
+                runs.push((start, x));
+            }
+            start = x;
+        }
+    }
+
+    // How sharp a run's edge is: the share of non-base samples in the
+    // half millimeter inside it. A frame's edge is a straight line, the
+    // full height; a shadow fades out a sample at a time.
+    let e = ((mm * 0.5) as usize).max(2);
+    let sharp = |a: usize, b: usize| {
+        let (a, b) = (a.max(fx0), b.min(fx1));
+        1.0 - flat[a - fx0..b - fx0].iter().sum::<f64>() / (b - a).max(1) as f64
+    };
+    let len = frame.round() as usize;
+    let mut frames: Vec<Span> = Vec::new();
+    for (a, b) in runs {
+        let l = (b - a) as f64;
+        // Specks, marks on the leader.
+        if l < frame * 0.3 {
+            continue;
+        }
+        let k = ((l + gap) / (frame + gap)).round().max(1.0) as usize;
+        let mut put = |s: usize| {
+            // On the film, after the frame before.
+            let s = s.max(frames.last().map_or(fx0, |f| f.1));
+            let s = s.min(fx1.saturating_sub(len)).max(fx0);
+            frames.push((s, (s + len).min(fx1)));
+        };
+        if k >= 2 {
+            // Two or more frames, their gaps too faint to see: evenly.
+            let step = (l - frame).max(0.0) / (k - 1) as f64;
+            for i in 0..k {
+                put(a + (step * i as f64) as usize);
+            }
+            continue;
+        }
+        let (lead, trail) = (sharp(a, a + e), sharp(b.saturating_sub(e), b));
+        if lead >= 0.5 && trail >= 0.5 && l > frame * 0.85 && l < frame * 1.15 {
+            // The frame as it is.
+            let s = a.max(frames.last().map_or(fx0, |f| f.1));
+            frames.push((s, b));
+        } else if lead >= trail {
+            put(a);
+        } else {
+            put(b.saturating_sub(len));
+        }
+    }
+    (frames, gaps)
 }
 
 /// Frames along a stretch of film from `fx0` to `fx1` with `gaps` found
@@ -364,36 +490,163 @@ pub fn on_strip(
     let top = sorted[sorted.len() * 99 / 100];
     let line = median + (top - median) * 0.5;
 
-    // The pitch: where the strip best repeats itself, within 30% of the
-    // guess either way. Slow changes (the pictures themselves) are taken
-    // out first, so the narrow gaps carry the rhythm.
     let pitch0 = want + gap;
+
+    // First, the gaps as film with nothing on it: the same from edge to
+    // edge across the strip, where a picture varies. This holds whatever
+    // the film's polarity, and where a sky is as bright as the gaps (a
+    // scan cropped to the pictures, its gaps a millimeter wide).
+    let (k0, k1) = (wide / 10, wide - wide / 10);
+    let n = (k1 - k0).max(1) as f64;
+    // As the eye sees it (gamma-encoded): in linear light the bright
+    // parts would outweigh the rest.
+    let eye = |i: usize, j: usize| at(i, j).powf(1.0 / 2.2);
+    let spread: Vec<f64> = (0..len)
+        .map(|i| {
+            let m = (k0..k1).map(|j| eye(i, j)).sum::<f64>() / n;
+            ((k0..k1).map(|j| (eye(i, j) - m).powi(2)).sum::<f64>() / n).sqrt()
+        })
+        .collect();
+    let spread: Vec<f64> = (0..len)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(len));
+            spread[a..b].iter().sum::<f64>() / (b - a) as f64
+        })
+        .collect();
+    let px_mm0 = want / format.along_mm();
+    let spans = if let Some((gaps, w, g)) = uniform_gaps(&spread, pitch0, gap_most_mm * px_mm0) {
+        want = w;
+        cut_spans(0, len, &gaps, want, g)
+    } else {
+        by_brightness(
+            &smooth, line, len, wide, pitch0, &mut want, &mut gap, format,
+        )
+    };
+    spans_to_frames(&spans, len, wide, want, pic_across, format, across_h)
+}
+
+/// A stretch along a strip, start and end, in pixels.
+type Span = (usize, usize);
+
+/// The pitch at which a profile along a strip best repeats itself, within
+/// 30% of the guess either way, with how well. Slow changes (the pictures
+/// themselves) are taken out first, so the narrow gaps carry the rhythm.
+fn rhythm(profile: &[f64], pitch0: f64) -> Option<(usize, f64)> {
+    let len = profile.len();
     let w = ((pitch0 / 4.0) as usize).max(1);
     let detail: Vec<f64> = (0..len)
         .map(|i| {
             let (a, b) = (i.saturating_sub(w), (i + w + 1).min(len));
-            smooth[i] - smooth[a..b].iter().sum::<f64>() / (b - a) as f64
+            profile[i] - profile[a..b].iter().sum::<f64>() / (b - a) as f64
         })
         .collect();
     let (lo, hi) = (
         (pitch0 * 0.7) as usize,
         ((pitch0 * 1.3) as usize).min(len / 2),
     );
-    let best = (lo.max(1)..=hi)
+    (lo.max(1)..=hi)
         .map(|lag| {
             let n = len - lag;
             let c = (0..n).map(|i| detail[i] * detail[i + lag]).sum::<f64>() / n as f64;
             (lag, c)
         })
-        .max_by(|a, b| a.1.total_cmp(&b.1));
-    if let Some((lag, c)) = best
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The gaps along a strip from how evenly each place spreads across it
+/// (`spread`, low on bare film): the pitch (within 30% of the guess) and
+/// phase whose places, a pitch apart, are the most even on average; then
+/// each gap is found near its place (120 cameras space frames less
+/// evenly). Kept only when the gaps are clearly more even than the strip
+/// as a whole; returns the gaps, a frame's length and a gap's width.
+fn uniform_gaps(spread: &[f64], pitch0: f64, gap_most: f64) -> Option<(Vec<Span>, f64, f64)> {
+    let len = spread.len();
+    let (lo, hi) = (
+        ((pitch0 * 0.7) as usize).max(8),
+        ((pitch0 * 1.3) as usize).min(len / 2),
+    );
+    if lo > hi {
+        return None;
+    }
+    // Every pitch and phase: the mean spread at its places, a pitch apart.
+    let (lag, phase, _) = (lo..=hi)
+        .flat_map(|lag| (0..lag).map(move |ph| (lag, ph)))
+        .map(|(lag, ph)| {
+            let (sum, k) = (ph..len)
+                .step_by(lag)
+                .fold((0.0, 0usize), |(s, k), i| (s + spread[i], k + 1));
+            (lag, ph, sum / k as f64)
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))?;
+    let p = lag as f64;
+    let mut sorted = spread.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let median = sorted[len / 2];
+    // Pictures as even across as bare film (a drawing, a test strip): no
+    // telling the gaps this way.
+    if median < 1e-3 {
+        return None;
+    }
+    // Each gap near its place: the least spread within 6% of a pitch,
+    // then as wide as the spread stays close to that around it. The
+    // film's ends are no gaps.
+    let reach = (p * 0.06) as usize;
+    let margin = (p * 0.15) as usize;
+    let mut gaps = Vec::new();
+    let mut lows = Vec::new();
+    let mut place = phase;
+    while place < len {
+        let (a, b) = (place.saturating_sub(reach), (place + reach + 1).min(len));
+        let c = (a..b).min_by(|&i, &j| spread[i].total_cmp(&spread[j]))?;
+        if c > margin && c + margin < len {
+            // A sky beside a gap is nearly as even as the gap: only the
+            // least spread is taken in.
+            let edge = spread[c] + (median - spread[c]) * 0.25;
+            let (mut g0, mut g1) = (c, c + 1);
+            while g0 > 0 && spread[g0 - 1] < edge && ((g1 - g0) as f64) < gap_most {
+                g0 -= 1;
+            }
+            while g1 < len && spread[g1] < edge && ((g1 - g0) as f64) < gap_most {
+                g1 += 1;
+            }
+            gaps.push((g0, g1));
+            lows.push(spread[c]);
+        }
+        place += lag;
+    }
+    let mean = lows.iter().sum::<f64>() / lows.len().max(1) as f64;
+    if gaps.is_empty() || mean > median * 0.5 {
+        return None;
+    }
+    let mut widths: Vec<f64> = gaps.iter().map(|&(a, b)| (b - a) as f64).collect();
+    widths.sort_by(|a, b| a.total_cmp(b));
+    let gap = widths[widths.len() / 2];
+    Some((gaps, p - gap, gap))
+}
+
+/// The frames' spans along a strip from its brightest runs: a negative's
+/// gaps are its clearest film, a positive's its darkest (taken as
+/// brightness turned over). Sets `want` and `gap` to what the strip shows.
+#[allow(clippy::too_many_arguments)]
+fn by_brightness(
+    smooth: &[f64],
+    line: f64,
+    len: usize,
+    wide: usize,
+    pitch0: f64,
+    want: &mut f64,
+    gap: &mut f64,
+    format: Format,
+) -> Vec<(usize, usize)> {
+    let (_, gap_most_mm) = format.gaps_mm();
+    if let Some((lag, c)) = rhythm(smooth, pitch0)
         && c > 0.0
     {
         let scale = lag as f64 / pitch0;
-        want *= scale;
-        gap *= scale;
+        *want *= scale;
+        *gap *= scale;
     }
-    let px_mm = want / format.along_mm();
+    let px_mm = *want / format.along_mm();
 
     let margin = wide / 10;
     let mut gaps: Vec<(usize, usize)> = Vec::new();
@@ -419,21 +672,33 @@ pub fn on_strip(
         let step = steps[steps.len() / 2];
         let mut widths: Vec<f64> = gaps.iter().map(|&(a, b)| (b - a) as f64).collect();
         widths.sort_by(|a, b| a.total_cmp(b));
-        let pitch = want + gap;
+        let pitch = *want + *gap;
         if step > pitch * 0.7 && step < pitch * 1.4 {
-            gap = widths[widths.len() / 2];
-            want = step - gap;
+            *gap = widths[widths.len() / 2];
+            *want = step - *gap;
         }
     }
 
-    let spans = cut_spans(0, len, &gaps, want, gap);
-    // Across: the picture's share of the strip, centered.
+    cut_spans(0, len, &gaps, *want, *gap)
+}
+
+/// Frames from spans along a strip: across, the picture's share of the
+/// strip, centered.
+fn spans_to_frames(
+    spans: &[(usize, usize)],
+    len: usize,
+    wide: usize,
+    want: f64,
+    pic_across: f64,
+    format: Format,
+    across_h: bool,
+) -> Vec<Frame> {
     let shape = pic_across / format.along_mm();
     let fw = (want * shape).min(wide as f64);
     let c0 = (wide as f64 - fw) / 2.0;
     spans
-        .into_iter()
-        .map(|(a, b)| {
+        .iter()
+        .map(|&(a, b)| {
             let (along0, along_n) = (a as f64 / len as f64, (b - a) as f64 / len as f64);
             let (across0, across_n) = (c0 / wide as f64, fw / wide as f64);
             if across_h {
@@ -548,6 +813,31 @@ mod tests {
         }
     }
 
+    /// A real preview: one strip of 6x8 negatives in the 120 holder, at
+    /// 100 dpi (as the eye sees it, so back to linear). Frame 2's far end
+    /// is shadow, as clear as the base, and the gap between is 11 mm.
+    #[test]
+    fn finds_6x8_frames_on_a_real_120_preview() {
+        let shown = include_bytes!("../tests/fixtures/holder-120-6x8.jpg");
+        let img = image::load_from_memory(shown).unwrap().to_rgb8();
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let rgb: Vec<u16> = img
+            .as_raw()
+            .iter()
+            .map(|&v| ((v as f64 / 255.0).powf(2.2) * 65535.0) as u16)
+            .collect();
+        let found = detect(&rgb, w, h, 100, Format::F68);
+        let mm = |share: f64| share * w as f64 / (100.0 / 25.4);
+        let at: Vec<(f64, f64)> = found.frames.iter().map(|f| (mm(f.x), mm(f.w))).collect();
+        assert_eq!(at.len(), 2, "{at:?}");
+        // The pictures start about 23.0 and 109.6 mm in, 76 mm long.
+        for ((x, l), want) in at.iter().zip([23.0, 109.6]) {
+            assert!((x - want).abs() < 1.5, "a frame at {x} mm, not {want}");
+            assert!((73.0..78.0).contains(l), "{l} mm long");
+        }
+        assert!(found.bases[0].is_some());
+    }
+
     #[test]
     fn finds_each_frame_and_the_base() {
         let (rgb, w, h) = holder(400, [4, 3]);
@@ -641,6 +931,45 @@ mod tests {
             }
         }
         (rgb, w, h)
+    }
+
+    #[test]
+    fn finds_frames_cut_close_with_skies_as_bright_as_the_gaps() {
+        // A 35 mm strip scanned cropped to the pictures (24.5 mm across),
+        // 4 frames 36 mm long with 1 mm gaps, as bright as each frame's
+        // sky (its upper part); the gaps are bare film, even across.
+        let px_mm = 12.0;
+        let (len, wide) = (
+            ((4.0 * 37.0 + 0.5) * px_mm) as usize,
+            (24.5 * px_mm) as usize,
+        );
+        let bright = 50000u16;
+        let mut rgb = vec![0u16; len * wide * 3];
+        for y in 0..wide {
+            for x in 0..len {
+                let along = x as f64 / px_mm - 0.5;
+                let into = along.rem_euclid(37.0);
+                let v = if along < 0.0 || into >= 36.0 {
+                    bright
+                } else if (y as f64) < wide as f64 * 0.4 {
+                    // Sky: as bright as the gaps, a little grain.
+                    bright - ((x * 7 + y * 13) % 5) as u16 * 300
+                } else {
+                    // The ground: texture, darker.
+                    (9000 + ((x / 5 + y / 3) % 7) * 2500) as u16
+                };
+                rgb[(y * len + x) * 3..][..3].copy_from_slice(&[v, v, v]);
+            }
+        }
+        for positive in [false, true] {
+            let found = on_strip(&rgb, len, wide, Format::Mm35, positive);
+            assert_eq!(found.len(), 4, "positive {positive}: {found:?}");
+            // The third frame starts 74.5 mm in (0.5 + 2 * 37).
+            let mm = found[2].x * len as f64 / px_mm;
+            assert!((73.5..75.5).contains(&mm), "starts at {mm} mm");
+            // Across, it fills the strip: the scan holds only the pictures.
+            assert!(found[2].h > 0.9, "across {}", found[2].h);
+        }
     }
 
     #[test]

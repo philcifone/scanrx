@@ -30,3 +30,14 @@ web-dev:
 # The options-round mockups on :5180 (0.0.0.0).
 mockups round="main-screen":
     cd docs/options/{{round}} && python -m http.server 5180 --bind 0.0.0.0
+
+# Then `systemctl --user enable --now scanrx.service`; the token is in
+# ~/.local/share/scanrx/token.
+# Install for daily use: the binary in ~/.local/bin, a token and the systemd user service (not started).
+install: build-all
+    install -Dm755 target/release/scanrx ~/.local/bin/scanrx
+    install -d -m700 ~/.local/share/scanrx
+    [ -s ~/.local/share/scanrx/token ] || (umask 077 && head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > ~/.local/share/scanrx/token)
+    install -Dm644 packaging/systemd/scanrx.service ~/.config/systemd/user/scanrx.service
+    systemctl --user daemon-reload
+    @echo "installed; start it with: systemctl --user enable --now scanrx.service"

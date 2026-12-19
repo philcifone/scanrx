@@ -10,12 +10,27 @@ Where things stand: `ROADMAP.md`.
 | `SPEC.md` | how ScanRx behaves now: invariants, formats, API, GUI | when behavior changes; no log, dates or names |
 | `ROADMAP.md` | slices with their status, ideas, items for photoRx | when plans change or a slice moves |
 | `docs/briefs/`, `docs/options/` | feature briefs, options rounds and mockups | while a feature is designed |
+| `docs/vault-sync.md` | how the docs sync with the Obsidian vault | when the sync changes |
 | `VOCAB.md` | terms, for Phil | **only when Phil asks** |
 
 Search big docs (`grep -n`) and read only the section you need. One fact, one
 place; nothing in memory that a doc holds.
 
 Precedence: this file, then `~/.claude/design.md`, then `~/.claude/CLAUDE.md`.
+
+## The vault sync
+
+The docs are synced two-way with Phil's Obsidian vault by Unison (a
+systemd user timer, every minute): README, CLAUDE, SPEC, ROADMAP,
+CHANGELOG, VOCAB and `docs/` (not `docs/options/`). His edits land here as
+uncommitted changes: before committing, check `git status` for doc edits
+you didn't make and commit them alone, as `docs: Phil's edits from the
+vault`. At the start of doc work, check it is running:
+`systemctl --user is-failed docs-sync.service` printing `failed` means a
+file changed on both sides and is not syncing (which, in
+`~/.local/state/docs-sync/problems`); tell Phil, or merge the two copies if
+he asks. The script, unit and timer are glitchRx's: don't change them from
+here. More: `docs/vault-sync.md`.
 
 ## The family
 
@@ -64,7 +79,7 @@ formats; one owner for the scanner.
 ## Dev servers
 
 - One server for Phil: **7171** (`just serve`), on 0.0.0.0 with the dev token in
-  `data/token`. The app's default port is 4343. Frontend dev server on 5176.
+  `data/token`. The app's port is 7676 (`serve`, the service, the desktop app). Frontend dev server on 5176.
   Check for a running one first, and give the LAN URL (192.168.1.239).
 - Mockup server (options rounds): 5180, from `docs/options/<round>/`.
 

@@ -204,8 +204,9 @@ pub struct Made<'a> {
     pub sidecar: &'a Sidecar,
     pub positive: &'a DynamicImage,
     /// The negative, the same way up as the positive: made only for a
-    /// project.
-    pub negative: &'a dyn Fn() -> DynamicImage,
+    /// project, from the frame's pixels handed over (never copied: a big
+    /// frame is GBs).
+    pub negative: Box<dyn FnOnce() -> DynamicImage + 'a>,
 }
 
 /// Write a frame's files into `folder`: its pictures, then its project,
@@ -214,7 +215,7 @@ pub struct Made<'a> {
 pub fn write_frame(
     folder: &Path,
     files: &Files,
-    made: &Made,
+    made: Made,
     done: &mut dyn FnMut(&str),
 ) -> Result<()> {
     for f in &files.pictures {

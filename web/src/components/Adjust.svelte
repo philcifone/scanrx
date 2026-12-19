@@ -1,7 +1,8 @@
-<!-- The Adjust card (SPEC 8): a film lab's controls for the level the view
-     edits (the roll, a strip, a frame; for open files, all files or one).
+<!-- The Adjust card (SPEC 8): a film lab's controls for the level it
+     edits (the roll, a strip, a frame; a file, or a frame cut from it).
 
-     The film: its kind, its turn, its base, and (for the roll) whose
+     The film: its kind (a file's may be As is), its turn (a strip's: end
+     over end, and Flip), its base, and (for the roll) whose
      statistics set each channel's ends. The print: a histogram of the frame
      shown, Density, Contrast, and Cyan, Magenta and Yellow. Advanced, folded
      away: each channel's ends set by hand, and the B&W mix.
@@ -12,7 +13,7 @@
      strip's roll), so a reset also follows it again, or the default on the
      roll. A dot marks a setting this level has of its own (`marks`). -->
 <script lang="ts">
-  import { ChevronDown, Info, Pipette, RotateCcw, RotateCw } from '@lucide/svelte';
+  import { ChevronDown, FlipHorizontal2, Info, Pipette, RotateCcw, RotateCw } from '@lucide/svelte';
   import { FORMATS, type FilmFormat } from '../lib/formats';
   import type { Histogram } from '../lib/histogram';
   import type { RGB, Settings, Used } from '../lib/types';
@@ -33,7 +34,6 @@
     picking = $bindable(false),
     format = $bindable(null),
     balance = false,
-    turn = true,
   }: {
     settings: Settings;
     /** The level above's settings: what a reset goes back to. None on the roll. */
@@ -59,9 +59,6 @@
     /** Balance shows here too: a file cut into frames, whose frames are a
      *  roll of their own. */
     balance?: boolean;
-    /** The Turn row shows: not where the deck under the picture has the
-     *  turn keys. */
-    turn?: boolean;
   } = $props();
 
   /** Whether this level has the setting of its own. */
@@ -88,15 +85,18 @@
 
   // One Film control for what used to be three: color and B&W negatives
   // convert with the Density method (rx-film's default; Invert stays in the
-  // format, not on screen), slide film is only decoded. A file's Original
-  // (film "as-is": its own pixels, copied exactly) is set over the picture,
-  // by Original and Converted, not here.
+  // format, not on screen), slide film is only decoded. A file may also be
+  // As is (film "as-is": its own pixels, copied exactly), where it starts:
+  // the person converts it. The holder's frames are always converted.
   type FilmKind = 'color' | 'bw' | 'slide' | 'as-is';
-  const FILMS: [FilmKind, string][] = [
+  const FILMS = $derived<[FilmKind, string][]>([
+    ...(files ? [['as-is', 'As is'] as [FilmKind, string]] : []),
     ['color', 'Color'],
     ['bw', 'B&W'],
     ['slide', 'Slide'],
-  ];
+  ]);
+  /** A strip of the holder: its Turn is end over end, with Flip. */
+  const strip = $derived(level === 'strip' && !files);
   const film = $derived<FilmKind>(
     settings.conversion.film === 'as-is'
       ? 'as-is'
@@ -157,16 +157,14 @@
 </script>
 
 <div class="rows">
-  {#if !asIs}
-    <div class="row" class:own={m('conversion.film') || m('conversion.bw')}>
-      <span>Film</span>
-      <div class="segmented">
-        {#each FILMS as [kind, label] (kind)}
-          <button class:on={film === kind} onclick={() => setFilm(kind)}>{label}</button>
-        {/each}
-      </div>
+  <div class="row" class:own={m('conversion.film') || m('conversion.bw')}>
+    <span>Film</span>
+    <div class="segmented">
+      {#each FILMS as [kind, label] (kind)}
+        <button class:on={film === kind} onclick={() => setFilm(kind)}>{label}</button>
+      {/each}
     </div>
-  {/if}
+  </div>
   <!-- Format: the frame's size, on the holder's roll: frame finding looks
        for frames of it, and Ratio keeps its shape. -->
   {#if format}
@@ -180,24 +178,38 @@
     </div>
   {/if}
   <!-- Turn: a quarter turn either way, for the level Adjust edits (the
-       roll, a strip, a frame), as everything here. Stored as quarter turns
-       clockwise; a strip loaded upside down in the holder takes two of its
-       own, and its frames then number from the right (lib/names.ts). -->
-  {#if turn}
-  <div class="row" class:own={m('turns')}>
-    <span>Turn</span>
-    <div class="turns">
-      <button class="key" onclick={() => (settings.turns = (settings.turns + 3) % 4)}
-        title="Turn left (Shift+R)" aria-label="Turn left"><RotateCcw size={20} strokeWidth={1.75} /></button
-      >
-      <button class="key" onclick={() => (settings.turns = (settings.turns + 1) % 4)}
-        title="Turn right (R)" aria-label="Turn right"><RotateCw size={20} strokeWidth={1.75} /></button
-      >
+       roll, a frame, a file), as everything here. Stored as quarter turns
+       clockwise. A strip of the holder turns end over end instead (loaded
+       upside down) and flips (loaded emulsion up); either way its frames
+       then number from the right (lib/names.ts). -->
+  {#if strip}
+    <div class="row" class:own={m('turns') || m('flip')}>
+      <span>Turn</span>
+      <div class="turns">
+        <button class="key" class:on={settings.turns % 4 === 2} onclick={() => (settings.turns = (settings.turns + 2) % 4)}
+          aria-pressed={settings.turns % 4 === 2} title="Turn the strip end over end: loaded upside down (R)" aria-label="Turn end over end"
+          ><RotateCw size={20} strokeWidth={1.75} /></button
+        >
+        <button class="key" class:on={settings.flip} onclick={() => (settings.flip = !settings.flip)} aria-pressed={settings.flip}
+          title="Flip the strip left to right: loaded emulsion side up" aria-label="Flip"><FlipHorizontal2 size={20} strokeWidth={1.75} /></button
+        >
+      </div>
     </div>
-  </div>
+  {:else}
+    <div class="row" class:own={m('turns')}>
+      <span>Turn</span>
+      <div class="turns">
+        <button class="key" onclick={() => (settings.turns = (settings.turns + 3) % 4)}
+          title="Turn left (Shift+R)" aria-label="Turn left"><RotateCcw size={20} strokeWidth={1.75} /></button
+        >
+        <button class="key" onclick={() => (settings.turns = (settings.turns + 1) % 4)}
+          title="Turn right (R)" aria-label="Turn right"><RotateCw size={20} strokeWidth={1.75} /></button
+        >
+      </div>
+    </div>
   {/if}
   <!-- Source: only for open files (ScanRx's own scans are always linear).
-       Shown in Original too: the file's own pixels show for the eye by it. -->
+       Shown As is too: the file's own pixels show for the eye by it. -->
   {#if files}
     <div class="row" class:own={m('conversion.source_gamma')}>
       <span class="name">
@@ -280,7 +292,7 @@
     </div>
   {/if}
   {#if asIs}
-    <p class="explain">Original: the file as it is, and exported exactly so. Choose Converted, over the picture, to convert it.</p>
+    <p class="explain">As is: the file as it is, exported exactly so. Choose its film above to convert it.</p>
   {:else}
     <Slider
       label="Density"

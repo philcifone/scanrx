@@ -8,6 +8,7 @@
 //! a second or two to open the device on each scan, next to scans that
 //! take 30 seconds and more.
 
+use crate::sync::Grab;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -60,7 +61,7 @@ impl Scanimage {
 
     /// The profile's device (`scanimage -L`), remembered once found.
     fn device(&self) -> Result<String> {
-        let mut known = self.device.lock().unwrap();
+        let mut known = self.device.grab();
         if let Some(d) = known.as_ref() {
             return Ok(d.clone());
         }
@@ -121,7 +122,7 @@ impl Scanner for Scanimage {
             scope.spawn(|| {
                 while !done.load(Ordering::Relaxed) {
                     if cancel.load(Ordering::Relaxed) {
-                        let _ = child.lock().unwrap().kill();
+                        let _ = child.grab().kill();
                         return;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
@@ -131,7 +132,7 @@ impl Scanner for Scanimage {
             done.store(true, Ordering::Relaxed);
             read
         });
-        let status = child.lock().unwrap().wait()?;
+        let status = child.grab().wait()?;
         let err_text = errors.join().unwrap_or_default();
         if cancel.load(Ordering::Relaxed) {
             bail!("Canceled");
@@ -217,11 +218,18 @@ pub struct FileScanner {
 
 impl Scanner for FileScanner {
     fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
-        let mut img = image::open(&self.path)
+        // No decode limit: a big fake strip is the point (it stands in for a
+        // high-resolution pass).
+        let mut reader = image::ImageReader::open(&self.path)
+            .and_then(|r| r.with_guessed_format())
+            .with_context(|| format!("reading {}", self.path.display()))?;
+        reader.no_limits();
+        let mut img = reader
+            .decode()
             .with_context(|| format!("reading {}", self.path.display()))?
             .to_rgb16();
-        // Part of the glass: cut from the file at its own resolution (the
-        // request's resolution is not imitated).
+        // Part of the glass: cut from the file at its own resolution, then
+        // sent at the request's (below).
         if let Some([l, t, w, h]) = req.area {
             let px = |mm: f64| (mm / 25.4 * self.dpi as f64).round().max(0.0) as u32;
             let (x, y) = (px(l).min(img.width() - 1), px(t).min(img.height() - 1));
@@ -231,7 +239,25 @@ impl Scanner for FileScanner {
             );
             img = image::imageops::crop_imm(&img, x, y, w, h).to_image();
         }
-        let (w, h) = (img.width() as usize, img.height() as usize);
+        let (sw, sh) = (img.width() as usize, img.height() as usize);
+        // At the asked resolution, nearest pixel, a row at a time: a 3200
+        // dpi pass over an 800 dpi file is as big as the scanner's own, and
+        // nothing that big is held here.
+        let scale = req.dpi as f64 / self.dpi as f64;
+        let (w, h) = (
+            ((sw as f64 * scale).round() as usize).max(1),
+            ((sh as f64 * scale).round() as usize).max(1),
+        );
+        let src_x: Vec<usize> = (0..w)
+            .map(|x| ((x as f64 / scale) as usize).min(sw - 1))
+            .collect();
+        let row = |y: usize, out: &mut Vec<u16>| {
+            let sy = ((y as f64 / scale) as usize).min(sh - 1);
+            let line = &img.as_raw()[sy * sw * 3..(sy + 1) * sw * 3];
+            for &sx in &src_x {
+                out.extend_from_slice(&line[sx * 3..sx * 3 + 3]);
+            }
+        };
         let wait = |ms: u64| -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 bail!("Canceled");
@@ -246,9 +272,14 @@ impl Scanner for FileScanner {
         }
         sink.start(w, h);
         let step = h.div_ceil(40);
-        for chunk in img.as_raw().chunks(step * w * 3) {
+        let mut chunk = Vec::with_capacity(step * w * 3);
+        for y0 in (0..h).step_by(step) {
             wait(60)?;
-            sink.rows(chunk);
+            chunk.clear();
+            for y in y0..(y0 + step).min(h) {
+                row(y, &mut chunk);
+            }
+            sink.rows(&chunk);
         }
         Ok(())
     }

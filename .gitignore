@@ -5,3 +5,8 @@ data/
 *.tif
 *.tiff
 docs/options/*/img/
+
+# The V600's driver packages and sources: kept on disk, not in git
+# (packaging/v600/README.md).
+packaging/v600/**/*.pkg.tar.zst
+packaging/v600/**/*.tar.gz

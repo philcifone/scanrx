@@ -7,6 +7,7 @@
 //! While a scan runs, its rows also paint a [`Live`] picture, which the page
 //! fetches to show the holder appearing behind the lamp (SPEC 8).
 
+use crate::sync::Grab;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -68,6 +69,9 @@ pub struct Station {
     pub holder: Mutex<Option<Arc<Holder>>>,
     /// The running scan as it comes.
     pub live: Mutex<Option<Live>>,
+    /// Where a scan's rows wait on disk to be cut (spool.rs); None holds
+    /// them in memory (tests, or no cache folder).
+    pub spool: Option<PathBuf>,
 }
 
 impl Station {
@@ -78,12 +82,26 @@ impl Station {
             cancel: AtomicBool::new(false),
             holder: Mutex::new(None),
             live: Mutex::new(None),
+            spool: None,
         }
+    }
+
+    /// Spool scans into `dir` (made, and cleared of what a crashed server
+    /// left); without one, or if it can't be made, scans stay in memory.
+    pub fn spooling(mut self, dir: Option<PathBuf>) -> Station {
+        self.spool = dir.filter(|d| match crate::spool::prepare(d) {
+            Ok(()) => true,
+            Err(e) => {
+                fault!("scans will be held in memory: {}: {e}", d.display());
+                false
+            }
+        });
+        self
     }
 
     /// Claim the scanner for a job; an error when one is running.
     pub fn begin(&self, job: &str) -> Result<()> {
-        let mut st = self.status.lock().unwrap();
+        let mut st = self.status.grab();
         if let Some(j) = &st.job {
             bail!("The scanner is busy ({j}).");
         }
@@ -98,17 +116,51 @@ impl Station {
     }
 
     fn end(&self, error: Option<String>) {
-        let mut st = self.status.lock().unwrap();
+        let mut st = self.status.grab();
         st.job = None;
         st.phase = None;
         st.error = error;
     }
 
+    /// Run a job to its end, and end it whatever happens: an error, or a
+    /// panic (a bug), which would otherwise leave the scanner busy until
+    /// the server restarts. Logs how it went and how long it took.
+    fn run(&self, what: &str, job: impl FnOnce() -> Result<String>) {
+        let t = std::time::Instant::now();
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| {
+                Err(anyhow::anyhow!(
+                    "ScanRx failed inside (a bug): see its log."
+                ))
+            });
+        let secs = t.elapsed().as_secs_f64();
+        let error = match result {
+            Ok(done) => {
+                note!("{what} done in {secs:.0} s: {done}");
+                None
+            }
+            Err(e) => {
+                let e = format!("{e:#}");
+                fault!("{what} failed after {secs:.0} s: {e}");
+                Some(e)
+            }
+        };
+        self.end(error);
+    }
+
     /// Run a preview of the film holder (blocking: call on its own thread
     /// after [`Station::begin`]).
     pub fn preview(&self, format: frames::Format) {
-        let result = self.preview_inner(format);
-        self.end(result.err().map(|e| format!("{e:#}")));
+        note!("preview started");
+        self.run("preview", || {
+            self.preview_inner(format)?;
+            let n = self
+                .holder
+                .grab()
+                .as_ref()
+                .map_or(0, |h| h.found.frames.len());
+            Ok(format!("{n} frames found"))
+        });
     }
 
     fn preview_inner(&self, format: frames::Format) -> Result<()> {
@@ -122,17 +174,12 @@ impl Station {
         if gather.rows < gather.height || gather.height == 0 {
             bail!("The scan ended early.");
         }
-        self.status.lock().unwrap().phase = Some("finding".into());
+        self.status.grab().phase = Some("finding".into());
         let (rgb, width, height) = frames::to_landscape(&gather.rgb, gather.width, gather.height);
         let found = frames::detect(&rgb, width, height, req.dpi, format);
         let display = display(&rgb, width, height)?;
-        let serial = self
-            .holder
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map_or(1, |h| h.serial + 1);
-        *self.holder.lock().unwrap() = Some(Arc::new(Holder {
+        let serial = self.holder.grab().as_ref().map_or(1, |h| h.serial + 1);
+        *self.holder.grab() = Some(Arc::new(Holder {
             rgb,
             width,
             height,
@@ -141,7 +188,7 @@ impl Station {
             display,
             serial,
         }));
-        self.status.lock().unwrap().holder = Some(serial);
+        self.status.grab().holder = Some(serial);
         Ok(())
     }
 }
@@ -170,15 +217,52 @@ impl Station {
     /// Scan the job's frames and write them (blocking: call on its own
     /// thread after [`Station::begin`]).
     pub fn scan_frames(&self, job: ScanJob) {
-        let result = self.scan_inner(job);
-        self.end(result.err().map(|e| format!("{e:#}")));
+        note!(
+            "scan started: {} frames at {} dpi into {}",
+            job.frames.len(),
+            job.dpi,
+            job.folder.display()
+        );
+        self.run("scan", || {
+            self.scan_inner(job)?;
+            let files = self.status.grab().files.clone();
+            Ok(format!(
+                "{} files written ({})",
+                files.len(),
+                files.join(", ")
+            ))
+        });
+    }
+
+    /// What a scan of `job` needs (SPEC 6, Room): memory for the scan
+    /// and its biggest frame, and disk for every file it writes. None
+    /// before a preview.
+    pub fn needs(&self, job: &ScanJob) -> Option<crate::room::Needs> {
+        let holder = self.holder.grab().clone()?;
+        let px = job.dpi as f64 / 25.4;
+        let rects: Vec<[f64; 4]> = job
+            .frames
+            .iter()
+            .map(|f| holder.glass_mm(&f.area))
+            .collect();
+        let area = union_mm(&rects, 1.0, holder.glass_size_mm());
+        let scan = (area[2] * px) as u64 * (area[3] * px) as u64;
+        let sizes: Vec<u64> = rects
+            .iter()
+            .map(|r| (r[2] * px) as u64 * (r[3] * px) as u64)
+            .collect();
+        let mut needs = crate::room::Needs::of(&sizes, job.output, job.format);
+        match &self.spool {
+            Some(dir) => needs.spool = Some((dir.clone(), scan * crate::room::PIXEL)),
+            None => needs.memory += scan * crate::room::PIXEL,
+        }
+        Some(needs)
     }
 
     fn scan_inner(&self, job: ScanJob) -> Result<()> {
         let holder = self
             .holder
-            .lock()
-            .unwrap()
+            .grab()
             .clone()
             .context("Preview the holder first.")?;
         if job.frames.is_empty() {
@@ -208,12 +292,19 @@ impl Station {
             area: Some(area),
         };
         let mut gather = Gather::new(self);
+        gather.spool_to = self.spool.clone();
         self.scanner.scan(&req, &mut gather, &self.cancel)?;
+        if let Some(e) = gather.failed.take() {
+            return Err(e).context("keeping the scan on disk");
+        }
         if gather.rows < gather.height || gather.height == 0 {
             bail!("The scan ended early.");
         }
+        if let Some(s) = gather.spool.as_mut() {
+            s.finish().context("keeping the scan on disk")?;
+        }
         {
-            let mut st = self.status.lock().unwrap();
+            let mut st = self.status.grab();
             st.phase = Some("writing".into());
             st.progress = 0.0;
         }
@@ -223,9 +314,8 @@ impl Station {
             if self.cancel.load(Ordering::Relaxed) {
                 bail!("Canceled after {i} of {n} frames; those are written.");
             }
-            let (rgb, w, h) = cut(&gather, area, *rect).context("a frame outside the scan")?;
-            // Strips across, as the preview shows them.
-            let (rgb, w, h) = frames::to_landscape(&rgb, w, h);
+            // The frame alone, strips across as the preview shows them.
+            let (rgb, w, h) = gather.frame(area, *rect)?;
             let files = job.output.files(&frame.name, job.format);
 
             // The positive, exactly as the screen showed it: every output
@@ -255,28 +345,27 @@ impl Station {
                 flip: render.flip,
                 conversion: render.conversion.clone(),
             };
-            // The negative as scanned, linear, the same way up.
-            let negative = || {
-                let neg = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(
-                    w as u32,
-                    h as u32,
-                    rgb.clone(),
-                )
-                .expect("sized");
-                docs::orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip)
-            };
+            // The negative as scanned, linear, the same way up: the frame's
+            // pixels handed over, not copied.
+            let (turns, flip) = (render.turns, render.flip);
+            let negative = Box::new(move || {
+                let neg =
+                    image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(w as u32, h as u32, rgb)
+                        .expect("sized");
+                docs::orient(DynamicImage::ImageRgb16(neg), turns, flip)
+            });
             export::write_frame(
                 &job.folder,
                 &files,
-                &export::Made {
+                export::Made {
                     name: &frame.name,
                     sidecar: &car,
                     positive: &pos,
-                    negative: &negative,
+                    negative,
                 },
-                &mut |f| self.status.lock().unwrap().files.push(f.to_string()),
+                &mut |f| self.status.grab().files.push(f.to_string()),
             )?;
-            self.status.lock().unwrap().progress = (i + 1) as f64 / n as f64;
+            self.status.grab().progress = (i + 1) as f64 / n as f64;
         }
         Ok(())
     }
@@ -294,39 +383,31 @@ fn union_mm(rects: &[[f64; 4]], margin: f64, size: [f64; 2]) -> [f64; 4] {
     [l, t, r - l, b - t]
 }
 
-/// The pixels of `rect` (mm on the glass) in a scan of `area` (mm): by
-/// shares of the area, so a scan a little bigger or smaller than asked
-/// still lines up.
-fn cut(scan: &Gather, area: [f64; 4], rect: [f64; 4]) -> Option<(Vec<u16>, usize, usize)> {
-    let (sw, sh) = (scan.width as f64, scan.height as f64);
-    let x0 = (((rect[0] - area[0]) / area[2]) * sw)
-        .round()
-        .clamp(0.0, sw) as usize;
-    let y0 = (((rect[1] - area[1]) / area[3]) * sh)
-        .round()
-        .clamp(0.0, sh) as usize;
-    let x1 = (((rect[0] + rect[2] - area[0]) / area[2]) * sw)
-        .round()
-        .clamp(0.0, sw) as usize;
-    let y1 = (((rect[1] + rect[3] - area[1]) / area[3]) * sh)
-        .round()
-        .clamp(0.0, sh) as usize;
-    if x1 <= x0 + 8 || y1 <= y0 + 8 {
-        return None;
-    }
-    let (w, h) = (x1 - x0, y1 - y0);
-    let mut out = Vec::with_capacity(w * h * 3);
-    for y in y0..y1 {
-        out.extend_from_slice(&scan.rgb[(y * scan.width + x0) * 3..(y * scan.width + x1) * 3]);
-    }
-    Some((out, w, h))
+/// Where `rect` (mm on the glass) is in a scan of `area` (mm), `sw` by
+/// `sh` pixels: its left, top, width and height. By shares of the area, so
+/// a scan a little bigger or smaller than asked still lines up.
+fn rect_px(sw: usize, sh: usize, area: [f64; 4], rect: [f64; 4]) -> Option<[usize; 4]> {
+    let (sw, sh) = (sw as f64, sh as f64);
+    let at =
+        |mm: f64, a0: f64, a: f64, s: f64| (((mm - a0) / a) * s).round().clamp(0.0, s) as usize;
+    let x0 = at(rect[0], area[0], area[2], sw);
+    let y0 = at(rect[1], area[1], area[3], sh);
+    let x1 = at(rect[0] + rect[2], area[0], area[2], sw);
+    let y1 = at(rect[1] + rect[3], area[1], area[3], sh);
+    (x1 > x0 + 8 && y1 > y0 + 8).then_some([x0, y0, x1 - x0, y1 - y0])
 }
 
 /// A scan's rows kept as they come, painted into the live picture, with
 /// the progress in the status.
 struct Gather<'a> {
     station: &'a Station,
+    /// The rows in memory (a preview, or a scan with no spool)...
     rgb: Vec<u16>,
+    /// ...or on disk, in `spool_to`.
+    spool_to: Option<PathBuf>,
+    spool: Option<crate::spool::Spool>,
+    /// Keeping rows on disk failed: the scan fails with it.
+    failed: Option<std::io::Error>,
     width: usize,
     height: usize,
     rows: usize,
@@ -337,32 +418,67 @@ impl<'a> Gather<'a> {
         Gather {
             station,
             rgb: Vec::new(),
+            spool_to: None,
+            spool: None,
+            failed: None,
             width: 0,
             height: 0,
             rows: 0,
         }
+    }
+
+    /// The frame at `rect` (mm on the glass) in this scan of `area`, turned
+    /// to landscape: its pixels, width and height.
+    fn frame(&self, area: [f64; 4], rect: [f64; 4]) -> Result<(Vec<u16>, usize, usize)> {
+        let [x0, y0, w, h] =
+            rect_px(self.width, self.height, area, rect).context("a frame outside the scan")?;
+        let rgb = match &self.spool {
+            Some(s) => s.landscape(x0, y0, w, h).context("reading the scan back")?,
+            None => crate::spool::landscape_from(w, h, |y, row| {
+                let at = ((y0 + y) * self.width + x0) * 3;
+                row.copy_from_slice(&self.rgb[at..at + w * 3]);
+                Ok(())
+            })?,
+        };
+        Ok((rgb, h, w))
     }
 }
 
 impl Sink for Gather<'_> {
     fn start(&mut self, width: usize, height: usize) {
         (self.width, self.height) = (width, height);
-        self.rgb = Vec::with_capacity(width * height * 3);
+        match &self.spool_to {
+            Some(dir) => match crate::spool::Spool::create(dir, width) {
+                Ok(s) => self.spool = Some(s),
+                Err(e) => self.failed = Some(e),
+            },
+            None => self.rgb = Vec::with_capacity(width * height * 3),
+        }
         let live = Live::new(width, height);
-        let mut st = self.station.status.lock().unwrap();
+        let mut st = self.station.status.grab();
         st.phase = Some("scanning".into());
         st.live = Some([live.width, live.height]);
-        *self.station.live.lock().unwrap() = Some(live);
+        *self.station.live.grab() = Some(live);
     }
 
     fn rows(&mut self, rgb: &[u16]) {
         let n = rgb.len() / (self.width * 3).max(1);
-        if let Some(live) = self.station.live.lock().unwrap().as_mut() {
+        if let Some(live) = self.station.live.grab().as_mut() {
             live.paint(self.rows, rgb);
         }
-        self.rgb.extend_from_slice(rgb);
+        match self.spool.as_mut() {
+            Some(s) => {
+                if let Err(e) = s.rows(rgb)
+                    && self.failed.is_none()
+                {
+                    self.failed = Some(e);
+                }
+            }
+            None if self.spool_to.is_none() => self.rgb.extend_from_slice(rgb),
+            None => {}
+        }
         self.rows += n;
-        self.station.status.lock().unwrap().progress = self.rows as f64 / self.height.max(1) as f64;
+        self.station.status.grab().progress = self.rows as f64 / self.height.max(1) as f64;
     }
 }
 
@@ -658,15 +774,15 @@ mod tests {
         // One job at a time.
         assert!(st.begin("preview").is_err());
         st.preview(frames::Format::Mm35);
-        let status = st.status.lock().unwrap().clone();
+        let status = st.status.grab().clone();
         assert_eq!(status.job, None);
         assert_eq!(status.holder, Some(1));
         assert_eq!(status.progress, 1.0);
         // The live picture: landscape, the scan's shape.
         assert_eq!(status.live, Some([300, 100]));
-        let live = st.live.lock().unwrap();
+        let live = st.live.grab();
         assert_eq!(&live.as_ref().unwrap().jpeg().unwrap()[..2], &[0xff, 0xd8]);
-        let h = st.holder.lock().unwrap().clone().unwrap();
+        let h = st.holder.grab().clone().unwrap();
         // Turned to landscape.
         assert_eq!((h.width, h.height), (300, 100));
         let area = Area {
@@ -750,7 +866,7 @@ mod tests {
         }));
         st.begin("preview").unwrap();
         st.preview(frames::Format::Mm35);
-        let holder = st.holder.lock().unwrap().clone().unwrap();
+        let holder = st.holder.grab().clone().unwrap();
         // In the landscape preview the block is columns 100..160 and rows
         // (100 - 50)..(100 - 20) = 50..80.
         let area = Area {
@@ -780,7 +896,7 @@ mod tests {
                 roll: vec![],
             }],
         });
-        let status = st.status.lock().unwrap().clone();
+        let status = st.status.grab().clone();
         assert_eq!(status.error, None);
         assert_eq!(status.files, ["T-1-1.tif", "T-1-1.snrx"]);
         // The project's negative is the block, turned to landscape (60
@@ -838,8 +954,7 @@ mod tests {
         });
         assert!(
             st.status
-                .lock()
-                .unwrap()
+                .grab()
                 .error
                 .as_deref()
                 .unwrap_or("")
@@ -868,12 +983,31 @@ mod tests {
         );
     }
 
+    /// A scanner with a bug: it panics.
+    struct Broken;
+    impl Scanner for Broken {
+        fn scan(&self, _req: &Request, _sink: &mut dyn Sink, _cancel: &AtomicBool) -> Result<()> {
+            panic!("a bug in the scanner code");
+        }
+    }
+
+    #[test]
+    fn a_panic_is_reported_and_frees_the_scanner() {
+        let st = Station::new(Box::new(Broken));
+        st.begin("preview").unwrap();
+        st.preview(frames::Format::Mm35);
+        let status = st.status.grab().clone();
+        assert_eq!(status.job, None);
+        assert!(status.error.unwrap().contains("a bug"));
+        assert!(st.begin("preview").is_ok(), "not stuck busy");
+    }
+
     #[test]
     fn a_failure_is_reported_and_frees_the_scanner() {
         let st = Station::new(Box::new(Fake { fail: true }));
         st.begin("preview").unwrap();
         st.preview(frames::Format::Mm35);
-        let status = st.status.lock().unwrap().clone();
+        let status = st.status.grab().clone();
         assert!(status.error.unwrap().contains("film unit"));
         assert!(st.begin("preview").is_ok());
     }

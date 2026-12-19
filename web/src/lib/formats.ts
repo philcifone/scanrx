@@ -17,3 +17,6 @@ export const FORMATS: { id: FilmFormat; label: string; shape: number }[] = [
 
 /** A format's shape, width over height, as a box along the film shows it. */
 export const shapeOf = (f: FilmFormat): number => FORMATS.find((x) => x.id === f)?.shape ?? 1.5;
+
+/** A format's picture across the film, in millimeters (frames.rs). */
+export const acrossMm = (f: FilmFormat): number => (f === '35mm' ? 24 : f === '4x5' ? 96 : 56);

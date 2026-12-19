@@ -142,6 +142,8 @@ export interface ScanSettings {
   frames: string;
   /** The sheet strip the next holder's first strip takes. */
   next_strip: number;
+  /** Find frames by themselves, after a preview and as a file opens. */
+  auto_find: boolean;
 }
 
 export type Output = 'project' | 'picture' | 'both';

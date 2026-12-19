@@ -1,14 +1,13 @@
 <!-- Open a negative stored on the server (SPEC 5, Open): browse its folders
-     (from home) and tap a file's thumbnail to open it. One file at a time,
-     as glitchRx opens one picture: opening another closes the one open
+     (from the scan folder at first, then where it was left) and tap a
+     file's thumbnail to open it. One file at a time, as glitchRx opens one
+     picture: opening another closes the one open
      (the page asks first if it has changes not exported). Adapted from
      glitchRx's OpenDialog.svelte: the same head, crumbs, folder list and
      grid of thumbnails, made on the server (thumbs.rs) and shown as the
-     files are, so a negative looks like a negative.
-
-     Back to: on the scanner's page, the file still open behind it. -->
+     files are, so a negative looks like a negative. -->
 <script lang="ts">
-  import { ChevronRight, X } from '@lucide/svelte';
+  import { X } from '@lucide/svelte';
   import DirList from './DirList.svelte';
   import * as api from '../lib/api';
   import { fadeIn } from '../lib/fade';
@@ -16,15 +15,13 @@
 
   let {
     onopen,
-    back = null,
-    onback,
+    start = null,
   }: {
     /** Open this file (its browse path). */
     onopen: (path: string) => void;
-    /** The file open behind the scanner's page, to go back to; none when
-     *  no file is open, or it is already shown. */
-    back?: { name: string; thumb: string } | null;
-    onback?: () => void;
+    /** Where Open starts on a page load: the scan folder, where new scans
+     *  are. Home without one. */
+    start?: string | null;
   } = $props();
 
   let dialog: HTMLDialogElement;
@@ -34,10 +31,11 @@
   /** The folder last shown, so Open comes back to it. */
   let last = '';
 
-  /** Show Open, in the folder last shown, or in `folder`. */
+  /** Show Open, in `folder`, or the folder last shown, or at first the
+   *  scan folder. */
   export function show(folder?: string): void {
     dialog.showModal();
-    void go(folder ?? (listing ? listing.path : last));
+    void go(folder ?? (listing ? listing.path : last || start || ''));
   }
 
   async function go(path: string) {
@@ -46,6 +44,8 @@
       last = listing.path;
       browseError = null;
     } catch (e) {
+      // The scan folder gone (moved, or on a drive not there): home.
+      if (path && path === start && !last) return go('');
       browseError = e instanceof Error ? e.message : String(e);
     }
   }
@@ -53,11 +53,6 @@
   function open(path: string) {
     dialog.close();
     onopen(path);
-  }
-
-  function goBack() {
-    dialog.close();
-    onback?.();
   }
 
   const files = $derived(listing?.files ?? []);
@@ -81,13 +76,6 @@
   </div>
 
   <div class="body">
-    {#if back}
-      <button class="back" onclick={goBack} title="Back to the file still open">
-        <img src={back.thumb} alt="" />
-        <span class="name">Back to {back.name}</span>
-        <ChevronRight size={18} strokeWidth={1.75} />
-      </button>
-    {/if}
     <nav class="crumbs" aria-label="Folder">
       <button class="link" onclick={() => go('')}>~</button>
       {#each crumbs as c (c.path)}
@@ -146,35 +134,6 @@
      off a flex item's min-height: auto). */
   .body > :global(*) {
     flex: none;
-  }
-
-  /* Back to the file open behind the scanner's page. */
-  .back {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    background: var(--fill);
-    text-align: left;
-  }
-  .back:hover {
-    background: var(--fill-strong);
-  }
-  .back img {
-    width: 52px;
-    height: 34px;
-    object-fit: contain;
-    border-radius: 4px;
-    background: var(--stage);
-    flex: none;
-  }
-  .back .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .crumbs {

@@ -698,6 +698,7 @@ dependencies = [
  "clap",
  "if-addrs",
  "image",
+ "rustix",
  "rx-film",
  "serde",
  "serde_json",

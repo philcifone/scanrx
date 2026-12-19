@@ -55,44 +55,88 @@ preview, frames, scan, export.
    unit, matrix, resolutions, messages) gathered in one profile
    (`profile.rs`). Designed, not loaded from files.
 
-## v0.2
+## v0.2.0: two pages, 120, holding up, documents, the desktop
 
-9. ◐ **Working on files** (`docs/briefs/files.md`, options round
+Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
+
+**App**
+
+9. ● **Working on files** (`docs/briefs/files.md`, options round
    `docs/options/files/`). ● One file at a time, from Open with thumbnails.
    ● Two places: Scanner and Open in the top bar, nothing of the scanner's
    on a file's page. ● The caption box in place of the status line.
-   ● Original | Converted | Both; a file opens as it is. ● Previous and next
-   file in the folder. ○ Hold to see before the adjustments in the views
-   with boxes (Holder, Strip, a file's frames), not only on one picture.
-   ○ Shown to Phil on his phone.
-10. ○ **Focus scan:** the chosen frame alone at the Scan sheet's resolution,
-   so the Frame view's zoom turns sharp (as photoRx's sharp patch) for
-   checking focus and grain before scanning the holder.
-11. ○ A contact sheet from the preview (the Holder view of positives, printed).
-12. ○ The Tauri desktop window (as `photorx-desktop`), and a pacman package;
-   `.snrx` opens from the file manager.
-13. ○ Flatbed documents.
+   ● A file opens as it is. ● Previous and next file in the folder.
+   ● Shown to Phil on his phone.
+10. ● **Two pages** (`docs/briefs/two-pages.md`, options round
+   `docs/options/two-pages/`): split and convert, then adjust each frame.
+   ● The Strip view goes: Roll | Strip tabs in Adjust (a strip's film, end
+   over end, Flip). ● Film As is in place of Original | Converted | Both.
+   ● One key, one place: Turn only in Adjust, Ratio only in Crop. ● The
+   number badge is Include. ● One frame opens on Frame. ● Handles: a
+   finger's reach, a press near a corner takes it, never clipped.
+   ● The split page crops to the film and zooms past the strip into the
+   stage; a file's turns with Turn (renumbered end over end only). ● + and
+   trash keys for boxes; a finger never draws. ● Sharp frames from files
+   (E1). ● Frame finding tries the other Formats (E3); B1529's half-frame
+   miss. ● Open starts in the scan folder (E4). ● Shown to Phil on his
+   phone.
+11. ● **120 and Settings.** ● 120 frames found by the film base, checked on
+   a real 6x8 preview (a test fixture now). ● Scanned on the V600: two 6x8
+   frames at 3200 dpi. ● Settings (the gear, on both pages): Auto, frames
+   found by themselves or not, everywhere.
+12. ○ **Flatbed documents:** brief and options round first; waits for a
+   document on the glass to test with.
+
+**Engineering**
+
+13. ● **Holding up** (SPEC 3.1, 6 Room, 7). ● One open file on the server
+   (a reload freed nothing before). ● Heavy work two at a time. ● A panic
+   fails one request, never leaves the scanner busy or a lock stuck.
+   ● Room checked before a scan or export: disk and memory, refused with
+   both numbers. ● Big scans on disk as they come, one frame in memory at a
+   time; a project's pictures streamed into it (a 3200 dpi 120 pass: 1.8 GB
+   of memory before, 0.95 GB now). ● A log on stderr (journald as a service). ● `just
+   install` and a systemd user service. ● The V600's drivers kept
+   (`packaging/v600`). ● The README: a home network, a VPN from outside.
+
+**Desktop and packaging** (last)
+
+14. ○ **The desktop app:** a Tauri window around the same server, as
+   `photorx-desktop` and `glitchrx-desktop`: Keep running (the user
+   service), the QR code and the LAN address to open it from a phone, on
+   ScanRx's port, 7676 (the service's and `serve`'s too). `.snrx` opens
+   from the file manager.
+15. ○ **Packages: pacman and the Mac app.** A pacman package (as photoRx's
+   `packaging/aur`): the binary, the desktop app, the service unit at
+   `/usr/bin`, the icon. The Mac app as photoRx and glitchRx build theirs
+   (photoRx's `docs/macos.md`): a `docs/macos.md` of ScanRx's own, `just
+   mac-app` (Tauri, the server as a sidecar, ad-hoc signed, a zip; no
+   `.dmg`), the `.icns`, Keep running hidden there until a launchd agent.
+   On a Mac ScanRx opens and converts files only: the V600's driver
+   (`iscan` and Epson's plugin) is Linux-only, and macOS's SANE doesn't
+   drive it. Checked on a real Mac before the release.
+16. ○ **Release 0.2.0:** the version, the CHANGELOG's section, the tag.
+
+## v0.3.0: the copy stand
+
+The goal after 0.2.0, to be fleshed out (a brief and an options round
+first): negatives shot with a camera on a copy stand, as raws, tethered to
+ScanRx (libgphoto2: live view, capture), into the same holder, frames and
+conversion. Needs photoRx's `rx-raw` with linear output ("To bring to
+photoRx"), and a check of which of Phil's cameras libgphoto2 drives. 4x5
+comes in this way too.
 
 ## Later
 
-- ○ **Keep the V600 alive:** archive the iscan and `iscan-plugin-gt-x820`
-  PKGBUILDs, source tarballs and built packages. If the closed plugin ever
-  breaks, run `scanimage` in a container with an older distribution and USB
-  passed through; last resort, an open driver from recorded USB traffic.
-- ○ **The 120 holder:** frame finding checked on a real 120 preview, and
-  projects written to disk as they are made rather than built in memory
-  first (a 6x9 frame at 6400 dpi is several GB).
+- ○ **If the V600's plugin breaks** (its packages are kept in
+  `packaging/v600`): run `scanimage` in a container with an older
+  distribution and USB passed through; last resort, an open driver from
+  recorded USB traffic.
 - ○ Scanner profiles loaded from files, for other SANE film scanners.
 - ○ The Flextight X1/X5 through Flexdrum's `flextight` crate (MIT, Rust),
   once Flexdrum reports a working X5.
-
-- ○ **Camera tethering for copy-stand scanning**, through libgphoto2: live view,
-  capture into the same conversion flow. Check first which of Phil's cameras
-  libgphoto2 can drive.
-- ○ A focus test: scan one strip at each focus height and compare.
 - ○ 4x5 on the V600 in two passes, stitched. Most 4x5 will come in as files
-  instead: old V800 scans and copy-stand (DSLR) raws, through slice 7 and
-  `rx-raw`'s linear output.
+  instead: old V800 scans, and copy-stand raws (v0.3.0).
 - ○ Multi-sampling, to cut noise in dense negatives.
 - ○ Software dust and scratch removal (no infrared channel on this backend).
 - ○ Film metadata (camera, stock, date) written to EXIF.
@@ -101,14 +145,12 @@ preview, frames, scan, export.
 
 - ○ Show a negative as a positive in the grid and loupe, using `rx-film`.
 - ○ Its planned import feature: reuse glitchRx's folder picker as ScanRx does.
-- ○ **Open `.snrx`** as a third kind in the family container: the grid shows
+- ◐ **Open `.snrx`** as a third kind in the family container: the grid shows
   its preview, editing opens its positive, saving makes a `.phrx`
   (`docs/briefs/project.md`, "For photoRx"). After ScanRx slice 6.
 - ○ **Linear output from `rx-raw`** (demosaiced, camera color, no tone curve
-  or look), so ScanRx can open copy-stand raws of negatives.
+  or look), so ScanRx can open copy-stand raws of negatives (v0.3.0).
 
 ## Notes
 
 - License: GPL-3.0-or-later, as the rest of the family.
-- Before slice 1: `SPEC.md` (behavior, formats, the sidecar schema) and
-  `CLAUDE.md`, following photoRx's layout.

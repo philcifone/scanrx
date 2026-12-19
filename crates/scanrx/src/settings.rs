@@ -4,6 +4,7 @@
 //! file from an older version reads with defaults for what it lacks, and
 //! a newer version's file is refused rather than misread.
 
+use crate::sync::Grab;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -41,6 +42,9 @@ pub struct Settings {
     pub frames: String,
     /// The sheet strip the next holder's first strip takes.
     pub next_strip: u32,
+    /// Find frames by themselves, after a preview and as a file opens;
+    /// off, the holder starts with no boxes and a file opens whole.
+    pub auto_find: bool,
 }
 
 impl Default for Settings {
@@ -58,6 +62,7 @@ impl Default for Settings {
             strips: "1-7".into(),
             frames: "1-5".into(),
             next_strip: 1,
+            auto_find: true,
         }
     }
 }
@@ -159,7 +164,7 @@ impl Store {
         let part = self.path.with_extension("toml.part");
         std::fs::write(&part, text)?;
         std::fs::rename(&part, &self.path)?;
-        *self.current.lock().unwrap() = s.clone();
+        *self.current.grab() = s.clone();
         Ok(s)
     }
 }
@@ -172,7 +177,7 @@ mod tests {
     fn missing_file_gives_defaults_and_saves_round_trip() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::open(tmp.path()).unwrap();
-        assert_eq!(*store.current.lock().unwrap(), Settings::default());
+        assert_eq!(*store.current.grab(), Settings::default());
         store
             .save(Settings {
                 film: "bw".into(),
@@ -181,7 +186,7 @@ mod tests {
             })
             .unwrap();
         let again = Store::open(tmp.path()).unwrap();
-        let s = again.current.lock().unwrap().clone();
+        let s = again.current.grab().clone();
         assert_eq!((s.film.as_str(), s.dpi), ("bw", 2400));
     }
 
@@ -193,13 +198,10 @@ mod tests {
             "version = 1\nfilm = \"slide\"\n",
         )
         .unwrap();
-        let s = Store::open(tmp.path())
-            .unwrap()
-            .current
-            .lock()
-            .unwrap()
-            .clone();
+        let s = Store::open(tmp.path()).unwrap().current.grab().clone();
         assert_eq!((s.film.as_str(), s.dpi), ("slide", 3200));
+        // A file from before Auto finds frames, as before.
+        assert!(s.auto_find);
         std::fs::write(tmp.path().join("settings.toml"), "version = 99\n").unwrap();
         assert!(Store::open(tmp.path()).is_err());
     }

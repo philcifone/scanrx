@@ -5,8 +5,13 @@
 //! as its negative, with the conversion it was saved with.
 //!
 //! A file may be cut into frames (a strip scan): each is an [`Area`] of it,
-//! rendered and exported on its own (SPEC 6, Export).
+//! rendered and exported on its own (SPEC 6, Export). A strip's frame cut
+//! from the preview would be a few hundred pixels across, so a file much
+//! larger than its preview also keeps a sharper copy ([`Detail`]): a
+//! frame's pixels on screen come from that, its conversion still from the
+//! preview, so the screen and Export agree.
 
+use crate::sync::Grab;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -26,6 +31,14 @@ const PREVIEW_LONG: u32 = 1600;
 /// The most memory one file's decoding may take: a 6400 dpi 120 strip at
 /// 16 bits in color is about 3 GB.
 const MAX_DECODE: u64 = 4 << 30;
+/// A sharper copy's short side, in pixels: about a strip's frame height,
+/// so a frame cut from it is as sharp as a preview.
+const DETAIL_SHORT: u32 = 1200;
+/// A sharper copy's long side at most: a long 35 mm strip is about
+/// 7800 pixels at DETAIL_SHORT, some 56 MB.
+const DETAIL_LONG: u32 = 12000;
+/// A frame's long side on screen at most, cut from the sharper copy.
+const FRAME_LONG: u32 = 1600;
 /// The long side of a thumbnail in the top strip.
 const THUMB_LONG: u32 = 320;
 
@@ -49,6 +62,17 @@ pub struct Doc {
     pub project: Option<Saved>,
     /// How the file encodes light, when it says (source.rs).
     pub source: Option<f64>,
+    /// A sharper copy for its frames, when the file is much larger than
+    /// the preview.
+    pub detail: Option<Detail>,
+}
+
+/// A copy of a file sharper than its preview, for the frames cut from it:
+/// RGB, 16 bits a sample.
+pub struct Detail {
+    pub rgb: Vec<u16>,
+    pub width: usize,
+    pub height: usize,
 }
 
 /// A project's facts, for the page: it starts the file with them.
@@ -79,8 +103,12 @@ pub struct Docs {
 }
 
 impl Docs {
+    /// Open a file. It takes the place of any other (SPEC 5: one file
+    /// open at a time), so a page reloaded or closed without closing its
+    /// file leaves nothing held for long: the next file opened frees it.
     pub fn add(&self, doc: Doc) -> DocInfo {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        self.open.grab().clear();
         self.put(id, doc)
     }
 
@@ -95,19 +123,16 @@ impl Docs {
             project: doc.project.clone(),
             source: doc.source,
         };
-        self.open
-            .lock()
-            .unwrap()
-            .insert(id, std::sync::Arc::new(doc));
+        self.open.grab().insert(id, std::sync::Arc::new(doc));
         info
     }
 
     pub fn get(&self, id: u64) -> Option<std::sync::Arc<Doc>> {
-        self.open.lock().unwrap().get(&id).cloned()
+        self.open.grab().get(&id).cloned()
     }
 
     pub fn close(&self, id: u64) -> bool {
-        self.open.lock().unwrap().remove(&id).is_some()
+        self.open.grab().remove(&id).is_some()
     }
 }
 
@@ -225,6 +250,23 @@ impl Doc {
         }
     }
 
+    /// The pixels of the frame in `a` as the screen shows them: from the
+    /// sharper copy, no larger than [`FRAME_LONG`]; None without one (the
+    /// preview's own crop serves).
+    pub fn sharp(&self, a: &Area) -> Option<(Vec<u16>, usize, usize)> {
+        let d = self.detail.as_ref()?;
+        let (rgb, w, h) = crop(&d.rgb, d.width, d.height, a)?;
+        if w.max(h) as u32 <= FRAME_LONG {
+            return Some((rgb, w, h));
+        }
+        let buf = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(w as u32, h as u32, rgb)?;
+        let small = DynamicImage::ImageRgb16(buf)
+            .thumbnail(FRAME_LONG, FRAME_LONG)
+            .into_rgb16();
+        let (w, h) = (small.width() as usize, small.height() as usize);
+        Some((small.into_raw(), w, h))
+    }
+
     /// A frame cut from the file (the preview in `a`), with its conversion
     /// as it runs: the film base the whole file's when none is set (its
     /// clearest part takes in the gaps between frames), and the ends the
@@ -335,20 +377,20 @@ pub fn export(
             flip,
             conversion: render.conversion.clone(),
         };
-        let negative = || {
-            let neg =
-                image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(w as u32, h as u32, rgb.clone())
-                    .expect("sized");
-            orient(DynamicImage::ImageRgb16(neg), render.turns, render.flip)
-        };
+        let (turns, flip) = (render.turns, render.flip);
+        let negative = Box::new(move || {
+            let neg = image::ImageBuffer::<image::Rgb<u16>, _>::from_raw(w as u32, h as u32, rgb)
+                .expect("sized");
+            orient(DynamicImage::ImageRgb16(neg), turns, flip)
+        });
         export::write_frame(
             folder,
             &output.files(&it.name, format),
-            &Made {
+            Made {
                 name: &it.name,
                 sidecar: &car,
                 positive: &pos,
-                negative: &negative,
+                negative,
             },
             done,
         )?;
@@ -364,13 +406,44 @@ fn from_image(
     project: Option<Saved>,
 ) -> Result<Doc> {
     let (width, height) = (img.width(), img.height());
-    // `thumbnail` averages areas: fast on a huge scan, and fine for a
-    // downscale (it isn't meant for enlarging).
-    let small = if width.max(height) > PREVIEW_LONG {
-        img.thumbnail(PREVIEW_LONG, PREVIEW_LONG)
+    // A sharper copy for a strip (twice as long as wide or more), when its
+    // short side is well over the preview's: the preview leaves its frames
+    // small. One picture needs none. `thumbnail` averages areas: fast on a
+    // huge scan, and fine for a downscale (it isn't meant for enlarging).
+    let (long, short) = (width.max(height), width.min(height));
+    let preview_short = (short as u64 * PREVIEW_LONG as u64 / long.max(1) as u64) as u32;
+    let strip = long >= short * 2;
+    let detail = if strip && long > PREVIEW_LONG && short > preview_short * 3 / 2 {
+        let k = (DETAIL_SHORT as f64 / short as f64)
+            .min(DETAIL_LONG as f64 / long as f64)
+            .min(1.0);
+        let (dw, dh) = (
+            ((width as f64 * k).round() as u32).max(1),
+            ((height as f64 * k).round() as u32).max(1),
+        );
+        let d = if k < 1.0 {
+            img.thumbnail(dw, dh)
+        } else {
+            img.clone()
+        };
+        Some(d.into_rgb16())
     } else {
-        img
+        None
     };
+    // The preview from the sharper copy when there is one: the same
+    // picture, and far fewer pixels to average.
+    let small = match &detail {
+        Some(d) if d.width().max(d.height()) > PREVIEW_LONG => {
+            DynamicImage::ImageRgb16(d.clone()).thumbnail(PREVIEW_LONG, PREVIEW_LONG)
+        }
+        _ if long > PREVIEW_LONG => img.thumbnail(PREVIEW_LONG, PREVIEW_LONG),
+        _ => img,
+    };
+    let detail = detail.map(|d| Detail {
+        width: d.width() as usize,
+        height: d.height() as usize,
+        rgb: d.into_raw(),
+    });
     let rgb16 = small.to_rgb16();
     let (pw, ph) = (rgb16.width() as usize, rgb16.height() as usize);
     let rgb = rgb16.into_raw();
@@ -399,6 +472,7 @@ fn from_image(
         thumb,
         project,
         source: None,
+        detail,
     })
 }
 
@@ -506,16 +580,19 @@ pub fn render(
     roll: Option<&Stats>,
 ) -> Result<(Vec<u8>, Used)> {
     if let Some(a) = area {
+        // The conversion as the preview resolves it (as Export does); the
+        // pixels from the sharper copy when there is one.
         let cut = doc.resolve(a, &r.conversion, roll)?;
         let r = Render {
             conversion: cut.conversion,
             ..r.clone()
         };
+        let (rgb, width, height) = doc.sharp(a).unwrap_or((cut.rgb, cut.width, cut.height));
         let jpg = render_view(
             &View {
-                rgb: &cut.rgb,
-                width: cut.width,
-                height: cut.height,
+                rgb: &rgb,
+                width,
+                height,
                 stats: &cut.stats,
             },
             &r,
@@ -583,6 +660,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opening_a_file_frees_the_one_before() {
+        let img = || {
+            DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(
+                40,
+                30,
+                image::Rgb([30000u16; 3]),
+            ))
+        };
+        let docs = Docs::default();
+        let a = docs.add(from_image(img(), Path::new("a.tif"), None, None).unwrap());
+        let b = docs.add(from_image(img(), Path::new("b.tif"), None, None).unwrap());
+        assert!(docs.get(a.id).is_none(), "the first is gone");
+        assert!(docs.get(b.id).is_some());
+    }
+
+    #[test]
     fn reads_a_16_bit_gray_tiff_and_renders_it() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("neg.tif");
@@ -606,6 +699,44 @@ mod tests {
             used.base.is_some() && used.ends.is_some(),
             "says what it used"
         );
+    }
+
+    #[test]
+    fn a_strips_frames_render_sharper_than_its_preview() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("strip.tif");
+        // A long strip, 4000 by 500: its preview is 1600 by 200, so a
+        // quarter of it there would be 400 pixels across.
+        let img = image::ImageBuffer::from_fn(4000, 500, |x, y| {
+            image::Rgb([(x * 16) as u16, (y * 100) as u16, 30000u16])
+        });
+        DynamicImage::ImageRgb16(img).save(&path).unwrap();
+        let doc = read(&path).unwrap();
+        assert_eq!((doc.pw, doc.ph), (1600, 200));
+        let d = doc.detail.as_ref().expect("a sharper copy");
+        assert_eq!(
+            (d.width, d.height),
+            (4000, 500),
+            "small enough to keep whole"
+        );
+        let frame = Area {
+            x: 0.25,
+            y: 0.0,
+            w: 0.25,
+            h: 1.0,
+        };
+        let (_, w, h) = doc.sharp(&frame).unwrap();
+        assert_eq!((w, h), (1000, 500), "the frame from the sharper copy");
+        let (jpg, _) = render(&doc, &Render::default(), Some(&frame), None).unwrap();
+        let shown = image::load_from_memory(&jpg).unwrap();
+        assert_eq!((shown.width(), shown.height()), (1000, 500));
+
+        // A picture about as tall as wide keeps none: its preview serves.
+        let path = tmp.path().join("frame.tif");
+        let img =
+            image::ImageBuffer::from_fn(2400, 1600, |x, _| image::Rgb([(x * 20) as u16, 0, 0]));
+        DynamicImage::ImageRgb16(img).save(&path).unwrap();
+        assert!(read(&path).unwrap().detail.is_none());
     }
 
     #[test]

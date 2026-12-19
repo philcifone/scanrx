@@ -52,13 +52,32 @@ passes; errors come on stderr. Progress is the share of rows read. One job runs 
 `--fake-scan FILE` (hidden, with `--fake-scan-dpi`, default 800) serves a scan
 from a file, for working on the app without the lamp moving.
 
+**Holding up** (a server left running for days):
+- **One open file** on the server: opening one frees the one before, so a
+  page reloaded or closed without closing its file leaves nothing held. An
+  open file keeps its 1600 px preview and, for a strip, the sharper copy,
+  not the whole picture.
+- **Heavy work two at a time:** reading a file, rendering, finding frames
+  and exporting each hold up to hundreds of MB, so at most two run at once
+  and the rest wait (`api.rs`, `heavy`). Thumbnails have their own two.
+- **A crash is one request's:** a panic in a render fails that request (500);
+  in a preview or scan, the job ends with an error and the scanner is free
+  again. Locks taken after a panic still open (`sync.rs`, `Grab`).
+- **Log:** one line a thing on stderr, `scanrx: ...` and `scanrx: error:
+  ...`: the start, each file opened (size, time), each preview and scan
+  (frames, dpi, folder; time taken, files written, or why it failed), each
+  export, and every server error. As a service, journald keeps it with the
+  time.
+
 The desktop app is a Tauri window around the same server, as
-`photorx-desktop`. *(planned: v0.2)*
+`photorx-desktop`. *(planned: 0.2.0)*
 
 ### 3.2 Repository layout
 
 ```
 crates/scanrx          server: routes, token guard, scanner, frames, settings; embeds web/
+packaging/systemd      the user service (just install)
+packaging/v600         the V600's driver packages, kept (its README)
 crates/rx-film         negative to positive conversion
 web/                   the Svelte app
 docs/briefs/           feature briefs
@@ -76,10 +95,14 @@ color), `film_format` (the roll's Format in Adjust: 35mm, 645, 6x6, 6x7,
 positive read as project and picture), `format` (tiff, jpeg, both; default tiff),
 `folder` (Scan's folder, as browse gives paths;
 none at first), and naming (section 6): `prefix`, `strips` and `frames` (ranges
-such as "1-7", "1-5"), `next_strip` (default 1). Missing keys take their
+such as "1-7", "1-5"), `next_strip` (default 1), and `auto_find` (find
+frames after a preview; default true). Missing keys take their
 defaults; a file from a newer version is refused, not misread. Written whole
 and renamed into place. ScanRx keeps no database
 and no cache that matters: everything it makes goes where the user exports it.
+A scan waits in `~/.cache/scanrx/scans` (`$XDG_CACHE_HOME`) while its frames
+are cut (Room, section 6), and is removed then, or at the next start after a
+crash.
 
 ## 4. Scanner
 
@@ -127,14 +150,27 @@ it gamma-encoded, 2000 px wide at most.
    holder's black;
 2. the film along each: from the first column that isn't black to the lamp
    showing through an empty slot (clipped);
-3. gaps: the clear film between frames, the brightest columns that aren't
-   clipped, under 4 mm wide (10 mm on 120) and away from the film's ends;
+3. gaps: on 35 mm and 4x5, the clear film between frames, the brightest
+   columns that aren't clipped, under 4 mm wide (10 mm on 4x5) and away
+   from the film's ends;
 4. frames: the stretches between gaps, about a frame of the roll's Format
-   long (36 mm on 35 mm film; 41.5, 56, 70, 76 and 84 mm for 645 to 6x9;
-   120 mm for 4x5); a stretch as long as two or more frames (a gap too faint
-   to find) is split evenly; at most one frame long, the side next to a gap
-   kept; a strip with no gaps is cut into frames from its start, the
-   format's usual gap apart (2 mm, 4 mm on 120). Each is inset 0.3 mm.
+   long (36 mm on 35 mm film; 120 mm for 4x5); a stretch as long as two or
+   more frames (a gap too faint to find) is split evenly; at most one frame
+   long, the side next to a gap kept; a strip with no gaps is cut into
+   frames from its start, the format's usual gap apart (2 mm). Each is
+   inset 0.3 mm.
+
+**120 film** (645 to 6x9: 41.5, 56, 70, 76 and 84 mm long) has gaps of any
+width, 1 mm to 15, so steps 3 and 4 go by the **film base** instead: a gap
+is a column where nine samples in ten are the base's brightness (the
+brightest level of the film short of the lamp, within 4%, over the middle
+80% across). Each run of other columns, at least 0.3 of a frame long, is a
+frame the Format's length: as it is when it is 0.85 to 1.15 of a frame with
+a sharp edge at both ends (an edge is sharp when at least half the samples
+in its last half millimeter are not base); else starting at its sharper
+end, since a shadow on a negative is as clear as the base and fades a
+picture's other end into the gap; a run two or more frames long is split
+evenly. Frames don't overlap and stay on the film.
 
 Each strip's **film base** is the median color of its gaps: one holder can
 carry different films. A frame without a base of its own converts with its
@@ -145,13 +181,14 @@ live in the page: drawn, moved, resized, included or skipped there, and sent wit
 each render. A new preview replaces them.
 ## 5. Opening files and conversion
 
-**Open** browses the server's folders from the server user's home (paths
-outside it, and links leading out, are refused) and opens TIFF, PNG and JPEG
-files at up to 16 bits a sample, and ScanRx projects (`.snrx`, 6.1). It is
+**Open** browses the server's folders under the server user's home (paths
+outside it, and links leading out, are refused), starting in the scan
+folder on a page load and then where it was left, and opens TIFF, PNG and
+JPEG files at up to 16 bits a sample, and ScanRx projects (`.snrx`, 6.1).
+It is
 glitchRx's: a grid of thumbnails, and a tap opens one. **One file is open at
 a time**: opening another closes it, asking first when it has changes not
-exported or saved. On the scanner's page, Open offers **Back to** the file
-still open behind it. **Thumbnails** (`thumbs.rs`, glitchRx's) show each
+exported or saved, and so does going to the scanner's page. **Thumbnails** (`thumbs.rs`, glitchRx's) show each
 file as it is, so a negative looks like a negative: a project its preview, a
 linear file gamma-encoded for the eye, anything else its own pixels. An
 uncompressed TIFF is never read whole, only the rows a thumbnail needs (a
@@ -159,37 +196,54 @@ few MB of a 500 MB strip); others are decoded whole. Two are made at a time
 and kept in `~/.cache/scanrx/thumbs` (`$XDG_CACHE_HOME`), named for the
 file's path, size and time, and swept after 90 days unseen: cache, not data.
 
-A file opens **as it is** (Original, section 8), never converted on its own;
-a project opens converted, as it was saved. **Previous and next** in the
+A file opens **as it is** (Film As is), never converted on its own; a
+project opens converted, as it was saved. A strip opens on its split page,
+cut into frames; a file that is one frame (frame finding finds one filling
+it, or none) and a project open on Frame (section 8). With Auto off
+(Settings), no file is cut on opening: a strip (one side at least 1.8
+times the other) opens on its split page with no boxes, anything else on
+Frame, whole. A standing strip opens lying down (Turn a quarter
+counter-clockwise), its frames turned so. **Previous and next** in the
 caption box open the file before or after in its folder, starting as the
 last was left (its settings and whether it was converted): the next strip
 of a roll. Camera raws wait on a linear output from photoRx's `rx-raw` (ROADMAP,
 "To bring to photoRx"). Each file is read once into a **preview**, 1600 px on
 its long side, 16-bit RGB; the full picture isn't kept, and export reads the
-file again. A file may take up to 4 GB to decode.
+file again. A strip (twice as long as wide or more) larger than its preview
+also keeps a sharper copy, 1200 px across (at most 12000 long), for its
+frames: each shows from it at up to 1600 px, with the conversion still
+worked out on the preview, as Export does. A file may take up to 4 GB to
+decode.
 
 **Frames on an opened strip.** A strip scan (an old V800 strip, negative or
 positive) is cut into frames as it opens (a project stays one picture; none
-found, the file stays whole), and again by **Find frames** in the File view,
-which looks along its long side (`frames::on_strip`). In Original the film isn't set, so the
-film Converted would give it says which gaps to look for, and if none are
-found, the other kind is tried. With no resolution known, a first guess
+found, or one filling the file, it stays whole), and again by **Find
+frames** on its split page, which looks along its long side
+(`frames::on_strip`). As is, the film isn't set, so the roll's film in
+`settings.toml` says which gaps to look for, and if none are found, the
+other kind is tried. With no resolution known, a first guess
 at a frame's length comes from the strip's width across (the Format's
-picture and some rebate), and the strip's own rhythm, the distance at which
-it best repeats itself, sets the pitch; the gaps between frames (clear on a
-negative, dark on a positive) set the edges. A sheet (4x5) or a single frame
+picture and some rebate). Then the gaps first as bare film, the same from
+edge to edge across the strip where a picture varies: the pitch (within
+30% of the guess) and phase whose places are the most even, each gap found
+near its place; this holds on either polarity, and on a scan cropped to
+the pictures whose skies are as bright as its gaps. Gaps not clearly more
+even than the pictures: the strip's own rhythm, the distance at which it
+best repeats itself, sets the pitch, and the gaps between frames (clear on
+a negative, dark on a positive) set the edges. A sheet (4x5) or a single frame
 stays one box. None found, one box is left to fit by hand. The boxes then
-work as on the holder: draw, move, resize, Ratio, Include, remove; removing
-the last makes the file one picture again. Each frame is the file's preview
+work as on the holder: draw, move, resize, Include, remove; removing the
+last makes the file one picture again. Each frame is the file's preview
 in its box; its film base, unless picked, is the whole file's (whose
 clearest part takes in the gaps).
 
 **Conversion** (`rx-film`) turns a negative into a positive, with a film
 lab's controls and nothing after them: the picture's own edits are photoRx's
 (section 1). Settings, per file or frame:
-- **Film:** Color, B&W or Slide. A file's **Original** (film `as-is`, set
-  over the picture, section 8) is taken as it is: no conversion, the samples
-  copied exactly (only the turn applies; Film and the print sliders hide). Color and B&W negatives convert with the
+- **Film:** Color, B&W or Slide, and for a file **As is** first (film
+  `as-is`), where it starts: taken as it is, no conversion, the samples
+  copied exactly (only the turn applies; the print sliders hide). The
+  holder's frames are always converted. Color and B&W negatives convert with the
   **Density** method: density above the film base, each channel's range
   stretched to the same span (which removes the mask and the layers'
   differing contrast), light rebuilt as a power of ten over a 100:1 range at
@@ -197,13 +251,13 @@ lab's controls and nothing after them: the picture's own edits are photoRx's
   to linear light. (rx-film also has an **Invert** method, the by-hand
   inversion with auto levels; it's in the format but not on screen. On real
   negatives the two differed only in taste.)
-- **Turn:** two keys, a quarter turn left and right (Shift+R and R), under
-  the picture where one is shown (the Frame view, a file not cut into
-  frames), else in Adjust; a setting like every other, so it is the roll's, a strip's or a
-  frame's (a strip loaded upside down in the holder takes a half turn of its
-  own). Stored as quarter turns clockwise.
-- **Source** (files only, behind an info button that explains it; in
-  Original too, which it shows by): how the file encodes light: Linear (ScanRx's own scans), 1.8 or 2.2. Read from
+- **Turn**, in Adjust only: two keys, a quarter turn left and right
+  (Shift+R and R); a setting like every other, so it is the roll's, a
+  frame's or a file's. A strip of the holder has its own two instead: end
+  over end (loaded upside down, R) and **Flip** (loaded emulsion up); either
+  numbers its frames from the right. Stored as quarter turns clockwise.
+- **Source** (files only, behind an info button that explains it; As is
+  too, which it shows by): how the file encodes light: Linear (ScanRx's own scans), 1.8 or 2.2. Read from
   the file when it says (`source.rs`): a negative ScanRx wrote
   (`NAME-negative.tif` beside `NAME.scanrx.toml`) is Linear; a color
   profile's tone curve gives its gamma (the nearest key); an 8-bit file
@@ -211,7 +265,10 @@ lab's controls and nothing after them: the picture's own edits are photoRx's
   asks in words, and says what the file said when the key differs.
 - **Format** (the holder's roll's, or a file's), a dropdown: 35, 645, 6x6, 6x7,
   6x8, 6x9 or 4x5, the frame's size: frame finding looks for frames of it
-  (section 4.1, and Find frames on a strip), and Ratio keeps its shape.
+  (section 4.1, and Find frames on a strip), and boxes keep its shape.
+  None found on the holder with it (after a preview, or by Find frames),
+  each other Format is tried, and the first to find frames is set, the
+  caption box saying so ("Found 8 frames as 35 mm"); Undo puts it back.
   Remembered in `settings.toml`.
 - **Film base:** the color of clear film, the zero every density is
   measured from. Its row shows a swatch and Auto (from the clear film
@@ -261,9 +318,22 @@ segmented controls, as in glitchRx's Export dialog, set the resolution (DPI:
 1600, 2400, 3200, 6400) and the output, saved at once, with the size a frame
 will take (and, at 6400, that it adds size, not detail).
 
+**Room** (`room.rs`): before the lamp moves, and before an export writes its
+first file, the job's needs are checked: disk for every file it writes (a
+project holds two 16-bit pictures, 6 bytes a pixel each; a TIFF one; a JPEG
+about a byte a pixel), and memory for three copies of its biggest frame, each
+with 512 MB to spare. A scan's rows go to disk as they come (`spool.rs`, in
+the cache folder: counted with the files when on the same disk), and each
+frame is read back from there alone; a project's pictures stream into its zip
+(`tiffw.rs`), never built whole in memory first. An export also needs the file
+read whole in memory. Short of either (`MemAvailable`, the free space), it is
+refused (507) with what it needs and what is free; what can't be measured
+passes. A 6x8 frame at 3200 dpi needs about 0.8 GB of disk as a project, and
+about 1.2 GB of memory while it is written.
+
 **Names** are a prefix and two numbers, the sheet's strip and the frame along
-it: `MB1068-4-1`, or `4-1` without a prefix. Naming settings (the gear in the
-top bar, or the sheet's link) give the sheet's ranges, strips "1-7" and frames
+it: `MB1068-4-1`, or `4-1` without a prefix. Naming (in Settings: the gear
+in the top bar, or the sheet's link) gives the sheet's ranges, strips "1-7" and frames
 "1-5" by default (a 35 mm sleeve page), and the next strip. Each holder strip
 takes the next sheet strip in turn, from the next strip; frames count from the
 range's start by their place along the strip, skipped frames included, from
@@ -335,6 +405,10 @@ anyone can unpack, entries in this order (`project.rs`):
 | `positive.tif` | stored | the converted positive, 16-bit sRGB, the same way up |
 | `preview.jpg` | stored | the positive, 1024 px on its long side, 8-bit |
 
+The TIFFs are baseline and uncompressed, in strips of about 1 MB, under 4 GB
+each: their layout is known before the first pixel, so they stream into the
+zip.
+
 `conversion.toml`, version 2: `version`, `scanrx` (the version that wrote
 it), `negative` (`"negative.tif"`), `made_from` (for a project of an opened
 file: that file's name), `[scan]` (scans only: `dpi`, `frame_mm`: left,
@@ -349,10 +423,10 @@ newer `version`; and cap each entry by what is read (the TIFFs at 4 GB, the
 TOML at 1 MB, the preview at 8 MB, 16 entries). A TIFF over 4 GB is written
 with zip64. A 35 mm frame at 3200 dpi makes a project of about 160 MB.
 
-**Opened** (Open), a project shows in the File view as its negative, with
-the conversion it was saved with (no turn: its negative is already turned),
-its positive's preview as its thumbnail. **Save** (a soft key in the File
-view, or Ctrl+S) asks first, then makes it again: the negative turned as the
+**Opened** (Open), a project shows on Frame as its negative, with the
+conversion it was saved with (no turn: its negative is already turned),
+its positive's preview as its thumbnail. **Save** (a soft key on Frame, or
+Ctrl+S) asks first, then makes it again: the negative turned as the
 page turned it, a positive at full size with the page's settings (resolved
 on the preview, as the screen showed it, Balance over all files included),
 the preview and `conversion.toml` (its turn composed with the new one).
@@ -361,10 +435,16 @@ leaves the old one or the new one. Undo doesn't reach back past a save.
 
 ## 7. Access and deployment
 
-As photoRx and glitchRx: `--host` and `--port` (default 127.0.0.1:4343), and an
+As photoRx and glitchRx: `--host` and `--port` (default 127.0.0.1:7676), and an
 access token (`--token`, `--token-file`, or `SCANRX_TOKEN`). A browser without
 it gets a sign-in page. `?token=` sets the cookie once and redirects to the
 clean URL. Every response carries a strict Content-Security-Policy.
+
+For a home network, and from outside it through a VPN: never forward its port
+to the internet (plain HTTP, one token). `just install` puts the binary in
+`~/.local/bin`, a token in `~/.local/share/scanrx/token`, and a systemd user
+service (`packaging/systemd/scanrx.service`: the LAN, port 7676, restarted if
+it fails), not started.
 
 It installs as an app (a PWA, as photoRx): `manifest.webmanifest`, icons from
 `web/public/icon.svg` (`scripts/icons.sh` makes the PNGs) and iOS's meta tags;
@@ -384,82 +464,90 @@ bar, one stage on neutral gray, and Adjust at the right.
 **Two places** (`docs/options/files/`, 1A): the scanner's page and an open
 file's. The top bar has nothing of the scanner's on a file's page: there,
 **Scanner** (a place, not an action: no pill, its word where the bar has
-room) goes back to the holder, keeping the file open behind it; Open; the
-theme; and Export. The scanner's page has Preview, Open, naming settings,
-the theme and Scan. Each page keeps the view it was left in.
+room) closes the file (section 5) and goes back to the holder; Open;
+Settings (its Auto reaches files too); the theme; and Export. The scanner's
+page has Preview, Open, Settings, the theme and Scan; opening a file leaves the holder as it is. Each page
+keeps the view it was left in, and a preview that lands while a file is
+open waits on the scanner's page.
 
 **The caption box**, frosted, at the stage's top left: what is shown (Holder,
 Strip 2, Frame 2-3, the file's name), then what is going on (the scanner's
 phase and progress, a notice for a few seconds, a failure in red until the
 next (a render's, until one works), or a summary: frames and how many to
 scan or export, a file's size). A box removed says so here, with Undo.
-A file's page adds previous and next file in its folder (section 5). The
-picture starts below it; on a phone, below the control too.
+A file's page adds previous and next file in its folder (section 5), except
+among the frames cut from it. The picture starts below it.
 
-**Original | Converted | Both**, at the stage's top right (a phone: across
-its top; `docs/options/files/`, 3A), so the person converts: a file opens
-on Original, its own pixels, and Converted gives it the film it converts as
-(the roll's film in `settings.toml` at first, then what Adjust's Film last
-said); it is a setting, which Export follows, for the file and every frame
-cut from it. The holder's frames are always converted: their Original is a
-view of the scan, gamma-encoded for the eye, as is a linear file's. **Both**
-shows them side by side, where there is one picture (the Frame view, a file
-not cut into frames). N switches Original and Converted. No histogram in
-Original.
-
-- **The view bar:** **Holder**, **Strip** and **Frame** (1, 2, 3) on the
-  scanner's page; **File** and **Frame** on a file's. The view is what
-  Adjust edits: the roll, the chosen frame's strip, the frame; the file, one
-  frame cut from it. File shows the picture, zoomable, with Include, Find
-  frames (and Save for a project), or, cut into frames, its boxes on it
-  (unturned, as the holder) with Include, All and None (K, X, Shift+K,
-  Shift+X). In the Strip view, the strip's number with the one above and
-  below. At the right, **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or
-  Ctrl+Y): every change to the boxes and the settings, a slider's drag as one
-  step, up to 100; a new preview, or another file, starts afresh.
-- **Holder:** the whole holder, each frame shown as its positive in place
-  (`POST /api/holder/contact`; Original shows the scan), with a numbered box on
-  each frame (`docs/options/frames/`, option A). Click a box to choose it;
-  drag the chosen box to move it, its corners to resize; drag on empty film
-  to draw one; double-click a box to open it in the Frame view. Each box has
-  an **Include** checkbox in its corner: Scan takes the included frames (K
-  includes, X skips); a skipped box is dashed and dimmed. The chosen box
-  carries a trash button, just outside it in the gap between the strips, or
-  inside its top-right corner when no gap is wide enough (a strip its frames
-  fill).
-  Labels are the strip and the frame's number along it, counted from the
-  right on a strip lying reversed (section 6), which also sets the order of
-  Previous and Next. A dot marks a frame with settings of its own. Keys:
-  **Include** (a hardware key, its light on while the chosen frame is
-  included), **All** and **None** (include or skip every frame; Shift+K,
-  Shift+X), **Find frames** (again, on the preview, for Adjust's Format: new
-  boxes in place of these, each frame starting as its strip; Undo brings
-  the old back), **Ratio**, and remove the box (red, Delete).
-- **Strip:** one strip, as large as fits, its boxes working as on the holder.
-  Keys: Turn (end over end, for a strip loaded upside down), Flip (for one
-  loaded emulsion up).
-- **Frame:** one frame, as large as fits. Keys
-  (`docs/options/bench-controls/`, option A): Include; Crop (C); **Ratio**, a hardware key
-  whose light is on while resizing a box (on the holder or in Crop) keeps
-  the roll's Format's shape (lying or standing, as the box is), the corner
-  across from the one dragged staying put, and a new box takes it; L
-  toggles it, on by default, remembered in the browser; and remove the
-  box. The picture zooms with photoRx's gestures (its ZoomStage): a double
-  tap or Z to 100% and back, a pinch or Ctrl and the wheel, a drag to pan
-  when zoomed; **press and hold** shows the default look until let go (the
-  same film, base, turn and Balance, with Density, Contrast, C/M/Y, the
-  ends and the B&W mix at their defaults), to see what the edits did, in
-  Converted (Original and Both have nothing to compare). It is
-  the preview's render (a 35 mm frame about 1100 px wide), so zoom shows
-  the crop, not grain (ROADMAP, Focus scan). **Crop** shows the frame's box zoomed in on the holder, a quarter
-  of its size around it, to drag its edges precisely; Escape or C closes it.
-  Previous and next: round buttons on the frame's left and right edges (not
-  while cropping), the arrow keys, or a sideways swipe at fit on a touch
-  screen;
-  they move between frames (by strip, then along it); in a file's File view
-  the arrow keys and a swipe go to the file before or after. While a
-  render is on its way, a dot pulses in the caption box; the picture
-  itself is never dimmed, as that would change the tones being judged.
+**Two pages** (`docs/options/two-pages/`), whatever comes in: the scanner's
+holder, a strip opened, or one frame opened.
+- **The view bar:** **Holder** (a file's page: **File**) and **Frame** (1,
+  2). At the right, **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y):
+  every change to the boxes and the settings, a slider's drag as one step,
+  up to 100; a new preview, or another file, starts afresh.
+- **The split page** (Holder, or File): where frames are found, fixed and
+  converted as a roll. The holder's film (from the first frame found to the
+  last, with a frame's width to spare either end; all of it before any are
+  found), each frame shown as its positive in place (`POST
+  /api/holder/contact`), or the file with its frames on it (unturned, as
+  the holder, at its own Turn: a standing strip opens lying down, and
+  Turn in Adjust turns it here a quarter at a time; its frames number along
+  it as it opened, from the other end once it is turned end over end from
+  there), with a box on each frame
+  (`docs/options/frames/`, option A). Click a box to choose it; drag the
+  chosen box to move it, its corners to resize, keeping the Format's shape
+  (lying or standing, as the box is; the corner across from the one dragged
+  stays put), never smaller than a third of the other boxes; with a mouse,
+  drag on empty film to draw one, of that shape (a finger never draws);
+  double-click a box to open it on Frame. It zooms: a pinch, Ctrl and the
+  wheel, or a double tap (or double click) on empty film, to about two
+  frames of the strip there and back to fit; zoomed, a swipe or the wheel
+  pans. The picture has the whole stage: at fit it sits in the middle, and
+  zoomed in it grows past its own shape to the stage's edges. A new
+  preview, or another file, starts at fit. A press near the chosen box's corner takes the
+  corner (a finger's width), so a near miss never draws a new box; the
+  handles hang past the film's edge. Each box's **number badge**, in its
+  corner, is its Include: green while Scan (or Export) takes the frame,
+  gray and struck through while skipped (a tap; K includes, X skips); a
+  skipped box is dashed and dimmed. Numbers are the strip and the frame's
+  place along it ("2-3"; a file's 1, 2, 3), counted from the right on a
+  strip lying reversed (section 6), which also sets the order of Previous
+  and Next; they follow where a box is, not when it was drawn. A dot on the
+  badge marks a frame with settings of its own. Keys, on the deck from the
+  left: **All** and **None** (Shift+K, Shift+X); **Find frames** (again,
+  for Adjust's Format: new boxes in place of these, each frame starting as
+  its strip; Undo brings the old back); **trash** (red, Delete) removes the
+  chosen box. Apart from the deck on the right, **+** (green, a plus in
+  four rounded corner marks, A) adds a
+  box, as large as the chosen one and beside it along the strip, in the
+  first free place on screen (no boxes: the Format's size, in the middle),
+  and chooses it. Adjust edits the roll, or one strip: tabs at
+  its top, **Roll | Strip 1 | Strip 2**, when the holder has more than one
+  strip (a file: the file); choosing a box on another strip moves to it.
+  A file with no boxes shows here the same, for + and Find frames; a
+  project, one picture, shows whole.
+- **Frame:** one frame, as large as fits; Adjust edits it. Keys
+  (`docs/options/bench-controls/`, option A): **Include** (a hardware key,
+  its light on while the frame is included); **Crop** (C, the holder's
+  frames) and remove the box (red, Delete); Save for a project. **Crop**
+  shows the frame's box zoomed in on the holder, a quarter of its size
+  around it, to drag its edges precisely; while it is open **Ratio** (a
+  hardware key, L) and **Done** take Crop's place: Ratio's light is on
+  while resizing keeps the Format's shape, on by default, remembered in the
+  browser. Escape or C closes it. The picture zooms with photoRx's gestures
+  (its ZoomStage): a double tap or Z to 100% and back, a pinch or Ctrl and
+  the wheel, a drag to pan when zoomed; **press and hold** shows the
+  default look until let go (the same film, base, turn and Balance, with
+  Density, Contrast, C/M/Y, the ends and the B&W mix at their defaults), to
+  see what the edits did (not As is: nothing to compare, and no histogram).
+  It is the preview's render (a 35 mm frame about 1100 px wide), so zoom
+  shows the crop, not grain (focus is checked on a light box, with a loupe).
+  Previous and next: round
+  buttons on the frame's left and right edges (not while cropping), the
+  arrow keys, or a sideways swipe at fit on a touch screen; they move
+  between frames (by strip, then along it); a file that is one picture goes
+  to the file before or after. While a render is on its way, a dot pulses
+  in the caption box; the picture itself is never dimmed, as that would
+  change the tones being judged.
 - Removing a box says so in the caption box ("Box 2-3 removed"), with Undo.
   O opens a file.
 - **Adjust**, at the right, names the level it edits. The scanner's settings
@@ -516,7 +604,10 @@ preview starts every strip
 and frame as the roll; a drawn box starts as its strip.
 
 The green tab at the top right is the main action: Scan, with the count of
-included frames and, on wider screens, the resolution (section 6). The gear beside the theme key opens naming settings.
+included frames and, on wider screens, the resolution (section 6). The gear beside the theme key opens **Settings**: Frames, with
+**Auto** (a hardware key, lit by default) to find frames everywhere: after
+a preview and as a file opens; off, a preview starts with no boxes and a
+file opens whole, for + and Find frames; and Naming.
 
 ## 9. HTTP API
 

@@ -13,39 +13,100 @@ earlier version always opens in a later one.
 - **Open with thumbnails,** as glitchRx's: tap a file to open it. A 500 MB
   strip's thumbnail reads only the rows it needs, and thumbnails are kept,
   so a folder shown again fills at once.
-- **Original | Converted | Both** over the picture. A file opens as it is,
-  never inverted on its own, and you convert it; Both shows them side by
-  side.
+- **Two pages:** the split page (Holder, or File) finds, fixes and converts
+  the frames as a roll; Frame adjusts each one, whether ScanRx converted it
+  or not. Adjust has **Roll | Strip 1 | Strip 2** tabs on the split page,
+  in place of the Strip view; a strip's Turn is end over end and Flip.
+- **Zoom on the split page:** a pinch, Ctrl and the wheel, or a double tap
+  (two frames of the strip there; again, back to fit). It shows the film,
+  not the empty holder around it, and a strip file standing up lies down.
+  Zoomed in, the picture grows past the strip's shape to fill the stage.
+- **The number badge is Include:** green while the frame is taken, gray and
+  struck through while skipped.
+- Film **As is** for a file: it opens so, never inverted on its own, and you
+  choose its film to convert it.
 - **Previous and next file** in its folder, from the caption box, starting
   as the last strip was left.
 - **The caption box** at the stage's top left: what is shown and what is
   going on, in place of the top bar's status line, which a phone cut short.
 
+- **Room before a scan or export:** disk and memory are checked before the
+  lamp moves or the first file is written; short of either, it is refused
+  with what it needs and what is free.
+- **Big scans held on disk:** a scan's rows go to `~/.cache/scanrx/scans` as
+  they come and each frame is read back alone, and a project's pictures are
+  written straight into it; a 3200 dpi pass over two 120 frames peaks at
+  half the memory it did.
+- **A log** on stderr: files opened, previews, scans and exports with their
+  times and files, and every error. `just install` sets ScanRx up as a
+  systemd user service, whose journal keeps it.
+- The V600's driver packages are kept in `packaging/v600`, with how to
+  install them again.
+
 ### Changed
 
-- **One file open at a time.** Opening another closes it, asking first if
-  it has changes not exported. The Files view and Open's ticks are gone.
+- **ScanRx's port is 7676** (was 4343): `serve`'s default, the user
+  service, and the desktop app to come.
+- **One file open at a time.** Opening another closes it, and so does going
+  back to the scanner, asking first if it has changes not exported. The
+  Files view and Open's ticks are gone.
 - **Two places:** a file's page shows nothing of the scanner's. Scanner, in
-  the top bar, goes back to the holder, and Open offers Back to the file.
-- The show-the-negative and side-by-side keys are gone: Original and Both
-  do their work. Film's As is became Original.
+  the top bar, closes the file and goes back to the holder as it was left.
+- **One key, one place:** Turn only in Adjust, Ratio only while cropping
+  (with Done), Find frames only on the split page. The show-the-negative,
+  side-by-side and Strip view keys are gone.
+- One frame, or a project, opens on Frame; a strip opens on its split page.
+- **+ and trash keys on the split page:** + (green, apart on the right)
+  adds a box the size of the others, beside the chosen one; trash (at the
+  deck's right end, after Find frames) removes the chosen box. They take
+  the place of the small trash button on the box. A finger never draws a
+  box (a swipe pans, a double tap zooms); a mouse still can.
+- A box can't be made smaller than a third of the others.
+- **Frames cut from a strip file are sharp:** a strip keeps a copy 1200 px
+  across for them, where its 1600 px preview left a 35 mm frame about 260
+  px wide.
+- **Frame finding on a strip file** looks first for gaps as bare film, even
+  across the strip, so a scan cropped to its pictures, with skies as bright
+  as its gaps, is cut where its frames are, not half a frame off.
+- **120 frames on the holder are found by the film base:** a gap is a
+  column of bare base, of any width, and each picture becomes a frame the
+  Format's length, from its sharp edge where a shadow fades the other into
+  the gap. Two 6x8 frames with an 11 mm gap, found as none before, are
+  found where they are.
+- **No frames found on the holder** with the Format: the other Formats are
+  tried, and the one that finds them is set and named; Undo puts the old
+  one back. Format changes are undone and redone with the rest.
+- **Open starts in the scan folder,** then where it was left.
+- **Settings** (the gear, was Naming) has **Auto**: find frames after a
+  preview and as a file opens; off, the holder starts with no boxes and a
+  strip opens on its split page with no boxes, lying down as on the
+  holder, to cut by hand with +.
+- **A file's split page turns with Turn,** a quarter at a time; its frames
+  are renumbered only when it is turned end over end.
+- The + key in light mode has an olive edge of its own, and frame numbers
+  no longer wrap in a narrow box.
 - A file cut into frames has Balance: each frame's own, or the whole strip's.
 - A file is cut into frames as it opens; Find frames is there to try again.
 - **Find frames on the holder,** to try again after a preview, for another
   Format.
-- Format is a dropdown. Turn's keys sit under the picture when one picture
-  is shown.
+- Format is a dropdown.
 - Undo for a removed box sits in the caption box, off the picture.
 
 ### Fixed
 
-- A gamma-encoded file's negative (now its Original) showed washed out: it
-  was gamma-encoded a second time. Only a linear file is now.
+- The server keeps one open file: a page reloaded or closed no longer
+  leaves its file in memory until a restart.
+- A crash in a render fails that request only, and one in a preview or
+  scan ends it with an error: the scanner is never left busy, and no lock
+  stays stuck. Heavy work runs two at a time, so renders can't pile up.
+- A gamma-encoded file shown as its negative was washed out: it was
+  gamma-encoded a second time. Only a linear file is now.
 - A render's failure ("That frame is too small to show") now clears once a
   render works or the box is removed.
-- The chosen box's trash button was cut off on a strip its frames fill: it
-  goes inside the box when there is no room outside.
 - "Frame" sat off center in the view bar beside the shorter "File".
+- A box's handles were cut off at the film's edge, and a finger missing
+  one drew a new box: a press near the chosen box's corner now takes it,
+  and the handles are bigger on a touch screen.
 - Find frames on a file still as it is tries the other kind of gaps when
   the first finds none, so a scan converted elsewhere is cut too.
 

@@ -45,9 +45,9 @@
     /** Preview the holder; stop the scanner's job. */
     onpreview: () => void;
     oncancel: () => void;
-    /** Back to the scanner's page, from a file's. */
+    /** Back to the scanner's page, from a file's (closing the file). */
     onscanner: () => void;
-    /** Open the naming settings. */
+    /** Open the settings (frame finding, naming). */
     onsettings: () => void;
     /** The scanner is working, and how far (0 to 1). */
     busy?: boolean;
@@ -107,11 +107,10 @@
     <button class="icon-btn" aria-label="Open" title="Open a negative (O)" onclick={onopen}>
       <FolderOpen size={20} strokeWidth={1.75} />
     </button>
-    {#if side === 'scanner'}
-      <button class="icon-btn" aria-label="Naming settings" title="Naming settings" onclick={onsettings}>
-        <Settings size={20} strokeWidth={1.75} />
-      </button>
-    {/if}
+    <!-- Settings, on both sides: Auto reaches files too. -->
+    <button class="icon-btn" aria-label="Settings" title="Settings: frame finding and naming" onclick={onsettings}>
+      <Settings size={20} strokeWidth={1.75} />
+    </button>
     <button
       class="icon-btn theme"
       aria-label={dark ? 'Light theme' : 'Dark theme'}

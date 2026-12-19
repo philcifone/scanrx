@@ -21,9 +21,10 @@ controls, and leaves creative editing to photoRx.
 
 ## What it does
 
-- **Scans from an Epson Perfection V600** through SANE: a preview of the
-  holder, frames found on each strip, then one pass over the frames you
-  keep, at 16 bits a channel with all of the scanner's data.
+- **Scans from an Epson Perfection V600** through SANE: 35 mm and 120 film
+  (645 to 6x9). A preview of the holder, frames found on each strip (or
+  placed by hand), then one pass over the frames you keep, at 16 bits a
+  channel with all of the scanner's data.
 - **Opens negatives from disk** (16-bit TIFF, PNG, JPEG), as equals to a
   scan: the same frames, conversion and export.
 - **Converts** color, black-and-white and slide film with a lab's controls:
@@ -51,7 +52,7 @@ just build-all          # the web app, then the release binary
 target/release/scanrx serve
 ```
 
-Then open http://127.0.0.1:4343. To use it from another device, listen on
+Then open http://127.0.0.1:7676. To use it from another device, listen on
 the LAN with an access token:
 
 ```sh
@@ -63,6 +64,25 @@ The token is printed at start. Settings live in `~/.local/share/scanrx`
 
 Before a film scan, take the white document mat out of the lid: the film
 unit won't start with it in.
+
+### Every day: a user service
+
+```sh
+just install                                  # binary, token, service
+systemctl --user enable --now scanrx.service
+```
+
+It listens on port 7676 with the token in `~/.local/share/scanrx/token`;
+open `http://THIS-COMPUTER:7676/?token=THE-TOKEN` once and the browser
+keeps it. Its log: `journalctl --user -u scanrx`.
+
+**Keep it on your own network.** ScanRx is plain HTTP with one token: from
+outside, reach it through a VPN, and never forward its port to the
+internet.
+
+The V600's drivers (`iscan`, `iscan-plugin-gt-x820`) are no longer
+maintained: [packaging/v600](packaging/v600/README.md) keeps them, and how
+to install them again.
 
 ## Development
 
