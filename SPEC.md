@@ -120,7 +120,8 @@ loaded from files (ROADMAP, Later). The page reads the public part
 
 - Persistent settings: film and film format (in Adjust), resolution, output
   and file format (the Scan sheet's controls), in `settings.toml`. Still to
-  come: the 120 holder checked on a real preview, slides and documents.
+  come: the 120 holder checked on a real preview, slides, and a page's
+  settings (4.2).
   Mode and bits are not offered: a scan is always 48-bit color (below).
 - Defaults: Color, 3200 dpi. 6400 is offered but not the default: the
   V600 resolves about 2300 to 2600 dpi, so 6400 adds size, not detail.
@@ -179,6 +180,41 @@ strip's.
 A frame renders as a crop of the preview, converted like an open file. Frames
 live in the page: drawn, moved, resized, included or skipped there, and sent with
 each render. A new preview replaces them.
+
+### 4.2 Pages on the flatbed
+
+A page (a document, a print, a magazine) lies on the flatbed's glass, the
+white mat in the lid, and is scanned as a picture (`flatbed.rs`). The page's
+screens are *(planned)*: `docs/briefs/documents.md`.
+
+- **Preview** scans the whole glass at the profile's page preview
+  resolution (200 dpi: about 1700 x 2340 px, some 18 s on the V600) and
+  keeps it as the glass, upright as it lies (its top is the hinge end,
+  where the lamp starts). The live view is upright too.
+- **The scan** is one pass over the page's box on the glass, at one of the
+  profile's page resolutions (200, 400, 600, 1200; 600 by default). On the
+  V600 these go through `--x-resolution` and `--y-resolution`: iscan's
+  `--resolution` list on the flatbed rounds 600 down to 400. A Letter page
+  at 600 dpi takes about 27 s.
+- **Color.** A page is scanned raw, as film is (section 4), then made into
+  color: the profile's matrix (iscan's own flatbed matrix, applied here so
+  the scan stays raw; each row adds up to 1, so gray stays gray), a white
+  level scaled to white (0.92 raw on this V600, just above the brightest
+  paper measured; the lid's white mat reads only 0.47, so it is no
+  reference), and the sRGB curve. Nothing is measured from the page, so a
+  page scans the same each time: aged paper stays its color, and printed
+  black stays the ink's black. **Paper white** balances to the page's own paper
+  instead: each channel's white is the near top of the page's box on the
+  glass preview (after the matrix, leaving out the brightest 0.5%: glare
+  and dust), so the paper comes out neutral white and the colors move with
+  it; measured on the preview, so the scan matches the screen. A page
+  with no paper showing balances to its brightest part. **Tone** Gray keeps the luminance (Rec. 709, on
+  linear light), written as one channel.
+- **Output** is a picture only, by the File keys' format (TIFF 16-bit, JPEG
+  8-bit, or both), turned by quarter turns if asked. No project: with no
+  negative to convert again, the picture is the whole result. Names are
+  checked and files written as Scan's (section 6): never over a file, Room
+  checked first (the page is held in memory as it comes, not spooled).
 ## 5. Opening files and conversion
 
 **Open** browses the server's folders under the server user's home (paths
@@ -625,8 +661,8 @@ file opens whole, for + and Find frames; and Naming.
 | `POST /api/docs/{id}/export {folder, output, format, items}` | export a file: `items`, each `{name, area, conversion, turns, flip, roll}`; returns `{files}` written |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
 | `POST /api/docs/{id}/save {conversion, turns, flip, roll}` | save an open project over itself (6.1); its new info. 422 for a file that isn't a project |
-| `GET /api/profile` | the scanner profile: `{model, dpis, default_dpi, preview_dpi, film_area_mm}` |
-| `GET /api/scanner` | `{job, phase, progress, live, error, holder, files}`: the running job (preview, scan), warming/scanning/finding/writing, 0 to 1, the live picture's size, the last failure, the holder preview's serial, the files the last scan wrote |
+| `GET /api/profile` | the scanner profile: `{model, dpis, default_dpi, preview_dpi, film_area_mm, flatbed_mm, page_dpis, page_default_dpi, page_preview_dpi}` |
+| `GET /api/scanner` | `{job, phase, progress, live, error, holder, flatbed, files}`: the running job (preview, scan, flatbed-preview, flatbed-scan), warming/scanning/finding/writing, 0 to 1, the live picture's size, the last failure, the holder and glass previews' serials, the files the last scan wrote |
 | `GET /api/live` | the running scan so far, JPEG; 404 when none |
 | `POST /api/preview` | start a holder preview: 202, or 409 while the scanner is busy |
 | `POST /api/scan {folder, output, format, frames: [{area, strip, name, conversion, turns, flip, roll}]}` | scan and write the frames: 202; 409 with every taken file, or while busy; 422 for a bad name |
@@ -638,6 +674,10 @@ file opens whole, for + and Find frames; and Naming.
 | `POST /api/holder/contact {frames: [{area, strip, conversion, turns, flip, roll}]}` | the holder with each frame converted in place, JPEG, the size of `/api/holder/image` |
 | `POST /api/holder/base {x, y, source_gamma}` | the film base's color at a point of the holder |
 | `POST /api/holder/frames {format}` | the frames found on the last preview again, as a preview finds them: `{frames, bases}` |
+| `POST /api/flatbed/preview` | start a preview of the flatbed's glass (4.2): 202, or 409 while busy |
+| `GET /api/flatbed` | the last glass preview: `{serial, width, height, dpi, mm}`; 404 before one |
+| `GET /api/flatbed/image?tone=&paper=&x=&y=&w=&h=` | the glass preview as the page will come out (`tone`: color or gray; `paper`: Paper white, measured in the box), or a box of it (shares), JPEG |
+| `POST /api/flatbed/scan {folder, name, format, dpi, area, tone, paper, turns}` | scan the page in `area` (shares of the glass preview) and write it as a picture: 202; 409 before a preview, for a taken file or while busy; 422 for a bad name or resolution; 507 short of room |
 | `GET`, `PUT /api/settings` | `settings.toml` |
 
 Renders take `turns` (quarter turns clockwise) and `flip` (left to right,

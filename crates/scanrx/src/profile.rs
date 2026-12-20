@@ -49,6 +49,30 @@ pub struct Profile {
     /// The film area's size in mm, landscape (strips running across): the
     /// live view's shape before the first rows come.
     pub film_area_mm: [f64; 2],
+    /// The flatbed's glass in mm, portrait as it lies: width, height.
+    pub flatbed_mm: [f64; 2],
+    /// The resolutions offered for a page on the flatbed, low to high, and
+    /// the default.
+    pub page_dpis: &'static [u32],
+    pub page_default_dpi: u32,
+    /// The glass preview's resolution.
+    pub page_preview_dpi: u32,
+    /// How a raw flatbed scan becomes color (flatbed.rs).
+    #[serde(skip)]
+    pub page_color: PageColor,
+}
+
+/// How a raw flatbed scan (linear, identity matrix) becomes a page's
+/// color: the sensor's channels mixed into sRGB's, then scaled so the
+/// scanner's white is white.
+#[derive(Debug, Clone, Copy)]
+pub struct PageColor {
+    /// Sensor RGB to linear sRGB, row by row. Each row adds up to 1, so a
+    /// gray stays gray.
+    pub matrix: [f64; 9],
+    /// What a white page reads, raw, as linear light (0 to 1): it becomes
+    /// white, and whatever is brighter clips.
+    pub white: f64,
 }
 
 /// The Epson Perfection V600, through iscan's `epkowa` backend and Epson's
@@ -88,6 +112,27 @@ pub const V600: Profile = Profile {
     // in under a minute.
     preview_dpi: 800,
     film_area_mm: [242.0, 68.0],
+    // iscan's maximum scan area on the glass (`scanimage -A`).
+    flatbed_mm: [215.9, 297.18],
+    // The flatbed's square resolutions through --x-resolution and
+    // --y-resolution (`resolution_args`). Not 300: the backend rounds it.
+    page_dpis: &[200, 400, 600, 1200],
+    page_default_dpi: 600,
+    // The whole glass in a few seconds, about 1700 x 2340 px.
+    page_preview_dpi: 200,
+    page_color: PageColor {
+        // iscan's own flatbed matrix (its --cct-1 to --cct-9 defaults),
+        // applied here instead of in the driver, so every scan stays raw.
+        matrix: [
+            1.2578, -0.213989, -0.0437927, //
+            -0.193893, 1.2856, -0.0916901, //
+            -0.0257874, -0.264191, 1.28999,
+        ],
+        // Just above the brightest paper measured raw on this V600 (a
+        // coated magazine page's margin: 0.91, 0.87, 0.81 at most). The
+        // lid's white mat reads only 0.47: it is no reference.
+        white: 0.92,
+    },
 };
 
 /// The profile ScanRx drives: the one switch for another model.
@@ -105,6 +150,24 @@ impl Profile {
             }
         }
         a
+    }
+
+    /// The options that set a scan's resolution. iscan's `--resolution`
+    /// list on the flatbed skips 600 and 1200 (it rounds them to 400 and
+    /// 800), while `--x-resolution` and `--y-resolution` offer them; the
+    /// film unit keeps the plain option, as it has always scanned.
+    pub fn resolution_args(&self, film: bool, dpi: u32) -> Vec<String> {
+        let dpi = dpi.to_string();
+        if film {
+            vec!["--resolution".into(), dpi]
+        } else {
+            vec![
+                "--x-resolution".into(),
+                dpi.clone(),
+                "--y-resolution".into(),
+                dpi,
+            ]
+        }
     }
 
     /// This backend's device name in `scanimage -L`'s output:
@@ -146,5 +209,22 @@ mod tests {
     #[test]
     fn the_default_is_offered() {
         assert!(V600.dpis.contains(&V600.default_dpi));
+        assert!(V600.page_dpis.contains(&V600.page_default_dpi));
+    }
+
+    #[test]
+    fn the_page_matrix_keeps_gray_gray() {
+        for row in V600.page_color.matrix.chunks(3) {
+            assert!((row.iter().sum::<f64>() - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_flatbed_sets_both_resolutions() {
+        assert_eq!(V600.resolution_args(true, 3200), ["--resolution", "3200"]);
+        assert_eq!(
+            V600.resolution_args(false, 600),
+            ["--x-resolution", "600", "--y-resolution", "600"]
+        );
     }
 }

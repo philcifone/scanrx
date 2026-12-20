@@ -5,7 +5,7 @@ work. Short: the slices themselves are in `ROADMAP.md`, what changed in
 `CHANGELOG.md`. Synced two-way with the Obsidian vault
 (`tech-docs/projects/scanaraxia/claude-docs/`): edit it there or here.
 
-Updated 2026-12-19.
+Updated 2026-12-20.
 
 ## Released
 
@@ -21,8 +21,6 @@ Updated 2026-12-19.
 
 ## Waiting on Phil
 
-- **A document on the glass,** for slice 12 (flatbed documents): any
-  page will do, a photo print as well if you want prints scanned.
 - **A real 120 scan at 3200 dpi on 7171,** to see the new on-disk scan
   path on the V600 itself (tested only with the fake scanner): it should
   finish as before, and `~/.cache/scanrx/scans` should be empty after.
@@ -32,7 +30,11 @@ Updated 2026-12-19.
 
 ## In progress
 
-- Nothing. 0.2.0's server work is done; slice 12 waits on the document.
+- **Slice 12, flatbed documents,** on branch `slice-12-documents`: the
+  engine is committed (SPEC 4.2: preview, a page's box, color, Paper white,
+  Gray). Still to build: several boxes in one pass, a PDF of the pages,
+  and Document mode's screens, after an options round (ROADMAP 12, the
+  brief). Test scans in `data/pages/` (not in git).
 
 ## Next up
 

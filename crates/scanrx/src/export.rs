@@ -185,12 +185,17 @@ pub fn write_tiff(path: &Path, img: &DynamicImage) -> Result<()> {
 }
 
 /// Write a picture as the file its name says: a 16-bit TIFF, or an 8-bit
-/// JPEG at quality 92.
+/// JPEG at quality 92. A gray picture stays gray (one channel).
 pub fn write_picture(path: &Path, img: &DynamicImage) -> Result<()> {
     if path.extension().is_some_and(|e| e == "jpg") {
         write_new(path, |w| {
-            let rgb = DynamicImage::ImageRgb8(img.to_rgb8());
-            rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(w, 92))
+            let eight = if img.color().has_color() {
+                DynamicImage::ImageRgb8(img.to_rgb8())
+            } else {
+                DynamicImage::ImageLuma8(img.to_luma8())
+            };
+            eight
+                .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(w, 92))
                 .context("encoding the JPEG")
         })
     } else {

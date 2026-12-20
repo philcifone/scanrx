@@ -84,8 +84,12 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
    a real 6x8 preview (a test fixture now). ● Scanned on the V600: two 6x8
    frames at 3200 dpi. ● Settings (the gear, on both pages): Auto, frames
    found by themselves or not, everywhere.
-12. ○ **Flatbed documents:** brief and options round first; waits for a
-   document on the glass to test with.
+12. ◐ **Flatbed documents** (`docs/briefs/documents.md`). ● The engine
+   (SPEC 4.2): preview the glass, scan a page's box as a picture (TIFF,
+   JPEG; no `.snrx`), color from the raw scan, Paper white, Gray; checked
+   on the V600 with a magazine's covers. ○ Several boxes in one pass. ○ A
+   PDF of the pages scanned. ○ Document mode's screens: an options round
+   first (`docs/briefs/documents.md`).
 
 **Engineering**
 

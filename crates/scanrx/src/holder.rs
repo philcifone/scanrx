@@ -43,7 +43,8 @@ pub struct Holder {
 /// The scanner's state, as the page polls it.
 #[derive(Serialize, Clone, Default)]
 pub struct Status {
-    /// "preview" or "scan" while one runs; None when idle.
+    /// "preview" or "scan" while one runs, "flatbed-preview" or
+    /// "flatbed-scan" for a page; None when idle.
     pub job: Option<String>,
     /// Where the job is: "warming" (no rows yet: the lamp warming up),
     /// "scanning", "finding" (the frames, after a preview), "writing"
@@ -57,6 +58,8 @@ pub struct Status {
     pub error: Option<String>,
     /// The serial of the holder preview there is, if any.
     pub holder: Option<u64>,
+    /// The serial of the glass preview there is, if any (flatbed.rs).
+    pub flatbed: Option<u64>,
     /// The files the last scan wrote, as they are written.
     pub files: Vec<String>,
 }
@@ -67,6 +70,8 @@ pub struct Station {
     pub status: Mutex<Status>,
     pub cancel: AtomicBool,
     pub holder: Mutex<Option<Arc<Holder>>>,
+    /// The last preview of the flatbed's glass (flatbed.rs).
+    pub flatbed: Mutex<Option<Arc<crate::flatbed::Glass>>>,
     /// The running scan as it comes.
     pub live: Mutex<Option<Live>>,
     /// Where a scan's rows wait on disk to be cut (spool.rs); None holds
@@ -81,6 +86,7 @@ impl Station {
             status: Mutex::new(Status::default()),
             cancel: AtomicBool::new(false),
             holder: Mutex::new(None),
+            flatbed: Mutex::new(None),
             live: Mutex::new(None),
             spool: None,
         }
@@ -125,7 +131,7 @@ impl Station {
     /// Run a job to its end, and end it whatever happens: an error, or a
     /// panic (a bug), which would otherwise leave the scanner busy until
     /// the server restarts. Logs how it went and how long it took.
-    fn run(&self, what: &str, job: impl FnOnce() -> Result<String>) {
+    pub(crate) fn run(&self, what: &str, job: impl FnOnce() -> Result<String>) {
         let t = std::time::Instant::now();
         let result =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| {
@@ -399,24 +405,28 @@ fn rect_px(sw: usize, sh: usize, area: [f64; 4], rect: [f64; 4]) -> Option<[usiz
 
 /// A scan's rows kept as they come, painted into the live picture, with
 /// the progress in the status.
-struct Gather<'a> {
+pub(crate) struct Gather<'a> {
     station: &'a Station,
+    /// The live picture turned to landscape, as the holder shows film;
+    /// false keeps it as the glass lies (a page on the flatbed).
+    landscape: bool,
     /// The rows in memory (a preview, or a scan with no spool)...
-    rgb: Vec<u16>,
+    pub(crate) rgb: Vec<u16>,
     /// ...or on disk, in `spool_to`.
     spool_to: Option<PathBuf>,
     spool: Option<crate::spool::Spool>,
     /// Keeping rows on disk failed: the scan fails with it.
     failed: Option<std::io::Error>,
-    width: usize,
-    height: usize,
-    rows: usize,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) rows: usize,
 }
 
 impl<'a> Gather<'a> {
     fn new(station: &'a Station) -> Self {
         Gather {
             station,
+            landscape: true,
             rgb: Vec::new(),
             spool_to: None,
             spool: None,
@@ -424,6 +434,14 @@ impl<'a> Gather<'a> {
             width: 0,
             height: 0,
             rows: 0,
+        }
+    }
+
+    /// Rows kept in memory, the live picture upright as the glass lies.
+    pub(crate) fn upright(station: &'a Station) -> Self {
+        Gather {
+            landscape: false,
+            ..Gather::new(station)
         }
     }
 
@@ -454,7 +472,7 @@ impl Sink for Gather<'_> {
             },
             None => self.rgb = Vec::with_capacity(width * height * 3),
         }
-        let live = Live::new(width, height);
+        let live = Live::new(width, height, self.landscape);
         let mut st = self.station.status.grab();
         st.phase = Some("scanning".into());
         st.live = Some([live.width, live.height]);
@@ -492,41 +510,65 @@ fn encode8() -> &'static [u8] {
     })
 }
 
-/// The scan as it comes: turned to landscape like the holder, shrunk to
-/// about 2000 px across, gamma-encoded, black where the lamp hasn't been.
+/// The scan as it comes: turned to landscape like the holder (or upright,
+/// for a page), shrunk to about 2000 px across, gamma-encoded, black where
+/// the lamp hasn't been.
 pub struct Live {
     pub width: usize,
     pub height: usize,
     /// One live pixel for every `step` scanned ones, each way.
     step: usize,
+    landscape: bool,
     /// The scan's own width (portrait).
     scan_width: usize,
     rgb: Vec<u8>,
 }
 
 impl Live {
-    fn new(scan_width: usize, scan_height: usize) -> Live {
-        // Landscape: the scan's rows run across.
+    fn new(scan_width: usize, scan_height: usize, landscape: bool) -> Live {
         let step = scan_height.max(scan_width).div_ceil(2000).max(1);
-        let (width, height) = (scan_height / step, scan_width / step);
+        // Landscape: the scan's rows run across.
+        let (width, height) = if landscape {
+            (scan_height / step, scan_width / step)
+        } else {
+            (scan_width / step, scan_height / step)
+        };
         Live {
             width,
             height,
             step,
+            landscape,
             scan_width,
             rgb: vec![0; width * height * 3],
         }
     }
 
-    /// Paint scan rows from `first` on. Scan row y becomes column y / step;
-    /// along it, scan column x lands at row (scan_width - 1 - x) / step, as
-    /// in `frames::to_landscape`.
+    /// Paint scan rows from `first` on. Landscape: scan row y becomes
+    /// column y / step; along it, scan column x lands at row
+    /// (scan_width - 1 - x) / step, as in `frames::to_landscape`. Upright:
+    /// row y / step, column x / step.
     fn paint(&mut self, first: usize, rgb: &[u16]) {
         let enc = encode8();
         let row_len = self.scan_width * 3;
         for (i, row) in rgb.chunks_exact(row_len).enumerate() {
             let y = first + i;
-            if !y.is_multiple_of(self.step) || y / self.step >= self.width {
+            if !y.is_multiple_of(self.step) {
+                continue;
+            }
+            if !self.landscape {
+                let y2 = y / self.step;
+                if y2 >= self.height {
+                    continue;
+                }
+                for x2 in 0..self.width {
+                    let (src, dst) = (x2 * self.step * 3, (y2 * self.width + x2) * 3);
+                    for c in 0..3 {
+                        self.rgb[dst + c] = enc[row[src + c] as usize];
+                    }
+                }
+                continue;
+            }
+            if y / self.step >= self.width {
                 continue;
             }
             let x2 = y / self.step;
@@ -965,7 +1007,7 @@ mod tests {
     #[test]
     fn live_paints_rows_as_landscape_columns() {
         // A portrait scan 3 wide, 4 tall: rows become columns, left to right.
-        let mut live = Live::new(3, 4);
+        let mut live = Live::new(3, 4, true);
         assert_eq!((live.width, live.height), (4, 3));
         // Row 0 bright, then nothing yet.
         live.paint(0, &[65535; 9]);
@@ -980,6 +1022,19 @@ mod tests {
         assert_eq!(
             [px(&live, 1, 0), px(&live, 1, 1), px(&live, 1, 2)],
             [0, 0, 255]
+        );
+    }
+
+    #[test]
+    fn live_paints_a_page_upright() {
+        // A page 3 wide, 4 tall stays so: row 1's first pixel is (0, 1).
+        let mut live = Live::new(3, 4, false);
+        assert_eq!((live.width, live.height), (3, 4));
+        live.paint(1, &[65535, 65535, 65535, 0, 0, 0, 0, 0, 0]);
+        let px = |l: &Live, x: usize, y: usize| l.rgb[(y * l.width + x) * 3];
+        assert_eq!(
+            [px(&live, 0, 1), px(&live, 1, 1), px(&live, 0, 0)],
+            [255, 0, 0]
         );
     }
 

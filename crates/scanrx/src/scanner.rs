@@ -86,7 +86,7 @@ impl Scanner for Scanimage {
         let source = if req.film { p.film } else { p.flatbed };
         args.extend(source.iter().map(|s| s.to_string()));
         args.extend(p.raw_options());
-        args.extend(["--resolution".to_string(), req.dpi.to_string()]);
+        args.extend(p.resolution_args(req.film, req.dpi));
         if let Some([l, t, w, h]) = req.area {
             for (flag, v) in [("-l", l), ("-t", t), ("-x", w), ("-y", h)] {
                 args.extend([flag.to_string(), format!("{v:.2}")]);
@@ -214,10 +214,18 @@ pub struct FileScanner {
     pub path: std::path::PathBuf,
     /// The resolution the file was scanned at.
     pub dpi: u32,
+    /// What a flatbed scan reads instead (`--fake-page`); None reads the
+    /// same file.
+    pub page: Option<Box<FileScanner>>,
 }
 
 impl Scanner for FileScanner {
     fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
+        if !req.film
+            && let Some(page) = &self.page
+        {
+            return page.scan(req, sink, cancel);
+        }
         // No decode limit: a big fake strip is the point (it stands in for a
         // high-resolution pass).
         let mut reader = image::ImageReader::open(&self.path)

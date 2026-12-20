@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::assets;
 use crate::browse::{BrowseError, Places};
 use crate::docs::{self, Docs, Render, Used};
+use crate::flatbed::{Glass, Tone};
 use crate::holder::{Area, ContactFrame, Station};
 use crate::settings::{Settings, Store};
 use crate::thumbs::Thumbs;
@@ -78,6 +79,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/holder/contact", post(holder_contact))
         .route("/api/holder/base", post(holder_base))
         .route("/api/holder/frames", post(holder_frames))
+        .route("/api/flatbed", get(flatbed))
+        .route("/api/flatbed/preview", post(flatbed_preview))
+        .route("/api/flatbed/image", get(flatbed_image))
+        .route("/api/flatbed/scan", post(flatbed_scan))
         .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -844,6 +849,151 @@ async fn save_settings(State(st): State<Shared>, Json(s): Json<Settings>) -> Res
         Ok(s) => Json(s).into_response(),
         Err(e) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
     }
+}
+
+// ---- Pages on the flatbed ---------------------------------------------
+
+/// Start a preview of the flatbed's whole glass; 409 while the scanner is
+/// busy.
+async fn flatbed_preview(State(st): State<Shared>) -> Response {
+    if let Err(e) = st.station.begin("flatbed-preview") {
+        return fail(StatusCode::CONFLICT, e.to_string());
+    }
+    tokio::task::spawn_blocking(move || st.station.flatbed_preview());
+    StatusCode::ACCEPTED.into_response()
+}
+
+#[derive(Serialize)]
+struct GlassInfo {
+    serial: u64,
+    width: usize,
+    height: usize,
+    dpi: u32,
+    /// The glass it covers, in mm: width, height.
+    mm: [f64; 2],
+}
+
+fn current_glass(st: &Shared) -> Option<Arc<Glass>> {
+    st.station.flatbed.grab().clone()
+}
+
+/// The last glass preview: its size; 404 before one.
+async fn flatbed(State(st): State<Shared>) -> Response {
+    let Some(g) = current_glass(&st) else {
+        return not_found();
+    };
+    Json(GlassInfo {
+        serial: g.serial,
+        width: g.width,
+        height: g.height,
+        dpi: g.dpi,
+        mm: g.size_mm(),
+    })
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct GlassImageQuery {
+    #[serde(default)]
+    tone: Tone,
+    /// Balance to the page's own paper (in the box, if any).
+    #[serde(default)]
+    paper: bool,
+    /// A box of the preview (shares of it), all four or none.
+    x: Option<f64>,
+    y: Option<f64>,
+    w: Option<f64>,
+    h: Option<f64>,
+}
+
+/// The glass preview as the page will come out, or a box of it: a JPEG.
+async fn flatbed_image(State(st): State<Shared>, Query(q): Query<GlassImageQuery>) -> Response {
+    let Some(g) = current_glass(&st) else {
+        return not_found();
+    };
+    let area = match (q.x, q.y, q.w, q.h) {
+        (Some(x), Some(y), Some(w), Some(h)) => Some(Area { x, y, w, h }),
+        (None, None, None, None) => None,
+        _ => {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "a box needs x, y, w and h",
+            );
+        }
+    };
+    match heavy(&st, move || g.image(q.tone, q.paper, area.as_ref())).await {
+        Ok(Ok(jpg)) => jpeg_response(jpg),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct PageBody {
+    /// Where to write, as the browse listing gave it.
+    folder: String,
+    name: String,
+    /// tiff, jpeg or both; tiff when left out.
+    #[serde(default = "tiff")]
+    format: String,
+    /// One of the profile's page resolutions; its default when left out.
+    dpi: Option<u32>,
+    /// The page's box on the glass preview.
+    area: Area,
+    #[serde(default)]
+    tone: Tone,
+    /// Balance to the page's own paper rather than the profile's white.
+    #[serde(default)]
+    paper: bool,
+    /// Quarter turns clockwise.
+    #[serde(default)]
+    turns: u8,
+}
+
+/// Scan a page and write it as a picture: 202, or an error before the lamp
+/// moves (no preview, a bad box, folder or name, a file already there, no
+/// room).
+async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Response {
+    let profile = crate::profile::ACTIVE;
+    let dpi = b.dpi.unwrap_or(profile.page_default_dpi);
+    if !profile.page_dpis.contains(&dpi) {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{dpi} dpi isn't offered for a page"),
+        );
+    }
+    let Destination {
+        folder,
+        format,
+        mut names,
+        ..
+    } = match destination(&st, &b.folder, "picture", &b.format, &[b.name]) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let job = crate::flatbed::PageJob {
+        folder,
+        name: names.remove(0),
+        format,
+        dpi,
+        area: b.area,
+        tone: b.tone,
+        paper: b.paper,
+        turns: b.turns,
+    };
+    if let Err(e) = st.station.page_mm(&job) {
+        return fail(StatusCode::CONFLICT, e.to_string());
+    }
+    if let Some(needs) = st.station.page_needs(&job)
+        && let Err(why) = needs.check(&job.folder)
+    {
+        return fail(StatusCode::INSUFFICIENT_STORAGE, why);
+    }
+    if let Err(e) = st.station.begin("flatbed-scan") {
+        return fail(StatusCode::CONFLICT, e.to_string());
+    }
+    tokio::task::spawn_blocking(move || st.station.scan_page(job));
+    StatusCode::ACCEPTED.into_response()
 }
 
 // ---- The access token -------------------------------------------------
