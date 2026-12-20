@@ -379,7 +379,7 @@ impl Station {
 
 /// The smallest area holding every rect, `margin` mm bigger each way,
 /// kept on the glass (`size`: its width and height in mm).
-fn union_mm(rects: &[[f64; 4]], margin: f64, size: [f64; 2]) -> [f64; 4] {
+pub(crate) fn union_mm(rects: &[[f64; 4]], margin: f64, size: [f64; 2]) -> [f64; 4] {
     let l = rects.iter().map(|r| r[0]).fold(f64::MAX, f64::min) - margin;
     let t = rects.iter().map(|r| r[1]).fold(f64::MAX, f64::min) - margin;
     let r = rects.iter().map(|r| r[0] + r[2]).fold(f64::MIN, f64::max) + margin;
@@ -437,12 +437,48 @@ impl<'a> Gather<'a> {
         }
     }
 
-    /// Rows kept in memory, the live picture upright as the glass lies.
-    pub(crate) fn upright(station: &'a Station) -> Self {
+    /// Rows kept in memory, or on disk in `spool` when given, the live
+    /// picture upright as the glass lies.
+    pub(crate) fn upright(station: &'a Station, spool: Option<PathBuf>) -> Self {
         Gather {
             landscape: false,
+            spool_to: spool,
             ..Gather::new(station)
         }
+    }
+
+    /// The scan is in: an error if it ended early or keeping it on disk
+    /// failed.
+    pub(crate) fn finish(&mut self) -> Result<()> {
+        if let Some(e) = self.failed.take() {
+            return Err(e).context("keeping the scan on disk");
+        }
+        if self.rows < self.height || self.height == 0 {
+            bail!("The scan ended early.");
+        }
+        if let Some(s) = self.spool.as_mut() {
+            s.finish().context("keeping the scan on disk")?;
+        }
+        Ok(())
+    }
+
+    /// The piece at `rect` (mm on the glass) in this scan of `area`, as it
+    /// lies: its pixels, width and height.
+    pub(crate) fn piece(&self, area: [f64; 4], rect: [f64; 4]) -> Result<(Vec<u16>, usize, usize)> {
+        let [x0, y0, w, h] =
+            rect_px(self.width, self.height, area, rect).context("a box outside the scan")?;
+        let rgb = match &self.spool {
+            Some(s) => s.piece(x0, y0, w, h).context("reading the scan back")?,
+            None => {
+                let mut out = Vec::with_capacity(w * h * 3);
+                for y in y0..y0 + h {
+                    let at = (y * self.width + x0) * 3;
+                    out.extend_from_slice(&self.rgb[at..at + w * 3]);
+                }
+                out
+            }
+        };
+        Ok((rgb, w, h))
     }
 
     /// The frame at `rect` (mm on the glass) in this scan of `area`, turned

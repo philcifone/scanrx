@@ -88,6 +88,25 @@ impl Spool {
         Ok(())
     }
 
+    /// Pixels `x0..x0+w` of rows `y0..y0+h`, as they lie (a page).
+    pub fn piece(&self, x0: usize, y0: usize, w: usize, h: usize) -> io::Result<Vec<u16>> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the scan isn't in"))?;
+        let mut bytes = vec![0u8; w * 6];
+        let mut out = Vec::with_capacity(w * h * 3);
+        for y in y0..y0 + h {
+            file.read_exact_at(&mut bytes, ((y * self.width + x0) * 6) as u64)?;
+            out.extend(
+                bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]])),
+            );
+        }
+        Ok(out)
+    }
+
     /// Pixels `x0..x0+w` of rows `y0..y0+h`, turned to landscape.
     pub fn landscape(&self, x0: usize, y0: usize, w: usize, h: usize) -> io::Result<Vec<u16>> {
         let file = self

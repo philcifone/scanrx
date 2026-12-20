@@ -181,17 +181,23 @@ fn srgb16() -> &'static [u16] {
     })
 }
 
-/// A page to scan: where to write it, what, and its box on the glass.
+/// A scan of pages: one pass of the lamp over every box, each written as a
+/// picture of its own.
 pub struct PageJob {
     pub folder: PathBuf,
-    pub name: String,
     pub format: Format,
     pub dpi: u32,
-    /// The page's box on the glass preview.
-    pub area: Area,
     pub tone: Tone,
-    /// Balance to the page's own paper rather than the profile's white.
+    /// Balance each page to its own paper rather than the profile's white.
     pub paper: bool,
+    pub pages: Vec<Page>,
+}
+
+/// One page of a scan: a print, a document, a box on the glass.
+pub struct Page {
+    pub name: String,
+    /// Its box on the glass preview.
+    pub area: Area,
     /// Quarter turns clockwise, for a page laid sideways.
     pub turns: u8,
 }
@@ -217,11 +223,9 @@ impl Station {
             dpi: ACTIVE.page_preview_dpi,
             area: None,
         };
-        let mut gather = Gather::upright(self);
+        let mut gather = Gather::upright(self, None);
         self.scanner.scan(&req, &mut gather, &self.cancel)?;
-        if gather.rows < gather.height || gather.height == 0 {
-            bail!("The scan ended early.");
-        }
+        gather.finish()?;
         let serial = self.flatbed.grab().as_ref().map_or(1, |g| g.serial + 1);
         *self.flatbed.grab() = Some(Arc::new(Glass {
             rgb: std::mem::take(&mut gather.rgb),
@@ -234,93 +238,101 @@ impl Station {
         Ok(())
     }
 
-    /// Where on the glass `job` scans, in mm; an error before a preview or
-    /// for a box too small.
-    pub fn page_mm(&self, job: &PageJob) -> Result<[f64; 4]> {
+    /// The glass preview and where on it each of `job`'s pages is, in mm;
+    /// an error before a preview, with no pages, or for a box too small.
+    pub fn pages_mm(&self, job: &PageJob) -> Result<(Arc<Glass>, Vec<[f64; 4]>)> {
         let glass = self
             .flatbed
             .grab()
             .clone()
             .context("Preview the glass first.")?;
-        let rect = glass.area_mm(&job.area);
-        if rect[2] < MIN_MM || rect[3] < MIN_MM {
-            bail!("That box is too small to scan.");
+        if job.pages.is_empty() {
+            bail!("No pages to scan.");
         }
-        Ok(rect)
+        let rects: Vec<[f64; 4]> = job.pages.iter().map(|p| glass.area_mm(&p.area)).collect();
+        if rects.iter().any(|r| r[2] < MIN_MM || r[3] < MIN_MM) {
+            bail!("A box is too small to scan.");
+        }
+        Ok((glass, rects))
     }
 
-    /// What a scan of `job` needs (SPEC 6, Room): the page held in memory
-    /// as it comes, and its pictures on disk. None before a preview.
+    /// What a scan of `job` needs (SPEC 6, Room): the pass, on disk or in
+    /// memory, and each page's pictures. None before a preview.
     pub fn page_needs(&self, job: &PageJob) -> Option<crate::room::Needs> {
-        let rect = self.page_mm(job).ok()?;
+        let (glass, rects) = self.pages_mm(job).ok()?;
         let px = job.dpi as f64 / 25.4;
-        let size = (rect[2] * px) as u64 * (rect[3] * px) as u64;
-        Some(crate::room::Needs::of(&[size], Output::Picture, job.format))
+        let pixels = |r: &[f64; 4]| (r[2] * px) as u64 * (r[3] * px) as u64;
+        let sizes: Vec<u64> = rects.iter().map(pixels).collect();
+        let pass = pixels(&crate::holder::union_mm(&rects, 1.0, glass.size_mm()));
+        let mut needs = crate::room::Needs::of(&sizes, Output::Picture, job.format);
+        match &self.spool {
+            Some(dir) => needs.spool = Some((dir.clone(), pass * crate::room::PIXEL)),
+            None => needs.memory += pass * crate::room::PIXEL,
+        }
+        Some(needs)
     }
 
-    /// Scan the page and write it (blocking: call on its own thread after
-    /// [`Station::begin`] with "flatbed-scan").
-    pub fn scan_page(&self, job: PageJob) {
+    /// Scan the pages and write them (blocking: call on its own thread
+    /// after [`Station::begin`] with "flatbed-scan").
+    pub fn scan_pages(&self, job: PageJob) {
         note!(
-            "page scan started: {} at {} dpi into {}",
-            job.name,
+            "page scan started: {} pages at {} dpi into {}",
+            job.pages.len(),
             job.dpi,
             job.folder.display()
         );
         self.run("page scan", || {
-            self.scan_page_inner(job)?;
+            self.scan_pages_inner(job)?;
             let files = self.status.grab().files.clone();
             Ok(format!("written: {}", files.join(", ")))
         });
     }
 
-    fn scan_page_inner(&self, job: PageJob) -> Result<()> {
-        let rect = self.page_mm(&job)?;
-        // The white as the preview showed it, before the lamp moves.
+    fn scan_pages_inner(&self, job: PageJob) -> Result<()> {
+        let (glass, rects) = self.pages_mm(&job)?;
+        // Each page's white as the preview showed it, before the lamp moves.
         let color = &ACTIVE.page_color;
-        let white = self
-            .flatbed
-            .grab()
-            .clone()
-            .context("Preview the glass first.")?
-            .white(color, job.paper, Some(&job.area))?;
+        let whites = job
+            .pages
+            .iter()
+            .map(|p| glass.white(color, job.paper, Some(&p.area)))
+            .collect::<Result<Vec<_>>>()?;
+        // One pass over all the boxes, with a millimeter to spare.
+        let area = crate::holder::union_mm(&rects, 1.0, glass.size_mm());
         let req = Request {
             film: false,
             dpi: job.dpi,
-            area: Some(rect),
+            area: Some(area),
         };
-        // In memory, not spooled: the page is written whole, so it is held
-        // whole anyway, and is made into color where it lies.
-        let mut gather = Gather::upright(self);
+        let mut gather = Gather::upright(self, self.spool.clone());
         self.scanner.scan(&req, &mut gather, &self.cancel)?;
-        if gather.rows < gather.height || gather.height == 0 {
-            bail!("The scan ended early.");
-        }
+        gather.finish()?;
         {
             let mut st = self.status.grab();
             st.phase = Some("writing".into());
             st.progress = 0.0;
         }
-        if self.cancel.load(Ordering::Relaxed) {
-            bail!("Canceled");
-        }
-        let (w, h) = (gather.width as u32, gather.height as u32);
-        let mut rgb = std::mem::take(&mut gather.rgb);
-        develop(&mut rgb, color, white, job.tone);
-        let img = DynamicImage::ImageRgb16(image::ImageBuffer::from_raw(w, h, rgb).expect("sized"));
-        let img = crate::docs::orient(img, job.turns, false);
-        // Gray as one channel: a third of the size, and read as gray.
-        let img = match job.tone {
-            Tone::Color => img,
-            Tone::Gray => DynamicImage::ImageLuma16(img.to_luma16()),
-        };
-        let files = Output::Picture.files(&job.name, job.format).pictures;
-        let n = files.len();
-        for (i, f) in files.iter().enumerate() {
-            export::write_picture(&job.folder.join(f), &img)?;
-            let mut st = self.status.grab();
-            st.files.push(f.clone());
-            st.progress = (i + 1) as f64 / n as f64;
+        let n = job.pages.len();
+        for (i, page) in job.pages.iter().enumerate() {
+            if self.cancel.load(Ordering::Relaxed) {
+                bail!("Canceled after {i} of {n} pages; those are written.");
+            }
+            let (mut rgb, w, h) = gather.piece(area, rects[i])?;
+            develop(&mut rgb, color, whites[i], job.tone);
+            let img = DynamicImage::ImageRgb16(
+                image::ImageBuffer::from_raw(w as u32, h as u32, rgb).expect("sized"),
+            );
+            let img = crate::docs::orient(img, page.turns, false);
+            // Gray as one channel: a third of the size, and read as gray.
+            let img = match job.tone {
+                Tone::Color => img,
+                Tone::Gray => DynamicImage::ImageLuma16(img.to_luma16()),
+            };
+            for f in Output::Picture.files(&page.name, job.format).pictures {
+                export::write_picture(&job.folder.join(&f), &img)?;
+                self.status.grab().files.push(f);
+            }
+            self.status.grab().progress = (i + 1) as f64 / n as f64;
         }
         Ok(())
     }
@@ -417,15 +429,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let job = |name: &str| PageJob {
             folder: dir.path().to_path_buf(),
-            name: name.into(),
             format: Format::Both,
             dpi: 400,
-            area,
             tone: Tone::Color,
             paper: false,
-            turns: 0,
+            pages: vec![Page {
+                name: name.into(),
+                area,
+                turns: 0,
+            }],
         };
-        assert!(st.page_mm(&job("p")).is_err());
+        assert!(st.pages_mm(&job("p")).is_err());
 
         st.begin("flatbed-preview").unwrap();
         st.flatbed_preview();
@@ -442,14 +456,15 @@ mod tests {
         );
 
         st.begin("flatbed-scan").unwrap();
-        st.scan_page(job("page"));
+        st.scan_pages(job("page"));
         let status = st.status.grab().clone();
         assert_eq!(status.error, None);
         assert_eq!(status.files, ["page.tif", "page.jpg"]);
         let tif = image::open(dir.path().join("page.tif")).unwrap();
         // Half the width and 0.4 of the height of a 25.4 x 38.1 mm glass, at
-        // 400 dpi: 200 x 240 px.
-        assert_eq!((tif.width(), tif.height()), (200, 240));
+        // 400 dpi: 200 x 240 px, give or take the pixel a cut from the
+        // pass rounds off.
+        assert!((199..=200).contains(&tif.width()) && (239..=240).contains(&tif.height()));
         let tif = tif.to_rgb16();
         // Paper white is white; the dark block (10..20 mm from the glass's
         // corner, so from about 7.5 mm into the page) is dark.
@@ -458,7 +473,7 @@ mod tests {
 
         // Never over a file that's there.
         st.begin("flatbed-scan").unwrap();
-        st.scan_page(job("page"));
+        st.scan_pages(job("page"));
         assert!(
             st.status
                 .grab()
@@ -470,16 +485,63 @@ mod tests {
 
         // Gray, turned a quarter: one channel, the other way round.
         st.begin("flatbed-scan").unwrap();
-        st.scan_page(PageJob {
+        let mut gray = job("gray");
+        gray.pages[0].turns = 1;
+        st.scan_pages(PageJob {
             tone: Tone::Gray,
-            turns: 1,
             format: Format::Tiff,
-            ..job("gray")
+            ..gray
         });
         assert_eq!(st.status.grab().error, None);
         let gray = image::open(dir.path().join("gray.tif")).unwrap();
         assert_eq!(gray.color(), image::ColorType::L16);
-        assert_eq!((gray.width(), gray.height()), (240, 200));
+        assert!(gray.width() > gray.height(), "turned to landscape");
+    }
+
+    #[test]
+    fn several_pages_come_from_one_pass_each_where_its_box_was() {
+        // Spooled, as the server scans.
+        let spool = tempfile::tempdir().unwrap();
+        let st = Station::new(Box::new(Bed)).spooling(Some(spool.path().to_path_buf()));
+        st.begin("flatbed-preview").unwrap();
+        st.flatbed_preview();
+        let dir = tempfile::tempdir().unwrap();
+        // The glass is 25.4 x 38.1 mm; the dark block 10..20 mm each way.
+        // One box on the block, one in the paper below it.
+        let page = |name: &str, x, y| Page {
+            name: name.into(),
+            area: Area {
+                x,
+                y,
+                w: 0.2,
+                h: 0.15,
+            },
+            turns: 0,
+        };
+        st.begin("flatbed-scan").unwrap();
+        st.scan_pages(PageJob {
+            folder: dir.path().to_path_buf(),
+            format: Format::Tiff,
+            dpi: 200,
+            tone: Tone::Color,
+            paper: false,
+            pages: vec![page("dark", 0.5, 0.35), page("light", 0.1, 0.8)],
+        });
+        let status = st.status.grab().clone();
+        assert_eq!(status.error, None);
+        assert_eq!(status.files, ["dark.tif", "light.tif"]);
+        let mean = |name: &str| {
+            let img = image::open(dir.path().join(name)).unwrap().to_rgb16();
+            // 0.2 of 25.4 mm by 0.15 of 38.1 mm at 200 dpi: 40 x 45 px,
+            // give or take a pixel.
+            let (w, h) = img.dimensions();
+            assert!(w.abs_diff(40) <= 1 && h.abs_diff(45) <= 1, "{w} x {h}");
+            img.pixels().map(|p| p.0[1] as f64).sum::<f64>() / (w * h) as f64
+        };
+        assert!(mean("dark.tif") < 30000.0);
+        assert!(mean("light.tif") > 65000.0);
+        // The spool is gone once written.
+        assert_eq!(std::fs::read_dir(spool.path()).unwrap().count(), 0);
     }
 
     #[test]

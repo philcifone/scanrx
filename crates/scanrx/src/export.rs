@@ -147,7 +147,7 @@ pub fn conflicts(folder: &Path, names: &[String], output: Output, format: Format
 /// Write a new file at `path` from `write`, never replacing one: written
 /// whole under a hidden name first, then linked into place, which fails if
 /// the name has been taken meanwhile.
-fn write_new(
+pub(crate) fn write_new(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<std::fs::File>) -> Result<()>,
 ) -> Result<()> {

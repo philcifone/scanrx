@@ -191,8 +191,11 @@ screens are *(planned)*: `docs/briefs/documents.md`.
   resolution (200 dpi: about 1700 x 2340 px, some 18 s on the V600) and
   keeps it as the glass, upright as it lies (its top is the hinge end,
   where the lamp starts). The live view is upright too.
-- **The scan** is one pass over the page's box on the glass, at one of the
-  profile's page resolutions (200, 400, 600, 1200; 600 by default). On the
+- **The scan** takes any number of boxes on the glass (prints, pages),
+  each its own picture: one pass of the lamp over them all, a millimeter
+  to spare, spooled to disk as film is, each box cut from it by its share
+  of the pass (so a page may come out a pixel smaller than its box's
+  exact size). It runs at one of the profile's page resolutions (200, 400, 600, 1200; 600 by default). On the
   V600 these go through `--x-resolution` and `--y-resolution`: iscan's
   `--resolution` list on the flatbed rounds 600 down to 400. A Letter page
   at 600 dpi takes about 27 s.
@@ -204,7 +207,7 @@ screens are *(planned)*: `docs/briefs/documents.md`.
   reference), and the sRGB curve. Nothing is measured from the page, so a
   page scans the same each time: aged paper stays its color, and printed
   black stays the ink's black. **Paper white** balances to the page's own paper
-  instead: each channel's white is the near top of the page's box on the
+  instead: each channel's white is the near top of each page's box on the
   glass preview (after the matrix, leaving out the brightest 0.5%: glare
   and dust), so the paper comes out neutral white and the colors move with
   it; measured on the preview, so the scan matches the screen. A page
@@ -214,7 +217,13 @@ screens are *(planned)*: `docs/briefs/documents.md`.
   8-bit, or both), turned by quarter turns if asked. No project: with no
   negative to convert again, the picture is the whole result. Names are
   checked and files written as Scan's (section 6): never over a file, Room
-  checked first (the page is held in memory as it comes, not spooled).
+  checked first.
+- **PDF:** pictures in one folder, in a given order, become `NAME.pdf`, one
+  picture a page, each page the picture's size at the given resolution
+  (`pdf.rs`, written by hand: a few objects and their table). A JPEG goes in
+  unchanged; anything else (a 16-bit TIFF) is encoded once as a JPEG at
+  quality 92, gray as one channel. Never over a file; the pictures are only
+  read.
 ## 5. Opening files and conversion
 
 **Open** browses the server's folders under the server user's home (paths
@@ -677,7 +686,8 @@ file opens whole, for + and Find frames; and Naming.
 | `POST /api/flatbed/preview` | start a preview of the flatbed's glass (4.2): 202, or 409 while busy |
 | `GET /api/flatbed` | the last glass preview: `{serial, width, height, dpi, mm}`; 404 before one |
 | `GET /api/flatbed/image?tone=&paper=&x=&y=&w=&h=` | the glass preview as the page will come out (`tone`: color or gray; `paper`: Paper white, measured in the box), or a box of it (shares), JPEG |
-| `POST /api/flatbed/scan {folder, name, format, dpi, area, tone, paper, turns}` | scan the page in `area` (shares of the glass preview) and write it as a picture: 202; 409 before a preview, for a taken file or while busy; 422 for a bad name or resolution; 507 short of room |
+| `POST /api/flatbed/scan {folder, format, dpi, tone, paper, pages: [{name, area, turns}]}` | scan the pages, each in its `area` (shares of the glass preview), in one pass and write each as a picture: 202; 409 before a preview, for a taken file or while busy; 422 for a bad name or resolution; 507 short of room |
+| `POST /api/pdf {folder, name, pages, dpi}` | a PDF of the pictures `pages` (file names in `folder`, in order) at `dpi`: `{file}`; 409 when `NAME.pdf` is there, 404 for a missing page |
 | `GET`, `PUT /api/settings` | `settings.toml` |
 
 Renders take `turns` (quarter turns clockwise) and `flip` (left to right,

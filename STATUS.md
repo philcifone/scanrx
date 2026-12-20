@@ -31,10 +31,11 @@ Updated 2026-12-20.
 ## In progress
 
 - **Slice 12, flatbed documents,** on branch `slice-12-documents`: the
-  engine is committed (SPEC 4.2: preview, a page's box, color, Paper white,
-  Gray). Still to build: several boxes in one pass, a PDF of the pages,
-  and Document mode's screens, after an options round (ROADMAP 12, the
-  brief). Test scans in `data/pages/` (not in git).
+  the engine is committed (SPEC 4.2: preview, a page's box, color, Paper
+  white, Gray). Several boxes in one pass and the PDF are built and
+  checked on the V600, not yet committed. Still to build: Document mode's
+  screens, after an options round (ROADMAP 12, the brief). Test scans in
+  `data/pages/` (not in git).
 
 ## Next up
 

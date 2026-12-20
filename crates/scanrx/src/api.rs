@@ -83,6 +83,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/flatbed/preview", post(flatbed_preview))
         .route("/api/flatbed/image", get(flatbed_image))
         .route("/api/flatbed/scan", post(flatbed_scan))
+        .route("/api/pdf", post(make_pdf))
         .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -932,27 +933,32 @@ async fn flatbed_image(State(st): State<Shared>, Query(q): Query<GlassImageQuery
 struct PageBody {
     /// Where to write, as the browse listing gave it.
     folder: String,
-    name: String,
     /// tiff, jpeg or both; tiff when left out.
     #[serde(default = "tiff")]
     format: String,
     /// One of the profile's page resolutions; its default when left out.
     dpi: Option<u32>,
-    /// The page's box on the glass preview.
-    area: Area,
     #[serde(default)]
     tone: Tone,
-    /// Balance to the page's own paper rather than the profile's white.
+    /// Balance each page to its own paper rather than the profile's white.
     #[serde(default)]
     paper: bool,
+    pages: Vec<PageItem>,
+}
+
+#[derive(Deserialize)]
+struct PageItem {
+    name: String,
+    /// The page's box on the glass preview.
+    area: Area,
     /// Quarter turns clockwise.
     #[serde(default)]
     turns: u8,
 }
 
-/// Scan a page and write it as a picture: 202, or an error before the lamp
-/// moves (no preview, a bad box, folder or name, a file already there, no
-/// room).
+/// Scan pages in one pass and write each as a picture: 202, or an error
+/// before the lamp moves (no preview, a bad box, folder or name, a file
+/// already there, no room).
 async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Response {
     let profile = crate::profile::ACTIVE;
     let dpi = b.dpi.unwrap_or(profile.page_default_dpi);
@@ -962,26 +968,34 @@ async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Resp
             format!("{dpi} dpi isn't offered for a page"),
         );
     }
+    let names: Vec<String> = b.pages.iter().map(|p| p.name.clone()).collect();
     let Destination {
         folder,
         format,
-        mut names,
+        names,
         ..
-    } = match destination(&st, &b.folder, "picture", &b.format, &[b.name]) {
+    } = match destination(&st, &b.folder, "picture", &b.format, &names) {
         Ok(d) => d,
         Err(r) => return r,
     };
     let job = crate::flatbed::PageJob {
         folder,
-        name: names.remove(0),
         format,
         dpi,
-        area: b.area,
         tone: b.tone,
         paper: b.paper,
-        turns: b.turns,
+        pages: b
+            .pages
+            .into_iter()
+            .zip(names)
+            .map(|(p, name)| crate::flatbed::Page {
+                name,
+                area: p.area,
+                turns: p.turns,
+            })
+            .collect(),
     };
-    if let Err(e) = st.station.page_mm(&job) {
+    if let Err(e) = st.station.pages_mm(&job) {
         return fail(StatusCode::CONFLICT, e.to_string());
     }
     if let Some(needs) = st.station.page_needs(&job)
@@ -992,8 +1006,73 @@ async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Resp
     if let Err(e) = st.station.begin("flatbed-scan") {
         return fail(StatusCode::CONFLICT, e.to_string());
     }
-    tokio::task::spawn_blocking(move || st.station.scan_page(job));
+    tokio::task::spawn_blocking(move || st.station.scan_pages(job));
     StatusCode::ACCEPTED.into_response()
+}
+
+#[derive(Deserialize)]
+struct PdfBody {
+    /// The folder the pages are in, and the PDF goes.
+    folder: String,
+    /// The PDF's name, without `.pdf`.
+    name: String,
+    /// The pages' file names in the folder, in order.
+    pages: Vec<String>,
+    /// The pages' resolution, for the PDF's page size; the profile's page
+    /// default when left out.
+    dpi: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct Made {
+    file: String,
+}
+
+/// A PDF of pictures in a folder, one a page: `{file}`, or what is wrong
+/// (409 when the PDF's name is taken, 404 for a page not there).
+async fn make_pdf(State(st): State<Shared>, Json(b): Json<PdfBody>) -> Response {
+    use crate::export::check_name;
+    let Ok(folder) = st.places.resolve(&b.folder) else {
+        return fail(StatusCode::NOT_FOUND, "That folder isn't there any more.");
+    };
+    let name = b.name.trim();
+    if let Err(e) = check_name(name, false) {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+    }
+    if b.pages.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "No pages for the PDF.");
+    }
+    let mut pages = Vec::with_capacity(b.pages.len());
+    for p in &b.pages {
+        if let Err(e) = check_name(p, false) {
+            return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
+        }
+        let path = folder.join(p);
+        if !path.is_file() {
+            return fail(StatusCode::NOT_FOUND, format!("{p} isn't in that folder."));
+        }
+        pages.push(path);
+    }
+    let file = format!("{name}.pdf");
+    let path = folder.join(&file);
+    if path.exists() {
+        let shown = st.places.shown(&folder);
+        return fail(StatusCode::CONFLICT, format!("Already in {shown}: {file}"));
+    }
+    let dpi = b.dpi.unwrap_or(crate::profile::ACTIVE.page_default_dpi);
+    let done = heavy(&st, move || {
+        let pages: Vec<&std::path::Path> = pages.iter().map(|p| p.as_path()).collect();
+        crate::export::write_new(&path, |w| crate::pdf::write(w, &pages, dpi))
+    })
+    .await;
+    match done {
+        Ok(Ok(())) => {
+            note!("PDF written: {file}");
+            Json(Made { file }).into_response()
+        }
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 // ---- The access token -------------------------------------------------

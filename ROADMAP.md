@@ -87,7 +87,7 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 12. ◐ **Flatbed documents** (`docs/briefs/documents.md`). ● The engine
    (SPEC 4.2): preview the glass, scan a page's box as a picture (TIFF,
    JPEG; no `.snrx`), color from the raw scan, Paper white, Gray; checked
-   on the V600 with a magazine's covers. ○ Several boxes in one pass. ○ A
+   on the V600 with a magazine's covers. ● Several boxes in one pass. ● A
    PDF of the pages scanned. ○ Document mode's screens: an options round
    first (`docs/briefs/documents.md`).
 

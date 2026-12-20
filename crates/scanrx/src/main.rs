@@ -28,6 +28,7 @@ mod export;
 mod flatbed;
 mod frames;
 mod holder;
+mod pdf;
 mod profile;
 mod project;
 mod room;
