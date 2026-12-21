@@ -5,7 +5,8 @@
      makes folders by itself. `pick` resolves with the chosen folder (as
      browse gives paths, "" for home), or null if cancelled. -->
 <script lang="ts">
-  import { FolderPlus, X } from '@lucide/svelte';
+  import { FolderPlus } from '@lucide/svelte';
+  import XMark from './XMark.svelte';
   import DirList from './DirList.svelte';
   import * as api from '../lib/api';
   import type { Listing } from '../lib/types';
@@ -79,7 +80,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="folder-title" onclose={() => finish(null)}>
   <div class="head">
-    <button class="icon-btn" onclick={() => finish(null)} title="Cancel" aria-label="Cancel"><X size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn" onclick={() => finish(null)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="folder-title">{title}</h2>
     <button class="button primary" onclick={() => finish(listing?.path ?? null)} disabled={!listing}>Choose</button>
   </div>
@@ -112,7 +113,7 @@
             spellcheck="false"
             onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), e.preventDefault(), (newName = null))}
           />
-          <button type="button" class="icon-btn" onclick={() => (newName = null)} title="Cancel" aria-label="Cancel"><X size={20} strokeWidth={1.75} /></button>
+          <button type="button" class="icon-btn" onclick={() => (newName = null)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
           <button type="submit" class="button primary" disabled={!newName.trim() || making}>Make</button>
         </form>
         {#if newError}<p class="err small">{newError}</p>{/if}

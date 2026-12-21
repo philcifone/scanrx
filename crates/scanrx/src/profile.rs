@@ -75,6 +75,15 @@ pub struct PageColor {
     pub white: f64,
 }
 
+impl PageColor {
+    /// A picture already in color (a page opened from a file, SPEC 4.2):
+    /// nothing mixed, white as it is.
+    pub const PICTURE: PageColor = PageColor {
+        matrix: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        white: 1.0,
+    };
+}
+
 /// The Epson Perfection V600, through iscan's `epkowa` backend and Epson's
 /// closed GT-X820 plugin. (`epsonscan2` offers neither the film unit nor
 /// 16 bits.)

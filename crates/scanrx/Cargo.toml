@@ -14,6 +14,9 @@ clap = { version = "4", features = ["derive", "env"] }
 if-addrs = "0.15"
 # Reading scans and files at up to 16 bits a sample, and JPEG previews.
 image = { version = "0.25", default-features = false, features = ["tiff", "png", "jpeg"] }
+# A TIFF with its resolution (export.rs), and reading one back (docs.rs):
+# the version `image` uses, so nothing more is built.
+tiff = "0.11"
 # Negative to positive conversion.
 rx-film = { path = "../rx-film" }
 # Free disk space before a scan or export (room.rs).

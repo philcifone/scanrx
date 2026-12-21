@@ -84,12 +84,21 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
    a real 6x8 preview (a test fixture now). ● Scanned on the V600: two 6x8
    frames at 3200 dpi. ● Settings (the gear, on both pages): Auto, frames
    found by themselves or not, everywhere.
-12. ◐ **Flatbed documents** (`docs/briefs/documents.md`). ● The engine
+12. ● **Flatbed documents** (`docs/briefs/documents.md`). ● The engine
    (SPEC 4.2): preview the glass, scan a page's box as a picture (TIFF,
    JPEG; no `.snrx`), color from the raw scan, Paper white, Gray; checked
    on the V600 with a magazine's covers. ● Several boxes in one pass. ● A
-   PDF of the pages scanned. ○ Document mode's screens: an options round
-   first (`docs/briefs/documents.md`).
+   PDF of the pages scanned. ● Document mode's screens (SPEC 8), and the
+   stack for a PDF. ● A page opened from a file, cut up and exported;
+   pictures record their dpi. ● The start's three tiles (Open File one
+   of them); Settings in photoRx's layout; the tab without a resolution,
+   an opened page's beside its name. ● The PDF strip
+   (`docs/options/pdf-strip/`): always there in Document mode, + adds
+   pictures from disk, a chosen page moves or comes out, pages slide in;
+   the sheets' "and add to the PDF" in place of a PDF key. ● One key look
+   for every button, the hardware key's; Film | Document centered in the
+   top bar; keys seen a little from the left (`docs/options/key-angle/`);
+   reading order for page numbers. Frozen for 0.2.0.
 
 **Engineering**
 
@@ -133,6 +142,15 @@ comes in this way too.
 
 ## Later
 
+- ○ **PDFs in Open, maybe** (Phil's idea, out of scope for now): list
+  them, grayed, so a PDF just made can be seen where it was saved; later
+  perhaps peruse one and reorder its pages with the tools there are (the
+  stack, the PDF sheet). Not a PDF editor.
+
+- ○ **Shared UI in `rx-ui`** (`~/coding/rx-ui`): the keys' CSS and the
+  settings sheet are the likely first pieces, moved once a second app
+  takes the same one (the repository's rule: a piece at a time, as two
+  apps need it).
 - ○ **If the V600's plugin breaks** (its packages are kept in
   `packaging/v600`): run `scanimage` in a container with an older
   distribution and USB passed through; last resort, an open driver from
@@ -153,6 +171,12 @@ comes in this way too.
 - ◐ **Open `.snrx`** as a third kind in the family container: the grid shows
   its preview, editing opens its positive, saving makes a `.phrx`
   (`docs/briefs/project.md`, "For photoRx"). After ScanRx slice 6.
+- ○ **Buttons and settings, one look for the family**, in each app's next
+  feature release; noted in photoRx's ROADMAP ("From scanRx") and
+  glitchRx's `docs/roadmap.md` ("From scanRx"), for Phil to go over.
+  Every button a key, the CSS in `~/.claude/patterns/keys.md` ("Every
+  other button a key"); settings laid out as ScanRx's `NamingDialog`
+  (photoRx: its check becomes Save, with an X at the top left).
 - ○ **Linear output from `rx-raw`** (demosaiced, camera color, no tone curve
   or look), so ScanRx can open copy-stand raws of negatives (v0.3.0).
 

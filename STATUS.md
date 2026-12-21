@@ -21,6 +21,10 @@ Updated 2026-12-20.
 
 ## Waiting on Phil
 
+- **Merge slice 12** (`slice-12-documents`, committed) into `main`,
+  then the scanner fix below, then packaging. Slice 12 is **frozen**: no
+  more look or layout changes before 0.2.0; new ideas go to ROADMAP's
+  Later.
 - **A real 120 scan at 3200 dpi on 7171,** to see the new on-disk scan
   path on the V600 itself (tested only with the fake scanner): it should
   finish as before, and `~/.cache/scanrx/scans` should be empty after.
@@ -30,16 +34,15 @@ Updated 2026-12-20.
 
 ## In progress
 
-- **Slice 12, flatbed documents,** on branch `slice-12-documents`: the
-  the engine is committed (SPEC 4.2: preview, a page's box, color, Paper
-  white, Gray). Several boxes in one pass and the PDF are built and
-  checked on the V600, not yet committed. Still to build: Document mode's
-  screens, after an options round (ROADMAP 12, the brief). Test scans in
-  `data/pages/` (not in git).
+- **The scanner that stops answering,** on branch
+  `fix/scanner-not-responding` (worktree `../scanrx-fix-scanner`): reset
+  on USB and tried once more, its address looked up again. Built and
+  tested (the reset checked on the V600 without sudo), not committed.
+
 
 ## Next up
 
-- **0.2.0, in ROADMAP's order:** 12 flatbed documents; 14 the desktop
+- **0.2.0, in ROADMAP's order:** 14 the desktop
   app (Keep running, the QR code, the LAN address, port 7676); 15 the
   pacman package; 16 release 0.2.0 for Linux, with a release runbook here
   as photoRx's and glitchRx's have; 17 the Mac app, released as 0.2.1.

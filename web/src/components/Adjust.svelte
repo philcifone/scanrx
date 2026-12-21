@@ -408,8 +408,8 @@
   .turns {
     display: flex;
     gap: 7px;
-    /* Room under the soft keys for their edge. */
-    padding-bottom: 3px;
+    /* Room under and beside the keys for their edge. */
+    padding: 0 var(--key-dx) var(--key-dy) 0;
   }
   .name {
     display: flex;

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keys: the angle we see them from</title>
+<style>
+  /* ScanRx's key tokens (app.css), dark and light. */
+  :root {
+    --bg: #1d2021; --fg: #ebdbb2; --dim: #a89984; --card: #282828; --stage: #262626;
+    --key: rgb(235 219 178 / 0.08); --key-edge: rgb(0 0 0 / 0.34); --key-ink: #d5c4a1;
+    --track: rgb(0 0 0 / 0.16); --accent: #b8bb26; --accent-fg: #1d2021; --call-edge: #5c5e13;
+  }
+  :root.light {
+    --bg: #f2ede0; --fg: #3c3836; --dim: #7c6f64; --card: #fbf7ec; --stage: #c8c8c8;
+    --key: rgb(60 56 54 / 0.07); --key-edge: rgb(0 0 0 / 0.15); --key-ink: #504945;
+    --track: rgb(60 56 54 / 0.08); --accent: #79740e; --accent-fg: #fbf1c7; --call-edge: #57530a;
+  }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  h3 { margin: 0 0 2px; font-size: 1rem; }
+  p { margin: 0 0 12px; color: var(--dim); }
+  code { font-size: 0.85rem; }
+  .top { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 20px; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+  .card { padding: 14px 16px 18px; border-radius: 14px; background: var(--card); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+
+  /* ---- The one switch: where the key's edge shows, as an offset. --------
+     Every shadow and every press below reads these two; nothing else
+     knows the angle. Today: --key-dx 0, --key-dy 3px. */
+  .card { --key-dx: 0px; --key-dy: 3px; }
+
+  .k {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--key);
+    color: var(--key-ink);
+    font: 600 0.8rem system-ui, sans-serif;
+    cursor: pointer;
+    /* As the app's keys: no gray flash on a tap, no wait for a double tap. */
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    box-shadow:
+      var(--key-dx) var(--key-dy) 0 var(--key-edge),
+      calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 7px rgb(0 0 0 / 0.2);
+    transition: transform 0.06s ease-out, box-shadow 0.06s ease-out;
+  }
+  /* On: a third of the way down, toward its edge. */
+  .k.on {
+    transform: translate(calc(var(--key-dx) / 3), calc(var(--key-dy) / 3));
+    box-shadow:
+      calc(var(--key-dx) * 2 / 3) calc(var(--key-dy) * 2 / 3) 0 var(--key-edge),
+      var(--key-dx) var(--key-dy) 5px rgb(0 0 0 / 0.18);
+  }
+  /* Pressed: all the way onto its edge. */
+  .k:active {
+    transform: translate(var(--key-dx), var(--key-dy));
+    box-shadow: 0 0 0 var(--key-edge), 0 0 2px rgb(0 0 0 / 0.2);
+    transition-duration: 0.025s;
+  }
+  .k.call { --key-edge: var(--call-edge); background: var(--accent); color: var(--accent-fg); }
+  .k.hk { padding-top: 9px; }
+  .k.hk::before {
+    content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px;
+    border-radius: 2px; background: rgb(0 0 0 / 0.3);
+  }
+  .k.hk.on::before { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .track { display: flex; gap: 4px; padding: 5px; border-radius: 9px; background: var(--track); }
+  .track .k { height: 34px; min-width: 52px; }
+  .track .k.on { background: color-mix(in srgb, var(--accent) 16%, var(--key)); }
+  svg { display: block; }
+
+  /* The sliders sit in "Yours", under its keys, to watch them change. */
+  .tune { display: grid; gap: 10px; margin-top: 18px; }
+  .tune label { display: grid; grid-template-columns: 28px 1fr 36px; gap: 10px; align-items: center; }
+  .tune input { width: 100%; height: 28px; accent-color: var(--accent); }
+  button.t { padding: 6px 12px; border-radius: 6px; border: 0; background: var(--key); color: var(--fg); cursor: pointer;
+    box-shadow: 0 3px 0 var(--key-edge); }
+</style>
+</head>
+<body>
+<div class="top">
+  <div>
+    <h1>Keys: the angle we see them from</h1>
+    <p>The edge is a hard shadow offset, so the angle is two numbers, <code>--key-dx</code> and
+      <code>--key-dy</code>; a key on and a key pressed move toward its edge. Press any key.</p>
+    <button class="t" onclick="document.documentElement.classList.toggle('light')">Light / dark</button>
+  </div>
+</div>
+
+<div class="opts" id="opts"></div>
+
+<template id="keys">
+  <div class="row">
+    <button class="k"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg></button>
+    <div class="track"><button class="k on">Color</button><button class="k">Gray</button></div>
+    <button class="k hk on">LED</button>
+    <button class="k call"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
+  </div>
+</template>
+
+<script>
+  // Each card sets the two numbers; the keys inside are the same markup.
+  const opts = [
+    ['Today', 'The edge straight down: seen from in front, a little above.', 0, 3],
+    ['Bottom and right', 'Seen from the left, a little above.', 2, 3],
+    ['Bottom and left', 'Seen from the right, a little above.', -2, 3],
+    ['Top and left', 'Seen from the right, a little below.', -2, -3],
+    ['Top and right', 'Seen from the left, a little below.', 2, -3],
+    ['Yours', 'Set by the sliders under it.', 1.5, 3],
+  ];
+  const tpl = document.getElementById('keys');
+  const root = document.getElementById('opts');
+  for (const [name, words, dx, dy] of opts) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.setProperty('--key-dx', dx + 'px');
+    card.style.setProperty('--key-dy', dy + 'px');
+    card.innerHTML = `<h3>${name}</h3><p>${words} <code>${dx}px ${dy}px</code></p>`;
+    card.append(tpl.content.cloneNode(true));
+    root.append(card);
+  }
+  const yours = root.lastElementChild;
+  yours.insertAdjacentHTML('beforeend', `<div class="tune">
+    <label>dx <input id="dx" type="range" min="-4" max="4" step="0.5" value="1.5"><span id="dxv"></span></label>
+    <label>dy <input id="dy" type="range" min="-4" max="4" step="0.5" value="3"><span id="dyv"></span></label>
+  </div>`);
+  const set = () => {
+    for (const k of ['dx', 'dy']) {
+      const v = document.getElementById(k).value;
+      document.getElementById(k + 'v').textContent = v;
+      yours.style.setProperty('--key-' + k, v + 'px');
+    }
+    yours.querySelector('code').textContent = `${document.getElementById('dx').value}px ${document.getElementById('dy').value}px`;
+  };
+  document.getElementById('dx').oninput = document.getElementById('dy').oninput = set;
+  set();
+</script>
+</body>
+</html>

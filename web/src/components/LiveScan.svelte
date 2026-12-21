@@ -2,7 +2,9 @@
      while the lamp warms up it glows at the left edge, breathing; then it
      sweeps across and the holder appears behind it, row by row, from the
      server's live picture (GET /api/live). A chip says where the scan is,
-     with about how long is left, and Cancel. -->
+     with about how long is left (Cancel is the view bar's Preview key). With `upright` (a page on
+     the flatbed) the scan is shown as the glass lies, and the lamp sweeps
+     down it. -->
 <script lang="ts">
   import type { ScannerStatus } from '../lib/types';
   import WarmBulb from './WarmBulb.svelte';
@@ -10,15 +12,16 @@
   let {
     status,
     fit,
-    oncancel,
     areaMm = [242, 68],
+    upright = false,
   }: {
     status: ScannerStatus;
     /** The scanner's film area, landscape, in mm (the profile's). */
     areaMm?: [number, number];
     /** The most height to take, as CSS. */
     fit: string;
-    oncancel: () => void;
+    /** The glass as it lies: the lamp moves down, not across. */
+    upright?: boolean;
   } = $props();
 
   /** The holder's shape before the first rows say it: the film area. */
@@ -70,14 +73,15 @@
   {#if src}<img {src} alt="The scan so far" />{/if}
   <i
     class="lamp"
+    class:upright
     class:warm={warming}
     class:on={status.phase === 'scanning'}
-    style:left="{status.phase === 'writing' ? 100 : status.progress * 100}%"
+    style:left={upright ? null : `${status.phase === 'writing' ? 100 : status.progress * 100}%`}
+    style:top={upright ? `${status.phase === 'writing' ? 100 : status.progress * 100}%` : null}
   ></i>
 </div>
 <div class="chip" role="status">
   <span class="words">{#if warming}<WarmBulb size={16} />{/if}{words}{left ? ` · about ${left} s` : ''}</span>
-  {#if status.phase !== 'finding'}<button onclick={oncancel}>{status.phase === 'writing' ? 'Stop' : 'Cancel'}</button>{/if}
 </div>
 
 <style>
@@ -109,6 +113,19 @@
     transition:
       opacity 0.3s,
       left 0.4s linear;
+  }
+  /* Down the glass: the same lamp, lying across. */
+  .lamp.upright {
+    top: 0;
+    bottom: auto;
+    left: -4%;
+    right: -4%;
+    width: auto;
+    height: 3px;
+    margin: -1px 0 0;
+    transition:
+      opacity 0.3s,
+      top 0.4s linear;
   }
   .lamp.on {
     opacity: 1;
@@ -154,9 +171,5 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-  }
-  .chip button {
-    color: var(--label-green);
-    font-weight: 600;
   }
 </style>

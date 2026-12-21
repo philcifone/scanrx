@@ -96,7 +96,13 @@ positive read as project and picture), `format` (tiff, jpeg, both; default tiff)
 `folder` (Scan's folder, as browse gives paths;
 none at first), and naming (section 6): `prefix`, `strips` and `frames` (ranges
 such as "1-7", "1-5"), `next_strip` (default 1), and `auto_find` (find
-frames after a preview; default true). Missing keys take their
+frames after a preview; default true). Document mode's (4.2, 8):
+`document` (default false), `page_tone` (color, gray; default color),
+`page_paper` (Paper white; default false; an older file's `page_pdf` is
+ignored: the sheets ask each time),
+`page_dpi` (200, 400, 600, 1200; default 600), `page_format` (tiff, jpeg,
+both; default jpeg), `page_prefix` (default "page") and `page_next` (the
+next page's number; default 1). Missing keys take their
 defaults; a file from a newer version is refused, not misread. Written whole
 and renamed into place. ScanRx keeps no database
 and no cache that matters: everything it makes goes where the user exports it.
@@ -120,8 +126,7 @@ loaded from files (ROADMAP, Later). The page reads the public part
 
 - Persistent settings: film and film format (in Adjust), resolution, output
   and file format (the Scan sheet's controls), in `settings.toml`. Still to
-  come: the 120 holder checked on a real preview, slides, and a page's
-  settings (4.2).
+  come: the 120 holder checked on a real preview, and slides.
   Mode and bits are not offered: a scan is always 48-bit color (below).
 - Defaults: Color, 3200 dpi. 6400 is offered but not the default: the
   V600 resolves about 2300 to 2600 dpi, so 6400 adds size, not detail.
@@ -184,8 +189,8 @@ each render. A new preview replaces them.
 ### 4.2 Pages on the flatbed
 
 A page (a document, a print, a magazine) lies on the flatbed's glass, the
-white mat in the lid, and is scanned as a picture (`flatbed.rs`). The page's
-screens are *(planned)*: `docs/briefs/documents.md`.
+white mat in the lid, and is scanned as a picture (`flatbed.rs`). Its page
+is Document mode (section 8).
 
 - **Preview** scans the whole glass at the profile's page preview
   resolution (200 dpi: about 1700 x 2340 px, some 18 s on the V600) and
@@ -215,15 +220,37 @@ screens are *(planned)*: `docs/briefs/documents.md`.
   linear light), written as one channel.
 - **Output** is a picture only, by the File keys' format (TIFF 16-bit, JPEG
   8-bit, or both), turned by quarter turns if asked. No project: with no
-  negative to convert again, the picture is the whole result. Names are
-  checked and files written as Scan's (section 6): never over a file, Room
-  checked first.
-- **PDF:** pictures in one folder, in a given order, become `NAME.pdf`, one
-  picture a page, each page the picture's size at the given resolution
-  (`pdf.rs`, written by hand: a few objects and their table). A JPEG goes in
-  unchanged; anything else (a 16-bit TIFF) is encoded once as a JPEG at
-  quality 92, gray as one channel. Never over a file; the pictures are only
-  read.
+  negative to convert again, the picture is the whole result. Every
+  picture records its resolution (a TIFF's XResolution and
+  ResolutionUnit, a JPEG's JFIF density); film's pictures from a scan do
+  too. Names are checked and files written as Scan's (section 6): never
+  over a file, Room checked first.
+- **A page opened from a file.** In Document mode, Open opens a picture
+  (TIFF, PNG or JPEG) as a page, over the glass: one box around all of it
+  to start, the glass's boxes kept for after. It is handled as the glass
+  is: its preview made linear (by its Source, sRGB when it doesn't say),
+  with color that mixes nothing and a white of 1.0, so As it is changes
+  nothing; Gray and Paper white work on it as on the glass, Paper white
+  measured on its preview. **Export** cuts each box from the file read
+  again at full size and writes it as a scan writes a page (names, File,
+  turns, the stack). Its resolution is the one the file records; one that
+  records none is asked for in the sheet (what it was scanned at, for its
+  size in a PDF) and written into the pages. A project always opens in
+  Film (section 8).
+- **The stack and its PDF.** A scan or an export asked to add its pages
+  to the PDF (its sheet's second key) puts each page it writes in the
+  stack (its JPEG when there is one, else its TIFF, with the
+  resolution it was scanned at). The server keeps the stack, so every
+  device sees the same one and a page reload keeps it; a server restart
+  empties it (the pictures stay). It can be reordered and pages taken out
+  (their pictures stay). Pictures already on disk join its end whole, not
+  cut (TIFF, PNG, JPEG; not a project), each at the resolution its file
+  records, else the page DPI setting; a page is in it once. Made into `NAME.pdf`, one picture a page, each page
+  the picture's size at its own resolution (`pdf.rs`, written by hand: a
+  few objects and their table). A JPEG goes in unchanged; anything else (a
+  16-bit TIFF) is encoded once as a JPEG at quality 92, gray as one
+  channel. Never over a file; the pictures are only read. The pages it held
+  leave the stack.
 ## 5. Opening files and conversion
 
 **Open** browses the server's folders under the server user's home (paths
@@ -501,17 +528,29 @@ only over HTTPS or on localhost.
 The family look: the top bar (`~/.claude/patterns/top-bar.md`), Gruvbox dark
 and light with a green accent, neutral gray behind images, Young Serif
 headings, Outfit text, Courier Prime mono, all self-hosted. Lucide icons at
-stroke 1.75.
+stroke 1.75. Every button is a key, one look for all
+(`~/.claude/patterns/keys.md`, "One key for everything"): a flat face a
+shade over what it stands on, a 6 px radius, its edge and a soft shadow
+seen a little from the left and above (3.5 px right, 4 px down: two
+variables, `--key-dx` and `--key-dy`, that every key reads); on, it
+stays a third of the way onto its edge; pressed, it goes all the way.
+The accent's keys (Scan, Save, +) stand on a darker green edge.
+Segmented controls are keys in a track, the chosen one down and tinted
+green; the scanner's settings are hardware keys, the same key with an
+LED. A key focused from the keyboard lightens rather than wearing a
+ring.
 
 The main screen is the **Bench** (`docs/options/lab/`, option A): a view
 bar, one stage on neutral gray, and Adjust at the right.
 
 **Two places** (`docs/options/files/`, 1A): the scanner's page and an open
 file's. The top bar has nothing of the scanner's on a file's page: there,
-**Scanner** (a place, not an action: no pill, its word where the bar has
-room) closes the file (section 5) and goes back to the holder; Open;
+**Scanner** (a key, its word where the bar has room) closes the file (section 5) and goes back to the holder; Open;
 Settings (its Auto reaches files too); the theme; and Export. The scanner's
-page has Preview, Open, Settings, the theme and Scan; opening a file leaves the holder as it is. Each page
+page has Open, then **Film | Document** (the app's pivot), then
+Settings and the theme, the four as one group at the window's middle as
+far as the tabs allow (the name tab is wider than Scan's; on a phone the
+group stops a few pixels short of the name tab), then Scan (Preview is in its view bar); opening a file leaves the holder as it is. Each page
 keeps the view it was left in, and a preview that lands while a file is
 open waits on the scanner's page.
 
@@ -601,9 +640,11 @@ holder, a strip opened, or one frame opened.
   `settings.toml`), resolution, output and format in the Scan sheet. The
   scanner's errors show in the caption box.
 
-**Preview** is in the scanner page's top bar (P): while the scanner works it
-reads Cancel and fills with the job's progress; on a file's page, Scanner
-fills the same way. The scanner's status has a phase: warming (no
+**Preview** is in the middle of the scanner page's view bar, film or glass
+(P): a pill with its word (its icon alone where the bar is tight). While
+the scanner works it reads Cancel (Stop while files are written), stretches
+across the room there is and fills with the job's progress: the one
+Cancel. On a file's page, Scanner in the top bar fills the same way. The scanner's status has a phase: warming (no
 rows yet), scanning, finding (frames, after a preview), writing (files, after a
 scan). A scan shows in the Holder view the same way; the Frame view names the file
 being written, and the caption box says how many were written.
@@ -611,11 +652,12 @@ being written, and the caption box says how many were written.
 **Watching a preview** (`docs/options/preview-loading/`, option A): the stage
 shows the scan as it comes. Warming up, a lamp line glows at the left edge,
 breathing, and a light bulb beside the words (in the chip and the frame
-view) glows soft yellow, breathing, brighter as the warm-up goes on, and
-flares when pointed at or tapped; scanning, it sweeps across and the holder appears behind it (the
+view) fills with solid yellow, pulsing, fuller as the warm-up goes on, and
+pulses fast when pointed at or tapped. The chip says the lamp is warming
+up; under the stage, only how long that takes. Scanning, it sweeps across and the holder appears behind it (the
 server paints arriving rows into a live picture, landscape, about 2000 px
 across, `GET /api/live`); a chip says the phase, about how long is left (from
-the pace so far) and Cancel. Then "Finding frames", and the boxes land one
+the pace so far). Then "Finding frames", and the boxes land one
 after another in reading order. The frame view says what is happening.
 
 **Sliders** (photoRx's and glitchRx's): a tick marks the reset value and a
@@ -630,6 +672,101 @@ bottom sheet under the stage, with a grabber. Dragging it moves the
 boundary, the stage growing or shrinking; let go, it settles on the
 nearest of three places: resting (about half), pulled up (most of the screen),
 or down to its grabber. A tap on the grabber pulls it up, or back to resting.
+
+**The start:** the scanner's page with nothing previewed, film or glass,
+asks what is on the scanner (it can't tell a holder from the mat), or
+for a file: three tiles alike, **Film holder**, **Document** and **Open
+File**, the first two setting Document mode as picked. Adjust is not
+beside them (nothing to adjust yet), nor while the settings load. Picked,
+the page offers its preview (Preview the holder, or the glass), with Open
+File under it: a wrong tile moves no lamp.
+The start shows again on each page load until there is a preview. Until
+a pick, the view bar's Preview rests (P too): the scanner has no sensor
+for the mat or the holder, and finding out would take a preview of its
+own, a lamp warm-up, and a second one when it guessed the other way.
+Film | Document stays in the top bar, neither lit until the pick, to
+switch at any time, and counts as the pick. The view bar shows only
+Preview (resting) until then: Color | Gray, Paper white, Holder | Frame
+and Undo mean nothing yet.
+
+**Under 600 px wide**, the top bar makes room: the theme toggle leaves
+the bar (Settings has it). Under 430 px its icons narrow (their touch height
+stays), so the scanner's page fits Open, Film | Document and Settings
+from 320 px; the glass's view bar narrows its controls under 380 px.
+
+**Document mode** (4.2; `docs/options/documents/`): **Film | Document**,
+a switch in the scanner page's top bar, as Holder | Frame is, with icons
+(film strip, file text), the mode in use down and tinted, kept in `settings.toml`. Each takes you to its
+mode; neither works while the scanner does. Document makes the scanner's
+page the flatbed's glass (the holder's preview waits, as the glass's does
+in film); the file's page is as it was. Preview previews the glass; Scan's tab counts the pages.
+- The view bar: Color | Gray as icons (a rainbow band, red to violet;
+  a circle half filled), and Preview at its right end. **Paper white**
+  (4.2), a hardware key with a pipette (Lucide's), stands at the stage's
+  top right, with room under it before the page, while a
+  page is on it (the glass previewed, or a page open). The glass shows
+  as its pages will come out, in the tone, and with Paper white measured
+  in each box.
+- The stage: the glass goes unnamed (Document in the top bar says where
+  this is). The caption box shows only while it has something to say: a
+  failure, that the chosen page is turned, or for 6 seconds what was just
+  saved ("Saved 2 pages in test"), as film's caption does; an opened page
+  keeps its name there, with its resolution after it when the file
+  records one (never a guess). Before a preview, the
+  start (below). A box per page, its badge its number, in reading
+  order (the order of its name's number): rows from the top, each left to
+  right, a box joining a row when its top is within half a box's height
+  of the row's first (half the shorter of the two), so prints laid side
+  by side by hand keep their order; a dot when the page is turned. The
+  first preview starts with one box; later ones keep the boxes. Boxes move,
+  resize and draw as on the holder. No Adjust: the glass takes its room.
+- Under the stage a row of two halves: the deck centered in the left,
+  remove (Delete) at its left end, then turn left and right (R,
+  Shift+R); the green + (A), centered in the right, adds a 4x6-inch box
+  in the middle.
+- While the scanner works, the live view is upright and the lamp moves
+  down it.
+- **The strip** (`docs/options/pdf-strip/`), the PDF being built, lines
+  the stage's foot once the page is in use (Document picked, the glass
+  previewed or a page open), empty or not, opening as a drawer (0.32 s,
+  eased out). A dark well, **PDF** small at its start until the first page
+  (then the pages have the room): the pages' thumbnails, numbered,
+  scrolling sideways when they outgrow it; after
+  them the next page's place, a dashed page with a +, pinned at the
+  well's end while the pages scroll under it; at the well's end a
+  green key (Lucide's file-down) that opens the **PDF sheet**: the pages
+  in order (up, down, out), the folder, the name, Export. Empty, it says
+  "Pages from Scan or Export land here; + adds pictures you have"
+  ("Pages land here" on a phone).
+  - **+** opens Open to pick several, titled Add to the PDF: pictures
+    only, a tap ticks one instead of opening it, its tick its place in the
+    PDF (continuing the strip's count), a tap again unticks it; pages
+    already in the strip are dimmed, "In the PDF". Add puts them at the
+    strip's end in that order.
+  - **A page tapped** is chosen, outlined green, with three keys over it:
+    move left, take out (the trash; its picture stays), move right; they
+    fade and grow in (0.14 s) over whichever page is chosen. The arrow keys and Delete do the
+    same, Escape or a tap elsewhere lets it go. Taking a page out chooses
+    none.
+  - **Arriving**, each new page eases in along the strip from its far end
+    (0.42 s, eased out, 0.26 s after the one before); only the + after it
+    steps along. A moved page glides to its place; one taken out closes
+    up. None with reduced motion.
+- The **Scan sheet** for pages is the film one without Output: DPI, File,
+  the folder, and the names, a prefix and a number that goes on counting
+  after each scan (page-4, page-5). At its foot a wide key, **Scan, and
+  add to the PDF**: the same scan, its pages joining the strip as it
+  ends. An opened page's Export sheet has **Export, and add to the
+  PDF**: the sheet closes and the pages slide into the strip.
+- **Open** opens a picture as a page (4.2), where the glass shows: the
+  caption box says its name, with an x (Escape) back to the glass; its
+  boxes are its own (one around all of it to start), and the glass's wait.
+  The tab says Export and counts its boxes; its sheet is the Scan sheet
+  with Export, and the DPI row only when the file doesn't record its
+  resolution. Preview closes it, to preview the glass. No Adjust, no
+  Include, no project. A project (`.snrx`) always opens in Film, switching
+  to it; in Film, any file opens as a negative. The page stays open while
+  Film shows, until a file opens there (one file open at a time).
 
 **Short windows** (under 560 px tall, a phone on its side): one column that
 scrolls as a whole, the stage nearly the screen's height, the panel under
@@ -649,10 +786,17 @@ preview starts every strip
 and frame as the roll; a drawn box starts as its strip.
 
 The green tab at the top right is the main action: Scan, with the count of
-included frames and, on wider screens, the resolution (section 6). The gear beside the theme key opens **Settings**: Frames, with
-**Auto** (a hardware key, lit by default) to find frames everywhere: after
-a preview and as a file opens; off, a preview starts with no boxes and a
-file opens whole, for + and Find frames; and Naming.
+included frames; no resolution (the sheet shows it, section 6). The gear
+beside the theme key opens **Settings**, laid out as photoRx's: a light
+head (X, Settings, Save), the page's color behind, cards with small
+labels over them. First **Appearance**, Light | Dark | System, for this
+browser only and applied at once; then each mode headed in the heading
+face with its top-bar icon.
+**Film:** Frames, with **Auto** (a hardware key, lit by default) to find
+frames everywhere: after a preview and as a file opens; off, a preview
+starts with no boxes and a file opens whole, for + and Find frames; and
+Naming (section 6). **Documents:** Naming, a page's prefix and the next
+page's number (the Scan sheet's, 4.2).
 
 ## 9. HTTP API
 
@@ -661,13 +805,15 @@ file opens whole, for + and Find frames; and Naming.
 | `GET /api/status` | version, whether the web app is built |
 | `GET /api/browse?path=&files=` | a folder's folders, and with `files` the files Open offers; each `{name, path, size, modified}` (seconds since 1970) |
 | `GET /api/thumb?path=&v=` | a file's thumbnail as Open shows it (section 5), a JPEG within 320 px; `v` (its size and time) lets the browser keep it |
-| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project, source}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null) |
+| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project, source, dpi}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null; `dpi`: the resolution it records, or null) |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |
 | `POST /api/docs/{id}/render {conversion, turns, flip, negative, area, roll}` | the preview, JPEG, or the frame of it in `area` (shares); `roll`: the files (ids) and frames (`{id, area}`) whose statistics Balance Roll uses |
 | `POST /api/docs/{id}/frames {format, positive}` | the frames along an open strip scan: boxes as shares |
 | `POST /api/export/check {folder, output, format, names}` | 204, or what is wrong with the folder or a name (409 naming files already there) |
 | `POST /api/docs/{id}/export {folder, output, format, items}` | export a file: `items`, each `{name, area, conversion, turns, flip, roll}`; returns `{files}` written |
+| `POST /api/docs/{id}/page-render {tone, paper, boxes}` | a file opened as a page, as its pages will come out, JPEG (as `/api/flatbed/render`) |
+| `POST /api/docs/{id}/pages {folder, format, dpi?, tone, paper, stack, pages}` | cut a file's pages and write them as a scan's (4.2): `{files}`; `dpi` only when the file records none; 409 for a taken name, 422 for a project, a bad name or box, or no resolution, 507 short of room |
 | `POST /api/docs/{id}/base {x, y, source_gamma}` | the film base's color at a point |
 | `POST /api/docs/{id}/save {conversion, turns, flip, roll}` | save an open project over itself (6.1); its new info. 422 for a file that isn't a project |
 | `GET /api/profile` | the scanner profile: `{model, dpis, default_dpi, preview_dpi, film_area_mm, flatbed_mm, page_dpis, page_default_dpi, page_preview_dpi}` |
@@ -685,9 +831,12 @@ file opens whole, for + and Find frames; and Naming.
 | `POST /api/holder/frames {format}` | the frames found on the last preview again, as a preview finds them: `{frames, bases}` |
 | `POST /api/flatbed/preview` | start a preview of the flatbed's glass (4.2): 202, or 409 while busy |
 | `GET /api/flatbed` | the last glass preview: `{serial, width, height, dpi, mm}`; 404 before one |
-| `GET /api/flatbed/image?tone=&paper=&x=&y=&w=&h=` | the glass preview as the page will come out (`tone`: color or gray; `paper`: Paper white, measured in the box), or a box of it (shares), JPEG |
-| `POST /api/flatbed/scan {folder, format, dpi, tone, paper, pages: [{name, area, turns}]}` | scan the pages, each in its `area` (shares of the glass preview), in one pass and write each as a picture: 202; 409 before a preview, for a taken file or while busy; 422 for a bad name or resolution; 507 short of room |
-| `POST /api/pdf {folder, name, pages, dpi}` | a PDF of the pictures `pages` (file names in `folder`, in order) at `dpi`: `{file}`; 409 when `NAME.pdf` is there, 404 for a missing page |
+| `POST /api/flatbed/render {tone, paper, boxes}` | the glass preview as its pages will come out, JPEG (`tone`: color or gray; with `paper`, each of `boxes` balanced to its own paper, as the scan does) |
+| `POST /api/flatbed/scan {folder, format, dpi, tone, paper, stack, pages: [{name, area, turns}]}` | scan the pages, each in its `area` (shares of the glass preview), in one pass and write each as a picture (with `stack`, each joins the stack): 202; 409 before a preview, for a taken file or while busy; 422 for a bad name or resolution; 507 short of room |
+| `GET /api/stack` | the pages waiting for a PDF, in order: `[{path, name, dpi, bytes}]` |
+| `PUT /api/stack {paths}` | the stack in a new order; a page left out leaves it (its picture stays). 422 for a path not in it |
+| `POST /api/stack {paths}` | pictures on disk to the stack's end, whole, in order, each at its file's resolution or the page DPI setting: the stack after. All or none: 422 for one missing, not a picture, or in the stack already |
+| `POST /api/stack/pdf {folder, name}` | the stack as `NAME.pdf`: `{file}`, and those pages leave the stack; 409 when the file is there, 404 for a page gone, 422 for an empty stack or a bad name |
 | `GET`, `PUT /api/settings` | `settings.toml` |
 
 Renders take `turns` (quarter turns clockwise) and `flip` (left to right,

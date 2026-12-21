@@ -5,9 +5,15 @@
      (the page asks first if it has changes not exported). Adapted from
      glitchRx's OpenDialog.svelte: the same head, crumbs, folder list and
      grid of thumbnails, made on the server (thumbs.rs) and shown as the
-     files are, so a negative looks like a negative. -->
+     files are, so a negative looks like a negative.
+
+     Picking several (the PDF strip's +, SPEC 8): the same dialog, titled
+     Add to the PDF, pictures only. A tap ticks a picture instead of
+     opening it, its tick its place in the PDF (continuing the strip's
+     count); a tap again unticks it and the others close up. Add hands the
+     picks over, in that order. -->
 <script lang="ts">
-  import { X } from '@lucide/svelte';
+  import XMark from './XMark.svelte';
   import DirList from './DirList.svelte';
   import * as api from '../lib/api';
   import { fadeIn } from '../lib/fade';
@@ -31,11 +37,49 @@
   /** The folder last shown, so Open comes back to it. */
   let last = '';
 
+  /** Picking several for the PDF: the pages already in it (their count,
+   *  and their paths, which can't go in twice), and what Add does. */
+  let picking = $state<{ count: number; taken: Set<string>; onadd: (paths: string[]) => Promise<void> } | null>(null);
+  /** The pictures ticked, in the order tapped. */
+  let order = $state<string[]>([]);
+  let adding = $state(false);
+  let addError = $state<string | null>(null);
+
   /** Show Open, in `folder`, or the folder last shown, or at first the
    *  scan folder. */
   export function show(folder?: string): void {
+    picking = null;
     dialog.showModal();
     void go(folder ?? (listing ? listing.path : last || start || ''));
+  }
+
+  /** Show Open to pick several pictures for the PDF, where it was last.
+   *  `taken`: the stack's paths; `onadd` adds the picks, in order, and
+   *  throws to keep the dialog open with its message. */
+  export function pick(taken: string[], onadd: (paths: string[]) => Promise<void>): void {
+    picking = { count: taken.length, taken: new Set(taken), onadd };
+    order = [];
+    addError = null;
+    dialog.showModal();
+    void go(listing ? listing.path : last || start || '');
+  }
+
+  function tick(path: string) {
+    order = order.includes(path) ? order.filter((p) => p !== path) : [...order, path];
+  }
+
+  async function add() {
+    if (!picking || !order.length || adding) return;
+    adding = true;
+    addError = null;
+    try {
+      await picking.onadd(order);
+      dialog.close();
+    } catch (e) {
+      addError = e instanceof Error ? e.message : String(e);
+    } finally {
+      adding = false;
+    }
   }
 
   async function go(path: string) {
@@ -55,7 +99,9 @@
     onopen(path);
   }
 
-  const files = $derived(listing?.files ?? []);
+  const isProject = (name: string) => /\.snrx$/i.test(name);
+  /** Picking for the PDF, pictures only: a project is film. */
+  const files = $derived((listing?.files ?? []).filter((f) => !picking || !isProject(f.name)));
 
   const crumbs = $derived.by(() => {
     if (!listing) return [];
@@ -64,14 +110,13 @@
   });
 
   const mb = (n: number) => `${(n / (1 << 20)).toFixed(1)} MB`;
-  const isProject = (name: string) => /\.snrx$/i.test(name);
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="open-title">
   <div class="head">
-    <h2 id="open-title">Open</h2>
+    <h2 id="open-title">{picking ? 'Add to the PDF' : 'Open'}</h2>
     <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"
-      ><X size={20} strokeWidth={1.75} /></button
+      ><XMark size={20} strokeWidth={1.75} /></button
     >
   </div>
 
@@ -90,23 +135,51 @@
       {#if files.length}
         <ul class="files">
           {#each files as f (f.path)}
+            {@const at = order.indexOf(f.path)}
+            {@const taken = !!picking?.taken.has(f.path)}
             <li>
-              <button onclick={() => open(f.path)} title="{f.name}, {mb(f.size)}">
+              <button
+                onclick={() => (picking ? tick(f.path) : open(f.path))}
+                class:ticked={at >= 0}
+                disabled={taken}
+                aria-pressed={picking ? at >= 0 : undefined}
+                title={taken ? `${f.name} is in the PDF already` : `${f.name}, ${mb(f.size)}`}
+              >
                 <!-- A thumbnail still being made gets a sheen (lib/fade.ts). -->
                 <span class="thumb"
                   ><img src={api.fileThumbUrl(f.path, `${f.size}-${f.modified}`)} alt="" loading="lazy" decoding="async" use:fadeIn /></span
                 >
                 {#if isProject(f.name)}<span class="badge">Project</span>{/if}
+                {#if picking}
+                  <!-- Its place in the PDF once added; empty, a ring to tap. -->
+                  <span class="tick" aria-hidden="true">{taken ? '' : at >= 0 ? picking.count + at + 1 : ''}</span>
+                  {#if taken}<span class="badge">In the PDF</span>{/if}
+                {/if}
                 <span class="fname">{f.name}</span>
               </button>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="dim">No TIFF, PNG, JPEG or project files in this folder.</p>
+        <p class="dim">{picking ? 'No TIFF, PNG or JPEG pictures in this folder.' : 'No TIFF, PNG, JPEG or project files in this folder.'}</p>
       {/if}
     {/if}
   </div>
+  {#if picking}
+    <div class="foot">
+      <span class="dim line" class:err={!!addError} role={addError ? 'alert' : 'status'}>
+        {addError ??
+          (order.length === 0
+            ? 'Tap pictures in the order they go.'
+            : order.length === 1
+              ? `1 picked, page ${picking.count + 1}`
+              : `${order.length} picked, pages ${picking.count + 1} to ${picking.count + order.length}`)}
+      </span>
+      <button class="button primary" class:busy={adding} onclick={add} disabled={!order.length || adding}
+        >{order.length ? `Add ${order.length}` : 'Add'}</button
+      >
+    </div>
+  {/if}
 </dialog>
 
 <style>
@@ -229,5 +302,52 @@
 
   .err {
     color: var(--danger);
+  }
+
+  /* Picking: a ring on each picture, filled green with its page number
+     when ticked, the picture outlined. */
+  .files .tick {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    font-size: 0.74rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgb(29 32 33 / 0.5);
+    border: 1.5px solid rgb(235 219 178 / 0.75);
+  }
+  .files .ticked .tick {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .files .ticked .thumb {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .files button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .files button:disabled .tick {
+    display: none;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px var(--pad);
+    border-top: var(--hairline);
+  }
+  .foot .line {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.85rem;
   }
 </style>

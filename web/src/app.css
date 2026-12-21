@@ -10,6 +10,12 @@
  * and explicit attribute) for the theme toggle that comes later. */
 
 :root {
+  /* The angle keys are seen from (Phil, 2026-12-20; docs/options/key-angle/):
+     where a key's edge shows, as an offset from its face; seen from a
+     little left of and above it. Every key's edge, shadow and travel read
+     these two. */
+  --key-dx: 3.5px;
+  --key-dy: 4px;
   --bg: #f4efe0;
   --card: #fbf7ec;
   --fill: rgb(60 56 54 / 0.07);
@@ -26,19 +32,19 @@
   --stage: #c8c8c8; /* neutral gray behind photos (light theme) */
   --stage-fg: #1a1a1a; /* text on the stage */
   --stage-line: #b0b0b0; /* dividers on the stage: neutral, like it */
-  /* Keys (D-31; ~/.claude/patterns/keys.md, style B): the deck is the card
-     they stand on, the edge their side. */
+  /* Keys (~/.claude/patterns/keys.md; the Keys section below): every
+     button. Its face a shade over whatever it stands on (a bar, a card,
+     the deck), its edge under it; the deck the plate the stage's keys
+     stand on; the track a segmented control's keys stand in. */
   --deck: #fbf7ec;
   --deck-shadow: rgb(0 0 0 / 0.18);
-  --key: #fffdf6;
+  --key: rgb(60 56 54 / 0.07);
   --key-top: rgb(255 255 255 / 0.9);
-  --key-edge: #d5cbb0;
+  --key-edge: rgb(0 0 0 / 0.15);
   --key-ink: #504945;
   --key-pick: #79740e;
-  /* The accent key (+, Done): its own edge, the accent darker, and a faint
-     top light. A paper key's white top and cream edge, under olive, look
-     pasted on. */
-  --call-top: rgb(255 255 255 / 0.18);
+  --track: rgb(60 56 54 / 0.08);
+  /* The accent key's edge (+, Scan, Save): the accent, darker. */
   --call-edge: #57530a;
   --bar: rgb(251 247 236 / 0.82);
   --glass: rgb(40 40 40 / 0.55); /* controls floating on a photo */
@@ -62,16 +68,17 @@
     --stage-fg: #d4d4d4;
     --stage-line: #3d3d3d;
     --bar: rgb(40 40 40 / 0.82);
-    /* A real card in dark too: Gruvbox bg1, keys in bg2. */
-    --deck: #3c3836;
+    /* A real plate in dark too, neutral as the bars (not Gruvbox's warm
+       bg1); the keys a shade over it. */
+    --deck: #2f2f2e;
     --deck-shadow: rgb(0 0 0 / 0.5);
-    --key: #504945;
+    --key: rgb(235 219 178 / 0.08);
     --key-top: rgb(255 255 255 / 0.07);
-    --key-edge: #1d2021;
+    --key-edge: rgb(0 0 0 / 0.34);
     --key-ink: #d5c4a1;
     --key-pick: #fff;
-    --call-top: rgb(255 255 255 / 0.07);
-    --call-edge: #1d2021;
+    --track: rgb(0 0 0 / 0.16);
+    --call-edge: #5c5e13;
     color-scheme: dark;
   }
 }
@@ -92,15 +99,15 @@
   --stage-fg: #d4d4d4;
   --stage-line: #3d3d3d;
   --bar: rgb(40 40 40 / 0.82);
-  --deck: #3c3836;
+  --deck: #2f2f2e;
   --deck-shadow: rgb(0 0 0 / 0.5);
-  --key: #504945;
+  --key: rgb(235 219 178 / 0.08);
   --key-top: rgb(255 255 255 / 0.07);
-  --key-edge: #1d2021;
+  --key-edge: rgb(0 0 0 / 0.34);
   --key-ink: #d5c4a1;
   --key-pick: #fff;
-  --call-top: rgb(255 255 255 / 0.07);
-  --call-edge: #1d2021;
+  --track: rgb(0 0 0 / 0.16);
+  --call-edge: #5c5e13;
   color-scheme: dark;
 }
 
@@ -194,10 +201,28 @@ button {
   opacity: 0.4;
   cursor: default;
 }
+/* An icon button is a key (Keys, below): its face drawn inside its touch
+   target, face and edge together centered in it. */
+.icon-btn {
+  position: relative;
+  isolation: isolate;
+  /* The glyph centered on the face, not on the target: room at the foot
+     and the right, the edge's, moves it the face's half. */
+  padding: 0 var(--key-dx) var(--key-dy) 0;
+}
+.icon-btn::before {
+  content: '';
+  position: absolute;
+  /* The face and its edge centered in the target, the face its old
+     38 px wide. */
+  inset: calc(5.5px - var(--key-dy) / 2) calc(3px + var(--key-dx) / 2) calc(5.5px + var(--key-dy) / 2)
+    calc(3px - var(--key-dx) / 2);
+  z-index: -1;
+}
 /* Hover only where there is a mouse: iOS keeps tapped elements "hovered". */
 @media (hover: hover) {
-  .icon-btn:not(:disabled):hover {
-    background: var(--fill);
+  .icon-btn:not(:disabled):hover::before {
+    background-color: var(--fill-strong);
   }
 }
 
@@ -252,24 +277,15 @@ input[type='checkbox'].switch:checked::before {
   transform: translateX(18px);
 }
 
-/* Segmented control: a grey track with the chosen segment raised. */
-.segmented {
-  display: flex;
-  padding: 2px;
-  gap: 2px;
-  background: var(--fill);
-  border-radius: 9px;
-}
+/* Segmented control: a row of keys in a track (their look is in the
+   Keys section below, with .keyseg's). */
 .segmented button {
   flex: 1;
   min-height: 30px;
   padding: 4px 12px;
-  border-radius: 7px;
   font-size: 0.9rem;
 }
 .segmented button.on {
-  background: var(--card);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
   font-weight: 600;
 }
 
@@ -284,13 +300,10 @@ input[type='checkbox'].switch:checked::before {
   gap: 6px;
   min-height: 36px;
   padding: 6px 16px;
-  border-radius: var(--radius);
-  background: var(--fill);
+  background: var(--key);
   font-weight: 500;
 }
 .button.primary {
-  background: var(--accent);
-  color: var(--accent-fg);
   font-weight: 600;
 }
 /* For what cannot be undone (deleting a library, D-42). */
@@ -302,9 +315,6 @@ input[type='checkbox'].switch:checked::before {
 .button:disabled {
   opacity: 0.45;
   cursor: default;
-}
-.button:active:not(:disabled) {
-  opacity: 0.6;
 }
 /* A button whose work is under way (D-80, options page 8 E): a short line
    runs along its bottom edge, so the click plainly registered. It stays
@@ -411,10 +421,14 @@ select:focus {
 }
 
 /* ---------------------------------------------------------------------------
-   Keys (Phil, 2026-12-01; D-31; ~/.claude/patterns/keys.md, style B): toggle
-   buttons drawn as soft keys standing 2 px off a .deck. Pressing pushes a
-   key down; a key that is on stays half down, tinted with --tint (its own
-   color). .pressing is the pressed look, set by pointer or keyboard. */
+   Keys (Phil, 2026-12-01 and 2026-12-20; ~/.claude/patterns/keys.md): every
+   button is a key, one look for all: the hardware key's (.hk, below)
+   without its LED. A flat face (--key, a shade over what it stands on), a
+   6 px radius, a 3 px edge under it and a soft shadow. A key that is on
+   stays 1 px down (tinted with --tint, its own color, where it has no
+   LED); pressed, it goes all the way down onto its edge. .pressing is the
+   pressed look, set by pointer or keyboard. .raised makes a component's
+   own button (Preview) one. */
 
 .deck {
   background: var(--deck);
@@ -427,49 +441,99 @@ select:focus {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
-  background: var(--key);
   color: var(--key-ink);
-  box-shadow:
-    inset 0 1px 0 var(--key-top),
-    0 2px 0 var(--key-edge),
-    0 3px 6px rgb(0 0 0 / 0.14);
-  transition:
-    transform 0.07s ease-out,
-    box-shadow 0.07s ease-out,
-    background-color 0.12s;
   /* No double-tap zoom or long-press menu on a key. */
-  touch-action: manipulation;
   -webkit-touch-callout: none;
   user-select: none;
 }
-.key.on {
-  transform: translateY(1px);
-  background: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--key));
+.key,
+.hk,
+.button,
+.raised,
+.segmented button,
+.icon-btn::before {
+  border-radius: 6px;
+  background-color: var(--key);
   box-shadow:
-    inset 0 1px 2px rgb(0 0 0 / 0.18),
-    0 1px 0 var(--key-edge);
+    var(--key-dx) var(--key-dy) 0 var(--key-edge),
+    calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 7px rgb(0 0 0 / 0.2);
+  transition:
+    transform 0.06s ease-out,
+    box-shadow 0.06s ease-out,
+    background-color 0.12s;
+  touch-action: manipulation;
 }
-.key.pressing {
-  transform: translateY(2px);
+/* On: a third of the way down onto its edge. */
+.key.on,
+.hk.on,
+.segmented button.on {
+  transform: translate(calc(var(--key-dx) / 3), calc(var(--key-dy) / 3));
   box-shadow:
-    inset 0 2px 4px rgb(0 0 0 / 0.28),
-    0 0 0 var(--key-edge);
-  transition-duration: 0.03s;
+    calc(var(--key-dx) * 2 / 3) calc(var(--key-dy) * 2 / 3) 0 var(--key-edge),
+    var(--key-dx) var(--key-dy) 5px rgb(0 0 0 / 0.18);
 }
-/* A row of keys as a segmented control: the chosen one pressed in. */
-.keyseg {
+.key.on,
+.segmented button.on {
+  background-color: color-mix(in srgb, var(--tint, var(--accent)) 16%, var(--key));
+}
+/* Pressed: all the way down. */
+.key.pressing,
+.key:active:not(:disabled),
+.hk:active:not(:disabled),
+.button:active:not(:disabled),
+.raised:active:not(:disabled),
+.segmented button:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: translate(var(--key-dx), var(--key-dy));
+  transition-duration: 0.025s;
+}
+.key.pressing,
+.key:active:not(:disabled),
+.hk:active:not(:disabled),
+.button:active:not(:disabled),
+.raised:active:not(:disabled),
+.segmented button:active:not(:disabled),
+.icon-btn:active:not(:disabled)::before {
+  box-shadow:
+    0 0 0 var(--key-edge),
+    0 0 2px rgb(0 0 0 / 0.2);
+}
+/* The accent key (+, Scan, Save, Done): green, on a darker green edge. */
+.key.call,
+.button.primary {
+  --key-edge: var(--call-edge);
+  background-color: var(--accent);
+  color: var(--accent-fg);
+}
+.key.danger {
+  color: var(--label-red);
+}
+.key:disabled {
+  opacity: 0.45;
+}
+@media (hover: hover) {
+  .raised:not(:disabled):hover {
+    background-color: var(--fill-strong);
+  }
+}
+
+/* A row of keys in a track, as a segmented control: the chosen one 1 px
+   down and tinted. The track's foot is 3 px deeper than its top, for the
+   keys' edge, so key and edge sit in its middle. */
+.keyseg,
+.segmented {
   display: flex;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 10px;
-  background: rgb(0 0 0 / 0.1);
+  gap: 4px;
+  /* Its foot and right side deeper by the keys' edge, so key and edge
+     sit in its middle. */
+  padding: 3px calc(3px + var(--key-dx)) calc(3px + var(--key-dy)) 3px;
+  border-radius: 9px;
+  background: var(--track);
 }
 .keyseg .key {
   width: auto;
   height: 32px;
   padding: 0 12px;
-  border-radius: 7px;
   font-size: 0.9rem;
 }
 .keyseg .key.on {
@@ -484,18 +548,11 @@ select:focus {
   min-width: 44px;
   height: 44px;
   padding: 8px 7px 0;
-  border-radius: 6px;
   color: var(--key-ink);
   font-size: 0.78rem;
   font-weight: 600;
-  background: linear-gradient(var(--key-top), transparent 45%), var(--key);
-  box-shadow:
-    0 4px 0 var(--key-edge),
-    0 6px 8px rgb(0 0 0 / 0.22);
-  transition:
-    transform 0.06s ease-out,
-    box-shadow 0.06s ease-out;
-  touch-action: manipulation;
+  /* The key's look is the Keys section's: flat, a short throw (up 3 px
+     off, 1 px down on; the LED says which). */
   user-select: none;
   --led: var(--accent);
 }
@@ -513,22 +570,9 @@ select:focus {
     background 0.1s,
     box-shadow 0.1s;
 }
-.hk.on {
-  transform: translateY(2px);
-  box-shadow:
-    0 2px 0 var(--key-edge),
-    0 3px 5px rgb(0 0 0 / 0.2);
-}
 .hk.on::before {
   background: var(--led);
   box-shadow: 0 0 6px 1px var(--led);
-}
-.hk:active {
-  transform: translateY(4px);
-  box-shadow:
-    0 0 0 var(--key-edge),
-    0 1px 2px rgb(0 0 0 / 0.2);
-  transition-duration: 0.025s;
 }
 /* A setting to notice: 6400 dpi is slow and huge. */
 .hk.warn {
@@ -564,6 +608,28 @@ select:focus {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* A key needs no ring: focused, its face lightens, as under a mouse. A
+   sheet's X, focused as the sheet opens, no longer wears a green frame. */
+.key:focus-visible,
+.hk:focus-visible,
+.button:focus-visible,
+.raised:focus-visible,
+.segmented button:focus-visible,
+.icon-btn:focus-visible {
+  outline: none;
+}
+.key:not(.call):focus-visible,
+.hk:focus-visible,
+.button:not(.primary):focus-visible,
+.raised:focus-visible,
+.segmented button:focus-visible,
+.icon-btn:focus-visible::before {
+  background-color: var(--fill-strong);
+}
+.key.call:focus-visible,
+.button.primary:focus-visible {
+  filter: brightness(1.1);
 }
 
 dialog {

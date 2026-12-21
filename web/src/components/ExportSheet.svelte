@@ -19,7 +19,8 @@
 </script>
 
 <script lang="ts">
-  import { Folder, X } from '@lucide/svelte';
+  import { Folder } from '@lucide/svelte';
+  import XMark from './XMark.svelte';
   import FolderPicker from './FolderPicker.svelte';
   import * as api from '../lib/api';
   import type { ScanSettings } from '../lib/types';
@@ -157,7 +158,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="export-title">
   <div class="head">
-    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><X size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="export-title">Export {count} picture{count === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={start} disabled={folder === null || !count || starting}>Export</button>
   </div>

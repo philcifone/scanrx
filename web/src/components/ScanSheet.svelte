@@ -18,7 +18,8 @@
 </script>
 
 <script lang="ts">
-  import { Folder, X } from '@lucide/svelte';
+  import { Folder } from '@lucide/svelte';
+  import XMark from './XMark.svelte';
   import FolderPicker from './FolderPicker.svelte';
   import * as api from '../lib/api';
   import { frameNumbers, nameOf, parseRange, stripNumbers } from '../lib/names';
@@ -202,7 +203,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="scan-title">
   <div class="head">
-    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><X size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="scan-title">Scan {kept.length} frame{kept.length === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={start} disabled={folder === null || !kept.length || starting}>Scan</button>
   </div>

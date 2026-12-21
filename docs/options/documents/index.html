@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: Document mode, options</title>
+<style>
+/* Static mock for the options round on Document mode (docs/briefs/documents.md).
+   Not app code. Styles from docs/options/two-pages/. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08); --fill-strong: rgb(235 219 178 / 0.16);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --yellow: #fabd2f; --stage: #262626;
+  --key: #3c3836; --key-top: rgb(255 255 255 / .06); --key-edge: #1d2021; --key-ink: #ebdbb2; --deck: #32302f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+code { font-size: .88em; }
+
+/* ---- The page around the mocks (not part of the proposal) ---- */
+header, .why, .qs { max-width: 1180px; padding: 0 16px; }
+header h1 { font: 1.6rem 'Young Serif'; margin: 18px 0 4px; }
+header p, .why { color: var(--fg-dim); font-size: .93rem; }
+.why b, header b { color: var(--fg); }
+.why ul { margin: 6px 0 0; padding-left: 18px; }
+section { border-top: 1px dashed var(--line); padding: 14px 0 24px; }
+section h2 { font: 1.25rem 'Young Serif'; margin: 0 0 4px; padding: 0 16px; }
+.row { display: flex; gap: 22px; flex-wrap: wrap; padding: 12px 16px 0; align-items: flex-start; }
+figure { margin: 0; display: grid; gap: 8px; width: 340px; max-width: 100%; }
+figcaption { font-size: .88rem; color: var(--fg-dim); }
+figcaption b { color: var(--fg); font-size: .95rem; }
+.rec { color: var(--accent); font-weight: 600; }
+
+/* The flow at the top. */
+.flow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 16px 0; font-size: .92rem; }
+.flow span { padding: 6px 12px; border-radius: 10px; background: var(--fill); }
+.flow span.pg { background: var(--fill-strong); font-weight: 600; }
+.flow i { color: var(--fg-dim); font-style: normal; }
+
+/* ---- The audit ---- */
+table.audit { margin: 10px 16px 0; border-collapse: collapse; max-width: 1150px; font-size: .9rem; }
+.audit th { text-align: left; color: var(--fg-dim); font-weight: 600; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.audit td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.audit td:first-child { white-space: nowrap; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dot.r { background: var(--red); } .dot.y { background: var(--yellow); } .dot.g { background: var(--accent); }
+.audit .st { white-space: nowrap; color: var(--fg-dim); }
+.audit .st.done { color: var(--accent); }
+.shots { display: flex; gap: 14px; flex-wrap: wrap; padding: 14px 16px 0; }
+.shots figure { width: 230px; }
+.shots img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+.shots figure.wide { width: 360px; }
+
+/* ---- A phone ---- */
+.phone { width: 340px; max-width: 100%; height: 690px; border-radius: 26px; border: 1px solid var(--line); overflow: hidden;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); background: var(--bg); position: relative; }
+.phone.nobar { grid-template-rows: auto minmax(0, 1fr) auto; }
+.bar { display: flex; align-items: center; gap: 2px; background: #282828; border-bottom: 1px solid var(--line); height: 44px; position: relative; z-index: 2; }
+.name { background: #1d2021; color: #d5c4a1; font: 1.05rem 'Young Serif'; height: 48px; display: flex; align-items: center; padding: 0 16px 4px 12px;
+  border-radius: 0 0 20px 0; align-self: flex-start; box-shadow: 0 2px 6px rgb(0 0 0 / .25); flex: none; }
+.grow { flex: 1; }
+.ib { color: var(--accent); display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; }
+.ib.plain { color: var(--fg); }
+.go { align-self: flex-start; height: 48px; background: var(--accent); color: var(--accent-fg); display: flex; align-items: center; gap: 6px; padding: 0 12px 4px 18px;
+  border-radius: 0 0 0 20px; flex: none; font-weight: 700; font-size: .9rem; }
+.viewbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; }
+.seg button { padding: 3px 12px; border-radius: 7px; min-height: 30px; font-size: .9rem; color: var(--fg-dim); }
+.seg button.on { background: #504945; color: var(--fg); box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 600; }
+.stage { background: var(--stage); margin: 0 10px; border-radius: 14px; position: relative; overflow: hidden; display: grid; place-items: center; min-height: 0; }
+.cap { position: absolute; top: 10px; left: 10px; max-width: calc(100% - 20px); padding: 5px 10px 6px; border-radius: 9px; display: flex; align-items: center; gap: 8px;
+  background: rgb(29 32 33 / .62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-size: .8rem; line-height: 1.3; z-index: 1; }
+.cap b { font-weight: 600; display: block; white-space: nowrap; }
+.cap span { color: var(--fg-dim); display: block; white-space: nowrap; }
+.cap .back { color: var(--accent); display: flex; align-items: center; font-weight: 600; padding-right: 6px; border-right: 1px solid var(--line); }
+.cap .icons { display: flex; gap: 2px; margin-left: 6px; }
+.cap .icons .ib { width: 28px; height: 28px; color: var(--fg); }
+
+/* The holder or a file, with its boxes, in the holder's own terms (%). */
+.film { position: relative; width: 94%; overflow: visible; }
+.film .clip { position: relative; overflow: hidden; }
+.film .clip > .inner { position: relative; }
+.film img { display: block; width: 100%; }
+.box { position: absolute; border: 2px solid rgb(184 187 38 / .55); border-radius: 2px; }
+.box.cur { border-color: var(--accent); z-index: 1; }
+.box.skip { border-style: dashed; border-color: rgb(235 219 178 / .35); background: rgb(0 0 0 / .5); }
+.box .tag { position: absolute; left: 3px; top: 2px; font-size: .62rem; font-weight: 600; color: #fff; text-shadow: 0 1px 2px #000; }
+.box .chk { position: absolute; left: 3px; top: 3px; width: 13px; height: 13px; border-radius: 4px; background: var(--accent); }
+.box .tag.withchk { left: 19px; }
+/* 5A: the number badge is the Include toggle. */
+.box .badge { position: absolute; left: 3px; top: 3px; padding: 1px 6px; border-radius: 7px; font-size: .68rem; font-weight: 700; background: var(--accent); color: var(--accent-fg);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+.box.skip .badge { background: rgb(29 32 33 / .85); color: var(--fg-dim); text-decoration: line-through; }
+/* 5B: numbers in the gap under the frame, like the film's edge print. */
+.edge { position: absolute; font-size: .62rem; font-weight: 700; color: var(--yellow); transform: translateX(-50%); }
+.h { position: absolute; width: 12px; height: 12px; background: var(--accent); border: 2px solid #1d2021; border-radius: 4px; }
+.h.nw { left: -7px; top: -7px; } .h.ne { right: -7px; top: -7px; } .h.sw { left: -7px; bottom: -7px; } .h.se { right: -7px; bottom: -7px; }
+.del { position: absolute; left: 50%; top: calc(100% + 3px); width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: rgb(29 32 33 / .85);
+  display: grid; place-items: center; color: var(--red); }
+.del svg { width: 12px; height: 12px; }
+.stripchip { position: absolute; left: -2px; transform: translateX(-100%); padding: 1px 6px; border-radius: 7px; font-size: .68rem; font-weight: 700;
+  background: rgb(29 32 33 / .85); color: var(--fg); border: 1px solid var(--line); }
+.stripchip.on { background: var(--fg); color: #1d2021; }
+.pinch { position: absolute; right: 12px; bottom: 74px; font-size: .72rem; color: var(--fg-dim); background: rgb(29 32 33 / .7); padding: 3px 8px; border-radius: 8px; }
+.zoomhint { position: absolute; inset: 0; pointer-events: none; }
+
+/* One frame, as on the Adjust page. */
+.pic { max-width: 90%; max-height: 66%; display: block; border-radius: 2px; }
+.pic.r180 { transform: rotate(180deg); }
+.nav { position: absolute; top: 46%; width: 34px; height: 34px; border-radius: 50%; background: rgb(29 32 33 / .5); display: grid; place-items: center; color: #eee; }
+.nav.l { left: 8px; } .nav.r { right: 8px; }
+
+/* The deck: soft keys (B) and hardware keys (C). */
+.deck { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--deck); box-shadow: inset 0 1px 0 var(--key-top), 0 6px 20px rgb(0 0 0 / .3);
+  border-radius: 14px; padding: 7px; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.deck .gap { width: 4px; }
+.key { display: grid; place-items: center; min-width: 40px; height: 40px; border-radius: 10px; background: var(--key); color: var(--key-ink); padding: 0 10px;
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); flex: none; font-weight: 600; font-size: .85rem; }
+.key.danger { color: var(--red); }
+.key.on { transform: translateY(1px); background: color-mix(in srgb, var(--accent) 16%, var(--key)); }
+.key.call { background: var(--accent); color: var(--accent-fg); display: flex; gap: 2px; }
+.hk { position: relative; min-width: 44px; height: 44px; padding: 8px 8px 0; border-radius: 6px; color: var(--key-ink); font-size: .76rem; font-weight: 600;
+  background: linear-gradient(var(--key-top), transparent 45%), var(--key); box-shadow: 0 4px 0 var(--key-edge), 0 6px 8px rgb(0 0 0 / .22); flex: none; }
+.hk::before { content: ''; position: absolute; top: 5px; left: 50%; width: 12px; height: 3px; margin-left: -6px; border-radius: 2px; background: rgb(0 0 0 / .22); }
+.hk.on { transform: translateY(2px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / .2); }
+.hk.on::before { background: var(--accent); box-shadow: 0 0 6px 1px var(--accent); }
+
+/* Adjust, its top (the sheet raised a little). */
+.adjust { margin: 8px 0 0; padding: 12px 14px 16px; background: var(--card); border-radius: 16px 16px 0 0; display: grid; gap: 10px; min-height: 200px; align-content: start; }
+.adjust .t { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.adjust h3 { margin: 0; font: 1.1rem 'Young Serif'; }
+.chip { padding: 3px 10px; border-radius: 9px; background: var(--fill); font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.r { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.r .seg button { padding: 3px 9px; font-size: .84rem; }
+.r .keys { display: flex; gap: 6px; }
+.r .keys .key { min-width: 36px; height: 34px; padding: 0 8px; }
+.slider { flex: 1; max-width: 180px; height: 4px; border-radius: 2px; background: var(--fill-strong); position: relative; }
+.slider::after { content: ''; position: absolute; left: var(--v, 50%); top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--fg); }
+.note { color: var(--fg-dim); font-size: .82rem; margin: 0; }
+.mark { outline: 2px dashed var(--yellow); outline-offset: 3px; border-radius: 9px; }
+.menu { position: absolute; right: 14px; top: 96px; background: #3c3836; border-radius: 12px; box-shadow: 0 8px 30px rgb(0 0 0 / .5); padding: 6px; display: grid; z-index: 3; font-size: .88rem; }
+.menu div { padding: 7px 12px; border-radius: 8px; }
+.menu div.on { background: var(--fill-strong); font-weight: 600; }
+
+.qs { margin: 0 16px; max-width: 1150px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 12px; font-size: .92rem; }
+.qs ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.qs small { color: var(--fg-dim); }
+.eng { margin: 10px 16px 0; max-width: 1150px; display: grid; gap: 8px; font-size: .92rem; }
+.eng div { padding: 10px 14px; border-radius: 12px; background: var(--fill); }
+.eng b { color: var(--fg); }
+.eng span { color: var(--fg-dim); }
+/* ---- Added for Document mode ---- */
+.go small { font-weight: 600; opacity: .7; font-size: .78rem; }
+.prev { display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 9px; border-radius: 9px; color: var(--accent); flex: none; font-weight: 600; font-size: .86rem; }
+.ib.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.stage { container-type: size; }
+.stage.doc { place-items: start center; padding-top: 50px; }
+.glass { position: relative; height: min(calc(100cqh - 124px), calc((100cqw - 40px) * 297 / 216)); aspect-ratio: 216 / 297; background: #e9e6df; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / .4); }
+.glass.empty { background: none; box-shadow: none; border: 2px dashed rgb(235 219 178 / .18); }
+.glass .hinge { position: absolute; left: 4px; top: 4px; width: 14px; height: 14px; border-left: 2px solid rgb(235 219 178 / .35); border-top: 2px solid rgb(235 219 178 / .35); }
+/* Placeholder prints: plain shapes standing in for whatever is on the glass. */
+.print { position: absolute; border-radius: 1px; box-shadow: 0 1px 2px rgb(0 0 0 / .3); }
+.print.a { left: 8%; top: 7%; width: 56%; height: 27%; background: linear-gradient(#9cb8c9 0 45%, #7f9a6a 45% 70%, #5d6e45 70%); }
+.print.b { left: 30%; top: 44%; width: 40%; height: 39%; background: radial-gradient(circle at 50% 38%, #d9b48f 0 18%, transparent 19%), linear-gradient(#6b5a4c, #3e3530); }
+.box.pg { border-color: rgb(184 187 38 / .55); }
+.box.pg.cur { border-color: var(--accent); }
+.box .num { position: absolute; left: 3px; top: 3px; padding: 1px 6px; border-radius: 7px; font-size: .68rem; font-weight: 700; background: var(--accent); color: var(--accent-fg); }
+.under { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; justify-content: center; align-items: center; gap: 8px; }
+.under .deck { position: static; transform: none; }
+.key.add { width: 48px; height: 48px; border-radius: 12px; }
+.cap .btn { color: var(--accent); font-weight: 600; padding-left: 8px; border-left: 1px solid var(--line); }
+.big { display: grid; place-items: center; gap: 10px; text-align: center; }
+.button { padding: 9px 16px; border-radius: 10px; background: var(--fill-strong); font-weight: 600; }
+.button.primary { background: var(--accent); color: var(--accent-fg); }
+.live { position: absolute; inset: 0; background: #e9e6df; clip-path: inset(0 0 58% 0); }
+.say { margin: 0; font-size: .92rem; } .dimp { margin: 0; color: var(--fg-dim); font-size: .82rem; }
+.lampline { position: absolute; left: -4px; right: -4px; top: 42%; height: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+/* The green tab with the dpi under the count (phones). */
+.go.two { flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; line-height: 1.05; padding: 0 12px 4px 18px; }
+.go.two .top { display: flex; align-items: center; gap: 5px; }
+.go.two small { opacity: .7; font-size: .7rem; padding-left: 23px; }
+/* The stack: pages waiting for a PDF, along the stage's foot. */
+.stack { position: absolute; left: 10px; right: 10px; bottom: 74px; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 12px;
+  background: rgb(29 32 33 / .72); backdrop-filter: blur(8px); }
+.stack .th { width: 26px; height: 34px; border-radius: 2px; flex: none; position: relative; background: #e9e6df; box-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+.stack .th b { position: absolute; right: -4px; bottom: -4px; font-size: .58rem; padding: 0 4px; border-radius: 6px; background: #1d2021; color: var(--fg); }
+.stack .th.p1 { background: linear-gradient(#fff 0 20%, #bbb 20% 24%, #fff 24% 34%, #bbb 34% 38%, #fff 38%); }
+.stack .th.p2 { background: linear-gradient(#fff 0 30%, #bbb 30% 34%, #fff 34%); }
+.stack .grow { flex: 1; }
+.stack .key.call { height: 36px; min-width: 0; padding: 0 10px; gap: 5px; font-size: .85rem; }
+.lst { display: grid; gap: 6px; }
+.li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 10px; background: var(--fill); font-size: .86rem; }
+.li .th { width: 24px; height: 31px; border-radius: 2px; background: #e9e6df; flex: none; }
+.li span { flex: 1; }
+.li .ib { width: 28px; height: 28px; color: var(--fg); }
+.li .ib.off { opacity: .3; }
+.li .ib.danger { color: var(--red); }
+/* The Scan sheet. */
+.sheet { grid-row: 2 / -1; background: var(--card); border-radius: 18px 18px 0 0; margin-top: 10px; padding: 12px 14px; display: grid; gap: 12px; align-content: start; }
+.sheet .head { display: flex; align-items: center; gap: 10px; }
+.sheet h3 { flex: 1; margin: 0; font: 1.15rem 'Young Serif'; }
+.card { background: var(--fill); border-radius: 12px; padding: 8px 10px; display: grid; gap: 8px; }
+.sr { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .88rem; }
+.sr .seg button { padding: 3px 9px; font-size: .84rem; }
+.sheet h4 { margin: 2px 0 0; font-size: .8rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.field { display: flex; gap: 8px; }
+.field span { flex: 1; padding: 7px 10px; border-radius: 9px; background: var(--fill); font-size: .9rem; }
+.field span.n { flex: 0 0 60px; }
+.folder { padding: 8px 10px; border-radius: 9px; background: var(--fill); font-size: .88rem; }
+.shade { position: absolute; inset: 0; background: rgb(0 0 0 / .45); z-index: 1; }
+.phone.withsheet { grid-template-rows: auto minmax(0, 1fr); }
+.over { position: absolute; left: 0; right: 0; bottom: 0; top: 150px; z-index: 2; }
+.small-phone { height: 360px; }
+.cut { text-decoration: line-through; color: var(--fg-dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Document mode: options</h1>
+  <p>For <code>docs/briefs/documents.md</code>. Phone size. The engine is built; this is the screens. The prints on the glass are placeholders.
+  <b>Settled:</b> several boxes, a new box 4x6-shaped in the middle, + and trash, no presets; 600 dpi by default; Color or Gray; Paper white; a PDF; no <code>.snrx</code>.</p>
+</header>
+<div class="flow">
+  <span>Switch to Document</span><i>&rarr;</i><span>Preview (the glass)</span><i>&rarr;</i><span class="pg">Boxes on it</span><i>&rarr;</i><span>Scan</span><i>&rarr;</i><span>PDF, if wanted</span>
+</div>
+
+<section>
+  <h2>0. Room in the top bar</h2>
+  <div class="why">On a phone (under 600 px) the app already drops the word Scan and the dpi: the green tab is its icon and count. What runs out is width for a
+    fifth icon. Two changes, together: <b>the dpi under the count</b> (the tab is 48 px deep, room for two short lines, so phones see the dpi again), and
+    <b>the theme toggle into Settings on phones</b> (it stays in the bar from 600 px up, as in photoRx and glitchRx).</div>
+  <div class="row" id="q0"></div>
+</section>
+
+<section>
+  <h2>1. Getting to Document mode</h2>
+  <div class="why">One switch; everything after it is the same in each option. Preview, the green tab and the stage follow the mode. It is a mode, so it looks like one
+    while on (convention 9), and is remembered, as the lid's mat stays in or out.</div>
+  <div class="row" id="q1"></div>
+</section>
+
+<section>
+  <h2>2. The page</h2>
+  <div class="why">The holder's page with less on it. <b>Kept:</b> the top bar, the caption box, boxes with handles, the deck and the green + (a new box: 4x6-shaped, in the
+    middle). <b>Gone:</b> Adjust, All and None (every box is scanned; trash removes one), Find frames. <b>Added:</b> Color | Gray and Paper white over the stage, since
+    the stage shows them; Turn on the deck, since it acts on the chosen box, as trash does.</div>
+  <div class="row" id="q2"></div>
+</section>
+
+<section>
+  <h2>3. Scan, and the PDF: a stack</h2>
+  <div class="why">The <b>PDF</b> key (hardware, over the stage beside Paper white) starts a stack. While it is on, every page scanned is written as a picture as always,
+    and also joins the stack along the stage's foot: a ten-page document is ten passes, a letter's back is another pass. The stack's own green key, with its count, opens
+    the <b>PDF sheet</b>, the Scan sheet's twin: the pages in order (up, down, remove from the stack), the folder and the name, Export. Once written, the stack empties;
+    the key stays on for the next document. The stack is kept by the server, so the phone and the desk see the same one, and a reload keeps it.</div>
+  <div class="row" id="q3"></div>
+</section>
+
+<section>
+  <h2>Words cut, so nothing says a thing twice</h2>
+  <table class="audit">
+    <tr><th>Where</th><th>Would have said</th><th>Instead</th></tr>
+    <tr><td>Over the stage</td><td><span class="cut">Tone:</span> Color | Gray</td><td>The two words say it.</td></tr>
+    <tr><td>Paper white key</td><td>a row labelled <span class="cut">Paper</span> with a key</td><td>The key's own word; its light says on or off.</td></tr>
+    <tr><td>Caption box</td><td>Glass <span class="cut">&middot; 2 pages &middot; 600 dpi</span></td><td>The green tab already says "Scan 2 &middot; 600".</td></tr>
+    <tr><td>Scan sheet</td><td><span class="cut">Output: Picture</span>; <span class="cut">One pass of the lamp over all of them</span></td><td>No Output row (one choice); the size line only.</td></tr>
+    <tr><td>Scan sheet names</td><td>each page's name in its own field</td><td>A prefix and a first number; the names in one dim line.</td></tr>
+    <tr><td>Turn</td><td>a row labelled <span class="cut">Turn</span></td><td>Two arrow keys on the deck: their icons say it.</td></tr>
+    <tr><td>Empty glass</td><td>Preview in the top bar <i>and</i> a "Preview the glass" button</td><td>Both, as the holder has now (kept).</td></tr>
+    <tr><td>The stack's key</td><td><span class="cut">Make a PDF of 3 pages</span></td><td>The file icon and its count; the sheet's title says the rest.</td></tr>
+    <tr><td>PDF sheet</td><td><span class="cut">File: PDF</span>; <span class="cut">DPI</span></td><td>No rows for what can't change: the pages keep their scan's resolution.</td></tr>
+  </table>
+</section>
+
+<section>
+  <div class="qs">
+    <b>To pick</b>
+    <p><small>Picked: 1A, file-text, the big Preview button kept, "Glass".</small></p>
+    <ol>
+      <li>Section 0: <b>the dpi under the count</b>, and <b>the theme into Settings on phones</b>: both? <small>My pick: both. Neither takes anything away; the dpi comes back on phones.</small></li>
+      <li>The stack (section 3): yes, or changes? And its name on screen, if it needs one: the key and the sheet only say "PDF", so maybe none.</li>
+      <li>Stacked pages: <b>written as pictures too</b> (shown), or <b>only into the PDF</b> (held in the cache until Export)? <small>My pick: written too. Nothing scanned
+        is lost if the PDF is never made, and the PDF is built from the files already there.</small></li>
+    </ol>
+    <p><small>Then one slice: the switch, the page, the sheet, the PDF. Its settings (mode, Color or Gray, Paper white, DPI, File, prefix) saved in settings.toml.</small></p>
+  </div>
+</section>
+
+<script>
+// Lucide icons (stroke 1.75), inline.
+const P = {
+  eye: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/>',
+  doc: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  open: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  ccw: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  cw: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+};
+const i = (n, s = 20) => `<svg class="i" viewBox="0 0 24 24" style="width:${s}px;height:${s}px">${P[n]}</svg>`;
+
+// The top bar. `doc`: the Document toggle, as 1A has it (null: no toggle).
+function bar({ doc = null, count = 2, busy = false, theme = false, two = true } = {}) {
+  const tab = two
+    ? `<div class="go two"><span class="top">${i('scan', 18)} ${count}</span><small>600</small></div>`
+    : `<div class="go">${i('scan', 18)} ${count}<small>&middot;600</small></div>`;
+  return `<div class="bar"><div class="name">ScanRx</div>
+    <span class="ib" title="Preview">${busy ? i('x') : i('eye')}</span>
+    ${doc === null ? '' : `<span class="ib ${doc ? 'on' : 'plain'}" title="Document mode">${i('doc')}</span>`}
+    <span class="ib plain">${i('open')}</span><span class="ib plain">${i('gear')}</span>${theme ? `<span class="ib plain">${i('sun')}</span>` : ''}
+    <div class="grow"></div>${tab}</div>`;
+}
+const cap = (b, line = '', btn = '') =>
+  `<div class="cap"><span><b>${b}</b>${line ? `<span>${line}</span>` : ''}</span>${btn ? `<span class="btn">${btn}</span>` : ''}</div>`;
+const handles = '<i class="h nw"></i><i class="h ne"></i><i class="h sw"></i><i class="h se"></i>';
+// The glass with the two placeholder prints and their boxes.
+const glass = (boxes = true) => `<div class="glass"><i class="hinge"></i><i class="print a"></i><i class="print b"></i>
+  ${boxes ? `<div class="box pg" style="left:6%;top:5%;width:60%;height:31%"><span class="num">1</span></div>
+  <div class="box pg cur" style="left:28%;top:42%;width:44%;height:43%"><span class="num">2</span>${handles}</div>` : ''}</div>`;
+const viewbar = (gray = false, paper = true) => `<div class="viewbar"><div class="seg"><button class="${gray ? '' : 'on'}">Color</button><button class="${gray ? 'on' : ''}">Gray</button></div>
+  <div class="grow"></div><button class="hk ${paper ? 'on' : ''}">Paper white</button></div>`;
+const deckDoc = `<div class="under"><div class="deck"><span class="key">${i('ccw')}</span><span class="key">${i('cw')}</span><span class="gap"></span>
+  <span class="key danger">${i('trash')}</span></div><span class="key call add">${i('plus', 22)}</span></div>`;
+const phone = (inner, cls = '') => `<div class="phone ${cls}">${inner}</div>`;
+const fig = (inner, title, text, rec = false) =>
+  `<figure>${inner}<figcaption><b>${title}</b>${rec ? ' <span class="rec">My pick.</span>' : ''} ${text}</figcaption></figure>`;
+const empty = (extra = '') => `<div class="stage"><div class="big">${extra}<span class="button primary">Preview the glass</span></div></div>`;
+
+// ---- 0. Room ----
+document.getElementById('q0').innerHTML = [
+  fig(phone(bar({ doc: true, count: 2, theme: true, two: false }) + '<div class="viewbar" style="height:0;padding:0"></div>' + empty(), 'small-phone'),
+    'Now, plus the toggle', 'Five icons: the green tab is pushed off the edge.'),
+  fig(phone(bar({ doc: true, count: 2 }) + '<div class="viewbar" style="height:0;padding:0"></div>' + empty(), 'small-phone'),
+    'Fitted', 'The theme in Settings, the dpi under the count. Every width from 320 px fits.', true),
+].join('');
+
+// ---- 1. The switch ----
+document.getElementById('q1').innerHTML = [
+  fig(phone(bar({ doc: true, count: 0 }) + '<div class="viewbar" style="height:0;padding:0"></div>' + empty()),
+    '1A. A toggle in the top bar', 'File-text, beside Preview. Lit green while on; off, Preview means the holder. Fitted as in section 0.', true),
+  fig(phone(bar({ count: 0 }) + '<div class="viewbar"><div class="grow"></div></div>' +
+      `<div class="stage"><div class="menu" style="top:10px;right:auto;left:10px;position:absolute"><div>Holder</div><div class="on">Glass</div></div>
+      ${cap('Glass &#9662;')}<div class="big" style="margin-top:60px"><span class="button primary">Preview the glass</span></div></div>`),
+    '1B. The caption box switches', 'What the stage shows, Holder or Glass, is the switch: a tap on it picks the other (convention 1). Nothing new in the top bar; less plain to find.'),
+  fig(phone(bar({ count: 0 }) + '<div class="viewbar"><div class="grow"></div></div>' +
+      `<div class="stage"><div class="adjust" style="position:absolute;inset:auto 10px 10px;border-radius:14px">
+      <div class="t"><h3>Settings</h3></div><div class="r"><span>Frames found by themselves</span><button class="hk on">Auto</button></div>
+      <div class="r"><span>The flatbed, for pages</span><button class="hk on">Document</button></div></div></div>`),
+    '1C. A key in Settings', 'Beside Auto, the gear\'s other persistent key. Fits a switch made only when the mat goes in or out; two taps, and hidden while working.'),
+].join('');
+
+// ---- 2. The page ----
+document.getElementById('q2').innerHTML = [
+  fig(phone(bar({ doc: true }) + viewbar() + `<div class="stage doc">${cap('Glass')}${glass()}${deckDoc}</div>`),
+    'Two prints, two boxes', 'Box 2 chosen: its handles; Turn and trash act on it. The badge is its number (its name and its page in a PDF), not Include. + adds a 4x6-shaped box in the middle.'),
+  fig(phone(bar({ doc: true, busy: true }) + viewbar() + `<div class="stage doc"><div class="glass"><i class="hinge"></i><div class="live"><i class="print a"></i></div><i class="lampline"></i></div>
+      <div class="under" style="bottom:22px"><p class="say">Scanning the pages</p></div></div>`),
+    'Scanning', 'The film\'s live view, upright: the pass appears behind the lamp. Preview becomes Cancel and fills with progress, as now.'),
+  fig(phone(bar({ doc: true, count: 0 }) + '<div class="viewbar" style="height:0;padding:0"></div>' +
+      `<div class="stage doc"><div class="glass empty"><i class="hinge"></i></div><div class="under" style="bottom:45%"><span class="button primary">Preview the glass</span></div></div>`),
+    'The empty glass', 'Its outline and the hinge corner (where pages go), and Preview. Nothing else until there is something to box.'),
+].join('');
+
+// ---- 3. Scan and the stack ----
+const viewbarPdf = `<div class="viewbar"><div class="seg"><button class="on">Color</button><button>Gray</button></div>
+  <div class="grow"></div><button class="hk on">PDF</button><button class="hk on">Paper white</button></div>`;
+const stack = `<div class="stack"><i class="th p1"><b>1</b></i><i class="th p2"><b>2</b></i><i class="th p1"><b>3</b></i><span class="grow"></span>
+  <span class="key call">${i('doc', 18)} 3</span></div>`;
+const scanSheet = phone(bar({ doc: true, count: 1 }) + `<div class="over"><div class="sheet" style="height:100%">
+  <div class="head"><span class="ib plain">${i('x')}</span><h3>Scan 1 page</h3><span class="button primary">Scan</span></div>
+  <div class="card"><div class="sr"><span>DPI</span><div class="seg"><button>200</button><button>400</button><button class="on">600</button><button>1200</button></div></div>
+  <div class="sr"><span>File</span><div class="seg"><button>TIFF</button><button class="on">JPEG</button><button>Both</button></div></div></div>
+  <p class="dimp">About 25 MB a page.</p>
+  <h4>Folder</h4><div class="folder">~/Scans/letters</div>
+  <h4>Names</h4><div class="field"><span>letter</span><span class="n">4</span></div>
+  <p class="dimp">letter-4</p></div></div><div class="shade"></div>`, 'withsheet');
+const row = (n, name, first, last) => `<div class="li"><i class="th"></i><span>${name}</span>
+  <span class="ib ${first ? 'off' : ''}">${i('chev').replace('<path d="m6 9 6 6 6-6"/>', '<path d="m18 15-6-6-6 6"/>')}</span><span class="ib ${last ? 'off' : ''}">${i('chev')}</span>
+  <span class="ib danger">${i('x', 18)}</span></div>`;
+const pdfSheet = phone(bar({ doc: true, count: 1 }) + `<div class="over" style="top:96px"><div class="sheet" style="height:100%">
+  <div class="head"><span class="ib plain">${i('x')}</span><h3>PDF of 3 pages</h3><span class="button primary">Export</span></div>
+  <div class="lst">${row(1, 'letter-1', true, false)}${row(2, 'letter-2', false, false)}${row(3, 'letter-3', false, true)}</div>
+  <p class="dimp">About 6 MB.</p>
+  <h4>Folder</h4><div class="folder">~/Scans/letters</div>
+  <h4>Name</h4><div class="field"><span>letter</span><span class="n" style="flex:0 0 auto;background:none;color:var(--fg-dim)">.pdf</span></div></div></div><div class="shade"></div>`, 'withsheet');
+document.getElementById('q3').innerHTML = [
+  fig(phone(bar({ doc: true, count: 1 }) + viewbarPdf + `<div class="stage doc">${cap('Glass', 'letter-3.jpg')}${glass(false)}
+      <div class="box pg cur" style="left:calc(50% - 30%);top:120px;width:60%;height:52%">${handles}</div>${stack}${deckDoc}</div>`),
+    'The stack, three pages in', 'Page 4 on the glass. The stack shows what is waiting; its green key opens the PDF sheet. The caption still says what the last scan wrote.'),
+  fig(scanSheet, 'The Scan sheet', 'As in film, minus Output. Names keep counting (letter-4) across passes.'),
+  fig(pdfSheet, 'The PDF sheet', 'Up and down move a page; x takes it out of the stack (its picture stays on disk). Then the folder, the name, Export.'),
+].join('');
+</script>
+</body>
+</html>

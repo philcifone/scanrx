@@ -98,9 +98,10 @@ impl<W: Write> Write for Counted<W> {
     }
 }
 
-/// Write a PDF of `pages` (picture files, in order) to `out`, each page the
-/// picture's size at `dpi`. One page's picture is in memory at a time.
-pub fn write(out: impl Write, pages: &[&Path], dpi: u32) -> Result<()> {
+/// Write a PDF of `pages` (picture files, in order, each with the
+/// resolution it was scanned at) to `out`, each page the picture's size at
+/// its resolution. One page's picture is in memory at a time.
+pub fn write(out: impl Write, pages: &[(&Path, u32)]) -> Result<()> {
     if pages.is_empty() {
         bail!("No pages for the PDF.");
     }
@@ -121,7 +122,7 @@ pub fn write(out: impl Write, pages: &[&Path], dpi: u32) -> Result<()> {
         "2 0 obj\n<< /Type /Pages /Kids [{}] /Count {n} >>\nendobj\n",
         kids.join(" ")
     )?;
-    for (i, path) in pages.iter().enumerate() {
+    for (i, &(path, dpi)) in pages.iter().enumerate() {
         let pic = picture(path)?;
         // Points, 72 to the inch.
         let pt = |px: u32| px as f64 * 72.0 / dpi.max(1) as f64;
@@ -188,6 +189,37 @@ mod tests {
     }
 
     #[test]
+    fn pages_at_different_resolutions_keep_their_pixels_and_their_size() {
+        // The same 4x6 inch print, scanned fine and scanned coarse: a
+        // resolution never resamples a page, it only says how big its
+        // pixels are. Both pages come out 4x6 inches, each with every
+        // pixel it had.
+        let dir = tempfile::tempdir().unwrap();
+        let fine = dir.path().join("fine.jpg");
+        let coarse = dir.path().join("coarse.jpg");
+        image::RgbImage::from_pixel(1200, 1800, image::Rgb([90, 120, 200]))
+            .save(&fine)
+            .unwrap();
+        image::RgbImage::from_pixel(400, 600, image::Rgb([90, 120, 200]))
+            .save(&coarse)
+            .unwrap();
+        let mut out = Vec::new();
+        write(&mut out, &[(&fine, 300), (&coarse, 100)]).unwrap();
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(text.matches("/MediaBox [0 0 288.00 432.00]").count(), 2);
+        assert!(text.contains("/Width 1200 /Height 1800"));
+        assert!(text.contains("/Width 400 /Height 600"));
+        // A wrong resolution makes the wrong size, never a garbled page:
+        // the fine scan said to be 1200 dpi is a 1x1.5 inch page of the
+        // same 1200x1800 pixels.
+        let mut out = Vec::new();
+        write(&mut out, &[(&fine, 1200)]).unwrap();
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("/MediaBox [0 0 72.00 108.00]"));
+        assert!(text.contains("/Width 1200 /Height 1800"));
+    }
+
+    #[test]
     fn a_pdf_of_a_jpeg_and_a_tiff() {
         let dir = tempfile::tempdir().unwrap();
         let jpg = dir.path().join("a.jpg");
@@ -203,7 +235,7 @@ mod tests {
         .save(&tif)
         .unwrap();
         let mut out = Vec::new();
-        write(&mut out, &[&jpg, &tif], 300).unwrap();
+        write(&mut out, &[(&jpg, 300), (&tif, 300)]).unwrap();
         let text = String::from_utf8_lossy(&out);
         assert!(text.starts_with("%PDF-1.4"));
         assert!(text.contains("/Count 2"));
@@ -236,6 +268,6 @@ mod tests {
                 i + 1
             );
         }
-        assert!(write(&mut Vec::new(), &[], 300).is_err());
+        assert!(write(&mut Vec::new(), &[]).is_err());
     }
 }

@@ -35,14 +35,25 @@ screens.
 
 ## Settled by Phil's answers
 
-- **Document mode** is its name on screen. How to get to it (a place in the
-  top bar, or a Film | Document key on the Scanner page) is shown both ways
-  in the options round.
+- **Document mode** is its name on screen.
 - **Several boxes**, each its own picture, all in one pass. A new box is a
   4x6-shaped box in the middle of the glass; + adds another, trash removes
   one, handles move and resize it. No presets, no finding, no snapping.
-- **PDF too**, kept simple: the pages scanned go into one PDF on request.
+- **PDF too**, kept simple, as a stack: with the PDF key on, each page
+  scanned joins it; its key opens a sheet to order the pages and export.
 - **600 dpi** by default.
+- **A page opened from a file**, in Document mode, is a page, not a
+  negative: boxes over it, cut from the file as a scan cuts them, by
+  Export; no Adjust, no Include, no `.snrx`. A project always opens in
+  Film. Pictures record their dpi, and one that doesn't is asked for.
+
+## Options round
+
+`docs/options/documents/`. Picked: 1A, a file-text toggle beside Preview (built as a Film | Document pair, so the way back shows);
+the page as drawn (the caption box says Glass; Preview the glass on the
+empty stage); on phones the dpi under Scan's count, centered, and the
+theme in Settings; the stack as drawn, its numbers upright; stacked pages
+are written as pictures too. Built (SPEC 8, Document mode).
 
 ## Color
 

@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: the PDF strip, options</title>
+<style>
+/* Static mock for the PDF strip (slice 12). Not app code. Tokens and keys
+   as the app's (app.css, DocumentStage.svelte). Thumbnails in img/, which
+   git ignores. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #a89984;
+  --line: rgb(235 219 178 / 0.12); --fill: rgb(235 219 178 / 0.08); --fill-strong: rgb(235 219 178 / 0.16);
+  --accent: #b8bb26; --accent-fg: #1d2021; --red: #fb4934; --stage: #262626;
+  --key: #3c3836; --key-top: rgb(255 255 255 / .06); --key-edge: #1d2021; --deck: #32302f;
+  --ease: cubic-bezier(.22, .8, .3, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 Outfit, system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* ---- The page around the mocks ---- */
+header, .why { max-width: 1100px; padding: 0 16px; }
+header h1 { font: 1.6rem 'Young Serif'; margin: 18px 0 4px; }
+header p, .why { color: var(--fg-dim); font-size: .93rem; }
+.why b, header b { color: var(--fg); }
+.why ul { margin: 6px 0 0; padding-left: 18px; }
+section { border-top: 1px dashed var(--line); padding: 14px 0 26px; }
+section h2 { font: 1.25rem 'Young Serif'; margin: 0 0 4px; padding: 0 16px; }
+.row { display: flex; gap: 26px; flex-wrap: wrap; padding: 12px 16px 0; align-items: flex-start; }
+figure { margin: 0; display: grid; gap: 8px; width: 520px; max-width: 100%; }
+figure.narrow { width: 340px; }
+figcaption { font-size: .88rem; color: var(--fg-dim); }
+figcaption b { color: var(--fg); font-size: .95rem; }
+.rec { color: var(--accent); font-weight: 600; }
+
+/* ---- A slice of the stage: its bottom, the strip and the deck ---- */
+.stage { background: var(--stage); border-radius: 14px; padding: 14px 0 0; overflow: hidden; }
+.stage .glass { height: 120px; margin: 0 12px 12px; border-radius: 4px; background: linear-gradient(#efece4, #e2ddd0);
+  display: grid; place-items: center; color: #7c6f64; font-size: .8rem; position: relative; }
+.stage .glass .box { position: absolute; left: 22%; top: 14%; width: 40%; height: 72%; border: 2px solid var(--accent); border-radius: 2px; }
+
+/* The strip: a dark well the pages sit in (as the app's .stack). */
+.strip { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 6px; border-radius: 12px; min-height: 48px;
+  background: rgb(0 0 0 / .42); box-shadow: inset 0 2px 5px rgb(0 0 0 / .45), 0 1px 0 rgb(255 255 255 / .12); }
+.strip ol { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px 0 2px; list-style: none; overflow: hidden; }
+.strip li { position: relative; flex: none; }
+.strip li img { display: block; width: 26px; height: 34px; object-fit: cover; border-radius: 2px; background: #e9e6df; box-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+.strip .n { position: absolute; right: -4px; bottom: -4px; padding: 0 4px; border-radius: 6px; background: #1d2021; color: #ebdbb2;
+  font-size: .62rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.strip .hint { color: var(--fg-dim); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+
+/* A: the next page's place, a dashed page with a plus: where pages land. */
+.slot { flex: none; width: 26px; height: 34px; border-radius: 3px; border: 1.5px dashed rgb(235 219 178 / .38); color: var(--fg-dim);
+  display: grid; place-items: center; transition: border-color .15s, color .15s, background .15s; }
+.slot svg.i { width: 14px; height: 14px; }
+.slot:hover { border-color: var(--accent); color: var(--accent); background: rgb(184 187 38 / .08); }
+
+/* Soft keys (style B), as app.css's .key. */
+.key { display: grid; place-items: center; height: 36px; min-width: 40px; padding: 0 8px; border-radius: 9px; background: var(--key); color: var(--fg);
+  box-shadow: inset 0 1px 0 var(--key-top), 0 2px 0 var(--key-edge), 0 3px 6px rgb(0 0 0 / .14); flex: none; }
+.key:active { transform: translateY(2px); box-shadow: inset 0 1px 2px rgb(0 0 0 / .3); }
+.key.call { background: var(--accent); color: var(--accent-fg); box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 2px 0 #79740e, 0 3px 6px rgb(0 0 0 / .14); }
+.key.call[disabled] { opacity: .4; cursor: default; }
+.key.call.wide { padding: 0 14px; font-weight: 700; gap: 6px; display: flex; font-size: .9rem; }
+.under { display: flex; justify-content: center; gap: 10px; padding: 0 12px 14px; }
+.deck { background: var(--deck); box-shadow: inset 0 1px 0 var(--key-top), 0 6px 20px rgb(0 0 0 / .3); border-radius: 14px; padding: 7px; display: flex; gap: 6px; }
+.deck .key { color: var(--fg); }
+.deck .key.danger { color: var(--red); }
+
+/* ---- The Open dialog, in its pick-several mode ---- */
+.dialog { background: var(--card); border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 10px 40px rgb(0 0 0 / .45); overflow: hidden; }
+.dialog .head { display: flex; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.dialog .head h3 { font: 1.15rem 'Young Serif'; margin: 0; flex: 1; }
+.dialog .head .x { color: var(--accent); display: grid; place-items: center; width: 30px; height: 30px; }
+.crumbs { padding: 10px 16px 4px; font-size: .85rem; color: var(--accent); }
+.crumbs i { color: var(--fg-dim); font-style: normal; padding: 0 5px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; padding: 10px 16px 14px; }
+.tile { display: grid; gap: 4px; font-size: .74rem; text-align: center; color: var(--fg-dim); position: relative; }
+.tile .pic { position: relative; border-radius: 6px; overflow: hidden; outline: 2px solid transparent; outline-offset: 1px; transition: outline-color .12s; }
+.tile img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.tile .pick { position: absolute; right: 5px; top: 5px; min-width: 20px; height: 20px; border-radius: 10px; padding: 0 5px; font-size: .7rem; font-weight: 700;
+  display: grid; place-items: center; background: rgb(29 32 33 / .55); border: 1.5px solid rgb(235 219 178 / .7); color: transparent; }
+.tile.on .pic { outline-color: var(--accent); }
+.tile.on .pick { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.tile.on span { color: var(--fg); }
+.dialog .foot { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: .85rem; color: var(--fg-dim); }
+.dialog .foot .grow { flex: 1; }
+
+/* ---- The arrival ---- */
+/* Slide along: the new page comes in from the strip's far end and settles
+   in its place; its place opens as it comes, so the slot eases over by one
+   and nothing else moves. */
+.strip li.arrive-slide { animation: open .42s var(--ease) both; }
+.strip li.arrive-slide img, .strip li.arrive-slide .n { animation: slide .42s var(--ease) both; }
+@keyframes open { from { width: 0; margin-right: -8px; } to { width: 26px; margin-right: 0; } }
+@keyframes slide { from { transform: translateX(70px); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+/* Settle: the page appears in its place, dropping the last few pixels. */
+.strip li.arrive-settle { animation: open .3s var(--ease) both; }
+.strip li.arrive-settle img, .strip li.arrive-settle .n { animation: settle .38s var(--ease) both; }
+@keyframes settle { from { transform: translateY(-10px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .strip li[class^=arrive] , .strip li[class^=arrive] * { animation: none !important; } }
+.demo { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 12px 14px; }
+.demo button { font-size: .82rem; padding: 5px 10px; border-radius: 8px; background: var(--fill-strong); }
+.demo button:hover { background: rgb(235 219 178 / .24); }
+.seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 9px; margin: 0 16px; }
+.seg button { padding: 3px 12px; border-radius: 7px; min-height: 30px; font-size: .88rem; color: var(--fg-dim); }
+.seg button.on { background: #504945; color: var(--fg); font-weight: 600; }
+.tbl { margin: 10px 16px 0; border-collapse: collapse; font-size: .9rem; max-width: 1000px; }
+.tbl td, .tbl th { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tbl th { color: var(--fg-dim); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>The PDF strip</h1>
+  <p>The strip is the PDF being built. <b>PDF on</b> shows it, empty or not; pages you scan or export slide into it;
+  <b>+</b> adds pictures you already have, through Open, picked several at a time. Open in the top bar stays as it is: one page to box and cut.</p>
+</header>
+
+<!-- ======================================================== 1 -->
+<section>
+  <h2>1. PDF on, nothing in it yet</h2>
+  <p class="why">Where does <b>+</b> live? Both reuse what is there; they differ in what they say.</p>
+  <div class="row">
+    <figure>
+      <div class="stage">
+        <div class="glass"><span class="box"></span>the glass</div>
+        <div class="strip">
+          <ol><li><button class="slot" title="Add pictures you have"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></li>
+            <li class="hint">Pages you scan or export land here, or press + to add pictures</li></ol>
+          <button class="key call" disabled title="Make the PDF"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+        <div class="strip">
+          <ol><li><img src="img/page-1.jpg" alt=""><span class="n">1</span></li><li><img src="img/page-2.jpg" alt=""><span class="n">2</span></li>
+            <li><button class="slot" title="Add pictures you have"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></li></ol>
+          <button class="key call" title="Make the PDF"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+        <div class="under"><div class="deck"><span class="key"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span><span class="key"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></span></div></div>
+      </div>
+      <figcaption><b>A. The next page's place</b> <span class="rec">recommended</span><br>
+        A dashed page with a plus, just after the last page: it says <i>this is where the next one goes</i>, and pages you scan slide into it.
+        It moves along as the strip fills (when the strip is long it scrolls, and the place stays pinned at its end).
+        Costs no new key; a little less obvious than a key at first sight, which the empty line covers.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="stage">
+        <div class="glass"><span class="box"></span>the glass</div>
+        <div class="strip">
+          <ol><li class="hint">Pages you scan or export land here</li></ol>
+          <button class="key" title="Add pictures you have"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+          <button class="key call" disabled title="Make the PDF"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+        <div class="strip">
+          <ol><li><img src="img/page-1.jpg" alt=""><span class="n">1</span></li><li><img src="img/page-2.jpg" alt=""><span class="n">2</span></li></ol>
+          <button class="key" title="Add pictures you have"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+          <button class="key call" title="Make the PDF"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+        <div class="under"><div class="deck"><span class="key"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span><span class="key"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></span></div></div>
+      </div>
+      <figcaption><b>B. A key beside Make the PDF</b><br>
+        A soft key, always in the same place at the strip's end. Plain and findable; but two keys side by side at the end of the well,
+        and nothing marks where a page will land.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ======================================================== 2 -->
+<section>
+  <h2>2. + opens Open, picking several</h2>
+  <p class="why">The same Open dialog, the same folders and thumbnails. Tapping a picture ticks it instead of opening it, and the tick is
+    <b>its place in the PDF</b>, continuing the strip's count (two pages are in it, so the first pick is 3). Tap again to untick; the others close up.
+    PDFs and .snrx files are not listed here. Pictures go in whole, not cut; to cut one up, open it from the top bar instead.</p>
+  <div class="row">
+    <figure class="narrow">
+      <div class="dialog">
+        <div class="head"><h3>Add to the PDF</h3><button class="x" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+        <div class="crumbs">~<i>/</i>Pictures<i>/</i>filmscans<i>/</i>test</div>
+        <div class="tiles" id="picker">
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-3.jpg" alt=""><span class="pick"></span></span><span>page-3.jpg</span></button>
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-4.jpg" alt=""><span class="pick"></span></span><span>page-4.jpg</span></button>
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-5.jpg" alt=""><span class="pick"></span></span><span>page-5.jpg</span></button>
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-8.jpg" alt=""><span class="pick"></span></span><span>page-8.jpg</span></button>
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-9.jpg" alt=""><span class="pick"></span></span><span>page-9.jpg</span></button>
+          <button class="tile" data-n=""><span class="pic"><img src="img/page-1.jpg" alt=""><span class="pick"></span></span><span>page-1.jpg</span></button>
+        </div>
+        <div class="foot"><span class="grow" id="pickline">Tap pictures in the order they go.</span><button class="key call wide" id="addbtn" disabled>Add</button></div>
+      </div>
+      <figcaption>Try it: tap the pictures. Add then closes the dialog and they slide into the strip, in that order.</figcaption>
+    </figure>
+    <figure class="narrow">
+      <div class="stage" style="padding-top:0">
+        <div class="strip" id="strip2" style="margin-top:12px">
+          <ol><li><img src="img/page-1.jpg" alt=""><span class="n">1</span></li><li><img src="img/page-2.jpg" alt=""><span class="n">2</span></li>
+            <li><button class="slot"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></li></ol>
+          <button class="key call"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+      </div>
+      <figcaption>The strip it adds to. Each picture keeps its own resolution in the PDF; one that records none takes the Pages
+        DPI setting, and the PDF sheet says which.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ======================================================== 3 -->
+<section>
+  <h2>3. A page arriving</h2>
+  <p class="why">When a scan or export finishes, each new page eases into the strip, one after another. Nothing else moves but the
+    next page's place, which steps along by one as the page lands. About 0.4 s, eased out (fast, then settling), no bounce.
+    Off for anyone whose system asks for reduced motion.</p>
+  <div class="seg" role="radiogroup" id="motion">
+    <button class="on" data-m="slide">Slide along</button><button data-m="settle">Settle in place</button>
+  </div>
+  <div class="row">
+    <figure>
+      <div class="stage">
+        <div class="glass"><span class="box"></span>the glass</div>
+        <div class="strip" id="strip3">
+          <ol><li><img src="img/page-1.jpg" alt=""><span class="n">1</span></li>
+            <li><button class="slot"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></li></ol>
+          <button class="key call"><svg class="i" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+        </div>
+        <div class="demo"><button id="one">A page scanned</button><button id="two">Two pages scanned</button><button id="reset">Start over</button></div>
+      </div>
+      <figcaption><b>Slide along</b> <span class="rec">recommended</span>: the page travels in along the strip, as you described.
+        <b>Settle in place</b>: it appears where it belongs, dropping the last few pixels. Quieter; less sense of arriving.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ======================================================== 4 -->
+<section>
+  <h2>4. When the strip shows</h2>
+  <table class="tbl">
+    <tr><th>PDF key</th><th>Pages waiting</th><th>The strip</th></tr>
+    <tr><td>off</td><td>none</td><td>hidden, as now</td></tr>
+    <tr><td>on</td><td>none</td><td>shown, empty, with its line and +</td></tr>
+    <tr><td>on</td><td>some</td><td>shown; new pages slide in</td></tr>
+    <tr><td>off</td><td>some</td><td>shown, so the waiting pages are never out of sight; + still adds; new scans no longer join</td></tr>
+  </table>
+  <p class="why" style="margin-top:12px">On a phone the strip is the same, full width above the deck; the empty line shortens to
+    <b>Pages land here</b>.</p>
+</section>
+
+<script>
+  // Picking: numbers in the order tapped, continuing the strip's count.
+  const start = 2;
+  const order = [];
+  const picker = document.getElementById('picker');
+  const tiles = [...picker.querySelectorAll('.tile')];
+  const line = document.getElementById('pickline');
+  const add = document.getElementById('addbtn');
+  function drawPicks() {
+    tiles.forEach((t) => {
+      const i = order.indexOf(t);
+      t.classList.toggle('on', i >= 0);
+      t.querySelector('.pick').textContent = i >= 0 ? start + i + 1 : '';
+    });
+    add.disabled = !order.length;
+    add.textContent = order.length ? `Add ${order.length}` : 'Add';
+    line.textContent = order.length ? `${order.length} picked, pages ${start + 1} to ${start + order.length}` : 'Tap pictures in the order they go.';
+    if (order.length === 1) line.textContent = `1 picked, page ${start + 1}`;
+  }
+  tiles.forEach((t) => t.addEventListener('click', () => {
+    const i = order.indexOf(t);
+    i >= 0 ? order.splice(i, 1) : order.push(t);
+    drawPicks();
+  }));
+  add.addEventListener('click', () => {
+    const srcs = order.map((t) => t.querySelector('img').src);
+    order.length = 0; drawPicks();
+    arrive(document.getElementById('strip2'), srcs, 'slide');
+  });
+
+  // Arrivals: each page is put before the slot, one after another.
+  let motion = 'slide';
+  document.querySelectorAll('#motion button').forEach((b) => b.addEventListener('click', () => {
+    motion = b.dataset.m;
+    document.querySelectorAll('#motion button').forEach((o) => o.classList.toggle('on', o === b));
+  }));
+  function arrive(strip, srcs, how) {
+    const ol = strip.querySelector('ol');
+    srcs.forEach((src, k) => setTimeout(() => {
+      const slotLi = ol.querySelector('.slot').parentElement;
+      const n = ol.querySelectorAll('img').length + 1;
+      const li = document.createElement('li');
+      li.className = `arrive-${how}`;
+      li.innerHTML = `<img src="${src}" alt=""><span class="n">${n}</span>`;
+      ol.insertBefore(li, slotLi);
+    }, k * 260));
+  }
+  const pool = ['img/page-2.jpg', 'img/page-3.jpg', 'img/page-4.jpg', 'img/page-5.jpg', 'img/page-8.jpg', 'img/page-9.jpg'];
+  let next = 0;
+  const s3 = document.getElementById('strip3');
+  const take = () => pool[next++ % pool.length];
+  document.getElementById('one').onclick = () => arrive(s3, [take()], motion);
+  document.getElementById('two').onclick = () => arrive(s3, [take(), take()], motion);
+  document.getElementById('reset').onclick = () => {
+    s3.querySelectorAll('li').forEach((li, i) => { if (i > 0 && !li.querySelector('.slot')) li.remove(); });
+    next = 0;
+  };
+</script>
+</body>
+</html>

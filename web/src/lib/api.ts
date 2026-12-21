@@ -1,6 +1,6 @@
 // Calls to the ScanRx server. Each throws an Error carrying the server's
 // one-line message when a call fails.
-import type { Box, DocInfo, Format, HolderInfo, Listing, Output, Profile, ScanSettings, ScannerStatus, Settings, Used } from './types';
+import type { Box, DocInfo, Format, GlassInfo, HolderInfo, Listing, Output, Profile, ScanSettings, ScannerStatus, Settings, StackEntry, Used } from './types';
 import type { FilmFormat } from './formats';
 
 /** A part of a picture: left, top, width, height as shares of it. */
@@ -183,3 +183,75 @@ export interface ScanFrame extends Settings {
  *  name is bad or a file is already there. Poll scanner() for progress. */
 export const scan = (folder: string, output: Output, format: Format, frames: ScanFrame[]): Promise<unknown> =>
   post('/api/scan', { folder, output, format, frames });
+
+// ---- Pages on the flatbed (Document mode) -------------------------------
+
+/** Start a preview of the whole glass; poll scanner() for its progress. */
+export const flatbedPreview = (): Promise<unknown> => post('/api/flatbed/preview', {});
+
+/** The last glass preview; null before the first. */
+export const flatbed = async (): Promise<GlassInfo | null> => {
+  const r = await fetch('/api/flatbed');
+  if (r.status === 404) return null;
+  return (await check(r)).json();
+};
+
+/** The glass as its pages will come out: Paper white is measured in each
+ *  box, as the scan measures it. */
+export const flatbedRender = (tone: string, paper: boolean, boxes: Area[], signal?: AbortSignal): Promise<Blob> =>
+  post('/api/flatbed/render', { tone, paper, boxes: boxes.map(areaOf) }, signal).then((r) => r.blob());
+
+/** One page for Scan: its name, its box on the glass, its quarter turns. */
+export interface PageItem {
+  name: string;
+  area: Area;
+  turns: number;
+}
+
+/** Scan the pages in one pass, each written as a picture (and with
+ *  `stack`, joining the stack); rejects before the lamp moves when a name
+ *  is bad or a file is there. Poll scanner() for progress. */
+export const flatbedScan = (job: {
+  folder: string;
+  format: Format;
+  dpi: number;
+  tone: string;
+  paper: boolean;
+  stack: boolean;
+  pages: PageItem[];
+}): Promise<unknown> => post('/api/flatbed/scan', job);
+
+/** A file opened as a page (Document mode), as its pages will come out,
+ *  as flatbedRender does the glass. */
+export const pageRender = (id: number, tone: string, paper: boolean, boxes: Area[], signal?: AbortSignal): Promise<Blob> =>
+  post(`/api/docs/${id}/page-render`, { tone, paper, boxes: boxes.map(areaOf) }, signal).then((r) => r.blob());
+
+/** Cut the pages from a file opened as a page and write them as a scan
+ *  writes pages (with `stack`, each joins the stack): the files written.
+ *  `dpi` is used only when the file doesn't say its own. */
+export const exportPages = (
+  id: number,
+  job: { folder: string; format: Format; dpi: number; tone: string; paper: boolean; stack: boolean; pages: PageItem[] },
+): Promise<string[]> =>
+  post(`/api/docs/${id}/pages`, job)
+    .then((r) => r.json())
+    .then((w: { files: string[] }) => w.files);
+
+/** The pages waiting for a PDF, in order. */
+export const stack = (): Promise<StackEntry[]> => fetch('/api/stack').then(check).then((r) => r.json());
+
+/** Reorder the stack; a page left out leaves it (its picture stays). */
+export const setStack = (paths: string[]): Promise<StackEntry[]> =>
+  fetch('/api/stack', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ paths }) })
+    .then(check)
+    .then((r) => r.json());
+
+/** Add pictures already on disk to the stack's end, whole, in order (SPEC
+ *  9): the stack after. Rejects, adding none, if one can't go in. */
+export const addToStack = (paths: string[]): Promise<StackEntry[]> => post('/api/stack', { paths }).then((r) => r.json());
+
+/** The stack as one PDF, NAME.pdf in the folder; the stack empties. */
+export const stackPdf = (folder: string, name: string): Promise<string> =>
+  post('/api/stack/pdf', { folder, name })
+    .then((r) => r.json())
+    .then((m: { file: string }) => m.file);

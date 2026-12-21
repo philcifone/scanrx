@@ -45,6 +45,21 @@ pub struct Settings {
     /// Find frames by themselves, after a preview and as a file opens;
     /// off, the holder starts with no boxes and a file opens whole.
     pub auto_find: bool,
+    /// Document mode (SPEC 4.2): the scanner's page shows the flatbed's
+    /// glass, not the film holder.
+    pub document: bool,
+    /// A page's tone: "color" or "gray".
+    pub page_tone: String,
+    /// Paper white: each page balanced to its own paper.
+    pub page_paper: bool,
+    /// A page's resolution, one of the profile's page resolutions.
+    pub page_dpi: u32,
+    /// What a page is written as: "tiff", "jpeg" or "both".
+    pub page_format: String,
+    /// A page's name before its number: letter, as letter-3.
+    pub page_prefix: String,
+    /// The number the next page takes.
+    pub page_next: u32,
 }
 
 impl Default for Settings {
@@ -63,6 +78,15 @@ impl Default for Settings {
             frames: "1-5".into(),
             next_strip: 1,
             auto_find: true,
+            document: false,
+            page_tone: "color".into(),
+            page_paper: false,
+            page_dpi: crate::profile::ACTIVE.page_default_dpi,
+            // JPEG: a page is to read and share, and goes into a PDF as
+            // it is.
+            page_format: "jpeg".into(),
+            page_prefix: "page".into(),
+            page_next: 1,
         }
     }
 }
@@ -97,6 +121,20 @@ impl Settings {
         range(&self.strips).map_err(|e| anyhow::anyhow!("strips: {e}"))?;
         range(&self.frames).map_err(|e| anyhow::anyhow!("frames: {e}"))?;
         crate::export::check_name(&self.prefix, true)?;
+        if !["color", "gray"].contains(&self.page_tone.as_str()) {
+            bail!("page_tone must be color or gray");
+        }
+        let page_dpis = crate::profile::ACTIVE.page_dpis;
+        if !page_dpis.contains(&self.page_dpi) {
+            bail!("page_dpi must be one of {page_dpis:?}");
+        }
+        if !["tiff", "jpeg", "both"].contains(&self.page_format.as_str()) {
+            bail!("page_format must be tiff, jpeg or both");
+        }
+        crate::export::check_name(&self.page_prefix, true)?;
+        if self.page_next == 0 {
+            bail!("page numbers start at 1");
+        }
         Ok(())
     }
 }
@@ -236,5 +274,44 @@ mod tests {
                 })
                 .is_err()
         );
+        // Document mode's: the page's resolutions, tones and files only,
+        // and page numbers from 1.
+        let bad = [
+            Settings {
+                page_dpi: 300,
+                ..Default::default()
+            },
+            Settings {
+                page_tone: "sepia".into(),
+                ..Default::default()
+            },
+            Settings {
+                page_format: "png".into(),
+                ..Default::default()
+            },
+            Settings {
+                page_next: 0,
+                ..Default::default()
+            },
+            Settings {
+                page_prefix: "a/b".into(),
+                ..Default::default()
+            },
+        ];
+        for s in bad {
+            assert!(store.save(s).is_err());
+        }
+        let ok = store
+            .save(Settings {
+                document: true,
+                page_tone: "gray".into(),
+                page_dpi: 1200,
+                page_next: 7,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(ok.document);
+        // Read back from the file.
+        assert_eq!(Store::open(tmp.path()).unwrap().current.grab().page_next, 7);
     }
 }

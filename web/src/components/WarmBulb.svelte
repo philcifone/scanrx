@@ -1,7 +1,8 @@
-<!-- The lamp warming up, as a light bulb (SPEC 8): a soft yellow glow
-     behind it breathes in and out, and grows brighter as the warm-up goes
-     on, from faint to full over about the time the V600 takes. Pointing at
-     it (or a tap) makes it flare for a moment. -->
+<!-- The lamp warming up, as a light bulb (SPEC 8): the bulb's glass fills
+     with solid yellow and pulses, no glow around it. The pulse's low point
+     rises as the warm-up goes on, so the bulb is fuller by the time the
+     V600 is ready. Pointing at it (or a tap) makes it pulse quickly for a
+     moment. -->
 <script lang="ts">
   import { Lightbulb } from '@lucide/svelte';
   import { onMount } from 'svelte';
@@ -10,7 +11,7 @@
     size = 40,
     seconds = 25,
   }: {
-    /** The bulb's size in pixels; the glow is about twice that. */
+    /** The bulb's size in pixels. */
     size?: number;
     /** About how long the warm-up takes. */
     seconds?: number;
@@ -35,63 +36,43 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<span class="bulb" class:flare style:--size="{size}px" style:--warmth={warmth} onpointerenter={poke} onpointerdown={poke} aria-hidden="true">
-  <i class="glow"></i>
-  <Lightbulb size={size} strokeWidth={1.75} />
+<span class="bulb" class:flare style:--warmth={warmth} onpointerenter={poke} onpointerdown={poke} aria-hidden="true">
+  <Lightbulb {size} strokeWidth={1.75} />
 </span>
 
 <style>
   .bulb {
-    position: relative;
     display: inline-grid;
     place-items: center;
-    width: var(--size);
-    height: var(--size);
-    /* The bulb itself warms from the text color to the lamp's yellow. */
-    color: color-mix(in srgb, var(--label-yellow) calc(40% + var(--warmth) * 60%), currentColor);
     flex: none;
+    color: var(--label-yellow);
+    /* The pulse's low point: a quarter full at first, most of the way by
+       the end of the warm-up. */
+    --low: calc(0.25 + var(--warmth) * 0.45);
   }
+  /* The glass: Lucide's bulb outline is an open path, and a fill closes it
+     across the base, so filling the icon fills just the glass. */
   .bulb :global(svg) {
-    position: relative;
-    transition: filter 0.3s;
+    fill: var(--label-yellow);
+    fill-opacity: var(--low);
+    animation: pulse 1.6s ease-in-out infinite;
   }
-  /* The glow: a soft yellow disc behind the bulb, breathing. Its strength
-     rises with the warmth; the breath rides on top. */
-  .glow {
-    position: absolute;
-    inset: -50%;
-    border-radius: 50%;
-    background: radial-gradient(
-      circle,
-      rgb(250 189 47 / 0.65) 0%,
-      rgb(250 189 47 / 0.28) 35%,
-      rgb(250 189 47 / 0) 70%
-    );
-    opacity: calc(0.5 + var(--warmth) * 0.5);
-    animation: breathe 2.4s ease-in-out infinite;
-    transition: opacity 0.4s;
-  }
-  @keyframes breathe {
+  @keyframes pulse {
     0%,
     100% {
-      transform: scale(0.8);
-      filter: brightness(0.7);
+      fill-opacity: var(--low);
     }
     50% {
-      transform: scale(1.1);
-      filter: brightness(1.15);
+      fill-opacity: 1;
     }
   }
-  .flare .glow {
-    opacity: 1;
-    animation-duration: 0.7s;
-  }
   .flare :global(svg) {
-    filter: drop-shadow(0 0 6px rgb(250 189 47 / 0.9));
+    animation-duration: 0.35s;
   }
   @media (prefers-reduced-motion: reduce) {
-    .glow {
+    .bulb :global(svg) {
       animation: none;
+      fill-opacity: 0.8;
     }
   }
 </style>

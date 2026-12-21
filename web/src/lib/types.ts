@@ -30,6 +30,8 @@ export interface DocInfo {
   project: { conversion: Conversion; dpi: number | null } | null;
   /** How the file stores light (Source), when it says. */
   source: number | null;
+  /** Its resolution, when the file says (a page's size in a PDF). */
+  dpi: number | null;
 }
 
 export type RGB = [number, number, number];
@@ -106,6 +108,31 @@ export interface Profile {
   preview_dpi: number;
   /** The film area, landscape: width, height. */
   film_area_mm: [number, number];
+  /** The flatbed's glass, portrait: width, height. */
+  flatbed_mm: [number, number];
+  /** A page's resolutions, and the default. */
+  page_dpis: number[];
+  page_default_dpi: number;
+}
+
+/** The last preview of the flatbed's glass (GET /api/flatbed). */
+export interface GlassInfo {
+  serial: number;
+  width: number;
+  height: number;
+  dpi: number;
+  /** The glass it covers: width, height. */
+  mm: [number, number];
+}
+
+/** A page waiting in the stack for a PDF (GET /api/stack). */
+export interface StackEntry {
+  /** The picture, as browse gives paths. */
+  path: string;
+  name: string;
+  dpi: number;
+  /** Its size on disk. */
+  bytes: number;
 }
 
 export interface ScannerStatus {
@@ -120,6 +147,8 @@ export interface ScannerStatus {
   files: string[];
   error: string | null;
   holder: number | null;
+  /** The glass preview's serial, if any. */
+  flatbed: number | null;
 }
 
 /** settings.toml (settings.rs): what the hardware keys set. */
@@ -144,6 +173,17 @@ export interface ScanSettings {
   next_strip: number;
   /** Find frames by themselves, after a preview and as a file opens. */
   auto_find: boolean;
+  /** Document mode: the scanner's page shows the flatbed's glass. */
+  document: boolean;
+  page_tone: 'color' | 'gray';
+  /** Paper white: each page balanced to its own paper. */
+  page_paper: boolean;
+  page_dpi: number;
+  page_format: Format;
+  /** A page's name before its number. */
+  page_prefix: string;
+  /** The number the next page takes. */
+  page_next: number;
 }
 
 export type Output = 'project' | 'picture' | 'both';

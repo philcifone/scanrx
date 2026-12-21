@@ -8,6 +8,12 @@
 //! is; unless Paper white is asked for, which balances to the page's own
 //! paper, measured on the preview ([`Glass::white`]). There is no project for a page: with no negative to convert again,
 //! the picture is the whole result.
+//!
+//! A page opened from a file (a scan made earlier, a page of prints kept
+//! whole) is handled as a glass too ([`Glass::of_doc`]): its preview made
+//! linear, with a color recipe that changes nothing, so the same boxes,
+//! Paper white and Gray work on it, and its boxes are cut from the file at
+//! full size ([`Station::export_pages`]).
 
 use crate::sync::Grab;
 use std::path::PathBuf;
@@ -36,10 +42,14 @@ pub enum Tone {
 
 /// The last preview of the glass: the whole flatbed at the profile's
 /// preview resolution, upright as the glass lies (its top is the end the
-/// lamp starts from, by the hinge).
+/// lamp starts from, by the hinge). Or a page opened from a file, its
+/// preview, as a glass of its own ([`Glass::of_doc`]).
 pub struct Glass {
-    /// RGB, 16 bits, raw (linear, identity matrix).
+    /// RGB, 16 bits, linear: raw for the scanner (identity matrix).
     pub rgb: Vec<u16>,
+    /// How its pixels become a page's color: the profile's for the
+    /// scanner, [`PageColor::PICTURE`] for a file.
+    pub color: PageColor,
     pub width: usize,
     pub height: usize,
     pub dpi: u32,
@@ -74,29 +84,71 @@ impl Glass {
         })
     }
 
-    /// The white each channel is scaled from, as linear light after the
-    /// matrix: the profile's, the same for all three; or, with `paper`,
-    /// the paper of the page in `area`, measured here so the scan comes
-    /// out as the preview showed it.
-    pub fn white(&self, color: &PageColor, paper: bool, area: Option<&Area>) -> Result<[f64; 3]> {
-        if !paper {
-            return Ok([color.white; 3]);
+    /// A page opened from a file, as a glass: its preview (the file's
+    /// samples, encoded as `doc.source` says) made linear.
+    pub fn of_doc(doc: &crate::docs::Doc) -> Glass {
+        let mut rgb = doc.rgb.clone();
+        to_linear(&mut rgb, doc.source);
+        Glass {
+            rgb,
+            color: PageColor::PICTURE,
+            width: doc.pw,
+            height: doc.ph,
+            dpi: doc.dpi.unwrap_or(ACTIVE.page_default_dpi),
+            serial: 0,
         }
-        let (rgb, _, _) = self.cut(area)?;
-        Ok(paper_white(&rgb, color))
     }
 
-    /// The preview as the page will come out, or the box `area` of it: a
-    /// JPEG, 2000 px on its long side at most.
-    pub fn image(&self, tone: Tone, paper: bool, area: Option<&Area>) -> Result<Vec<u8>> {
-        let color = &ACTIVE.page_color;
-        let white = self.white(color, paper, area)?;
-        let (mut rgb, w, h) = self.cut(area)?;
-        develop(&mut rgb, color, white, tone);
+    /// The white each channel is scaled from, as linear light after the
+    /// matrix: the recipe's, the same for all three; or, with `paper`,
+    /// the paper of the page in `area`, measured here so the scan comes
+    /// out as the preview showed it.
+    pub fn white(&self, paper: bool, area: Option<&Area>) -> Result<[f64; 3]> {
+        if !paper {
+            return Ok([self.color.white; 3]);
+        }
+        let (rgb, _, _) = self.cut(area)?;
+        Ok(paper_white(&rgb, &self.color))
+    }
+
+    /// The glass as its pages will come out: a JPEG, 2000 px on its long
+    /// side at most. With `paper`, each box of `boxes` is balanced to its
+    /// own paper, as the scan balances it; the rest of the glass, and
+    /// everything without `paper`, has the recipe's white.
+    pub fn image(&self, tone: Tone, paper: bool, boxes: &[Area]) -> Result<Vec<u8>> {
+        let color = &self.color;
+        let mut rgb = self.rgb.clone();
+        develop(&mut rgb, color, [color.white; 3], tone);
+        if paper {
+            for a in boxes {
+                let Some([x0, y0, w, _]) = self.pixels(a) else {
+                    continue;
+                };
+                let (mut cut, _, h) = self.cut(Some(a))?;
+                let white = paper_white(&cut, color);
+                develop(&mut cut, color, white, tone);
+                for y in 0..h {
+                    let at = ((y0 + y) * self.width + x0) * 3;
+                    rgb[at..at + w * 3].copy_from_slice(&cut[y * w * 3..(y + 1) * w * 3]);
+                }
+            }
+        }
         let img = DynamicImage::ImageRgb16(
-            image::ImageBuffer::from_raw(w as u32, h as u32, rgb).expect("sized"),
+            image::ImageBuffer::from_raw(self.width as u32, self.height as u32, rgb)
+                .expect("sized"),
         );
         crate::docs::jpeg(&img.thumbnail(2000, 2000))
+    }
+
+    /// Where `a` is in the preview, in pixels (left, top, width, height),
+    /// as `docs::crop` cuts it; None when too small to cut.
+    fn pixels(&self, a: &Area) -> Option<[usize; 4]> {
+        let (w, h) = (self.width as f64, self.height as f64);
+        let x0 = (a.x.clamp(0.0, 1.0) * w) as usize;
+        let y0 = (a.y.clamp(0.0, 1.0) * h) as usize;
+        let x1 = ((a.x + a.w).clamp(0.0, 1.0) * w) as usize;
+        let y1 = ((a.y + a.h).clamp(0.0, 1.0) * h) as usize;
+        (x1 > x0 + 8 && y1 > y0 + 8).then_some([x0, y0, x1 - x0, y1 - y0])
     }
 }
 
@@ -163,6 +215,34 @@ pub fn develop(rgb: &mut [u16], color: &PageColor, white: [f64; 3], tone: Tone) 
     }
 }
 
+/// A file's samples to linear light, in place, as `source` says they are
+/// encoded (source.rs): 1.0 is linear already, 1.8 a plain power, and 2.2
+/// or not saying is taken for sRGB, as every page ScanRx writes is.
+fn to_linear(rgb: &mut [u16], source: Option<f64>) {
+    let gamma = source.unwrap_or(2.2);
+    if (gamma - 1.0).abs() < 0.05 {
+        return;
+    }
+    let table: Vec<u16> = (0..65536u32)
+        .map(|i| {
+            let s = i as f64 / 65535.0;
+            let l = if (gamma - 2.2).abs() < 0.05 {
+                if s <= 0.040_45 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            } else {
+                s.powf(gamma)
+            };
+            (l * 65535.0).round() as u16
+        })
+        .collect();
+    for v in rgb.iter_mut() {
+        *v = table[*v as usize];
+    }
+}
+
 /// Linear light (as a 16-bit index) to an sRGB-encoded 16-bit sample.
 fn srgb16() -> &'static [u16] {
     static TABLE: OnceLock<Vec<u16>> = OnceLock::new();
@@ -190,7 +270,17 @@ pub struct PageJob {
     pub tone: Tone,
     /// Balance each page to its own paper rather than the profile's white.
     pub paper: bool,
+    /// Each page also joins the stack, for a PDF.
+    pub stack: bool,
     pub pages: Vec<Page>,
+}
+
+/// A page waiting in the stack: its picture, and the resolution it was
+/// scanned at (its size in the PDF).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StackPage {
+    pub path: PathBuf,
+    pub dpi: u32,
 }
 
 /// One page of a scan: a print, a document, a box on the glass.
@@ -229,6 +319,7 @@ impl Station {
         let serial = self.flatbed.grab().as_ref().map_or(1, |g| g.serial + 1);
         *self.flatbed.grab() = Some(Arc::new(Glass {
             rgb: std::mem::take(&mut gather.rgb),
+            color: ACTIVE.page_color,
             width: gather.width,
             height: gather.height,
             dpi: req.dpi,
@@ -291,11 +382,11 @@ impl Station {
     fn scan_pages_inner(&self, job: PageJob) -> Result<()> {
         let (glass, rects) = self.pages_mm(&job)?;
         // Each page's white as the preview showed it, before the lamp moves.
-        let color = &ACTIVE.page_color;
+        let color = &glass.color;
         let whites = job
             .pages
             .iter()
-            .map(|p| glass.white(color, job.paper, Some(&p.area)))
+            .map(|p| glass.white(job.paper, Some(&p.area)))
             .collect::<Result<Vec<_>>>()?;
         // One pass over all the boxes, with a millimeter to spare.
         let area = crate::holder::union_mm(&rects, 1.0, glass.size_mm());
@@ -319,22 +410,82 @@ impl Station {
             }
             let (mut rgb, w, h) = gather.piece(area, rects[i])?;
             develop(&mut rgb, color, whites[i], job.tone);
-            let img = DynamicImage::ImageRgb16(
-                image::ImageBuffer::from_raw(w as u32, h as u32, rgb).expect("sized"),
-            );
-            let img = crate::docs::orient(img, page.turns, false);
-            // Gray as one channel: a third of the size, and read as gray.
-            let img = match job.tone {
-                Tone::Color => img,
-                Tone::Gray => DynamicImage::ImageLuma16(img.to_luma16()),
-            };
-            for f in Output::Picture.files(&page.name, job.format).pictures {
-                export::write_picture(&job.folder.join(&f), &img)?;
-                self.status.grab().files.push(f);
-            }
+            self.write_page(&job, page, w, h, rgb, &mut |f| {
+                self.status.grab().files.push(f.to_string())
+            })?;
             self.status.grab().progress = (i + 1) as f64 / n as f64;
         }
         Ok(())
+    }
+
+    /// Write one page, its pixels made into its color already: turned,
+    /// gray as one channel, each picture saying its resolution; and with
+    /// `job.stack`, onto the stack. `done` hears each file written.
+    fn write_page(
+        &self,
+        job: &PageJob,
+        page: &Page,
+        w: usize,
+        h: usize,
+        rgb: Vec<u16>,
+        done: &mut dyn FnMut(&str),
+    ) -> Result<()> {
+        let img = DynamicImage::ImageRgb16(
+            image::ImageBuffer::from_raw(w as u32, h as u32, rgb).expect("sized"),
+        );
+        let img = crate::docs::orient(img, page.turns, false);
+        // Gray as one channel: a third of the size, and read as gray.
+        let img = match job.tone {
+            Tone::Color => img,
+            Tone::Gray => DynamicImage::ImageLuma16(img.to_luma16()),
+        };
+        let files = Output::Picture.files(&page.name, job.format).pictures;
+        for f in &files {
+            export::write_picture(&job.folder.join(f), &img, Some(job.dpi))?;
+            done(f);
+        }
+        // The stack takes the JPEG when there is one: it goes into the
+        // PDF as it is.
+        if job.stack
+            && let Some(f) = files.iter().find(|f| f.ends_with(".jpg")).or(files.first())
+        {
+            self.stack.grab().push(StackPage {
+                path: job.folder.join(f),
+                dpi: job.dpi,
+            });
+        }
+        Ok(())
+    }
+
+    /// Cut `job`'s pages from a file opened as a page (SPEC 4.2) and write
+    /// them as a scan's are; their names. Each page's white is measured on
+    /// the file's preview, as the glass's is, and its pixels cut from the
+    /// file read again at full size. Slow for a big file: run it on a
+    /// blocking thread.
+    pub fn export_pages(&self, doc: &crate::docs::Doc, job: &PageJob) -> Result<Vec<String>> {
+        if doc.project.is_some() {
+            bail!("A project is film: open it with Film.");
+        }
+        if job.pages.is_empty() {
+            bail!("No pages to export.");
+        }
+        let glass = Glass::of_doc(doc);
+        let whites = job
+            .pages
+            .iter()
+            .map(|p| glass.white(job.paper, Some(&p.area)))
+            .collect::<Result<Vec<_>>>()?;
+        let full = crate::docs::full_picture(doc)?;
+        let (fw, fh) = (full.width() as usize, full.height() as usize);
+        let mut written = Vec::new();
+        for (page, white) in job.pages.iter().zip(whites) {
+            let (mut rgb, w, h) = crate::docs::crop(full.as_raw(), fw, fh, &page.area)
+                .context("A box is too small to export.")?;
+            to_linear(&mut rgb, doc.source);
+            develop(&mut rgb, &PageColor::PICTURE, white, job.tone);
+            self.write_page(job, page, w, h, rgb, &mut |f| written.push(f.to_string()))?;
+        }
+        Ok(written)
     }
 }
 
@@ -433,6 +584,7 @@ mod tests {
             dpi: 400,
             tone: Tone::Color,
             paper: false,
+            stack: false,
             pages: vec![Page {
                 name: name.into(),
                 area,
@@ -451,7 +603,7 @@ mod tests {
         assert!(glass.height > glass.width);
         assert_eq!(status.live, Some([glass.width, glass.height]));
         assert_eq!(
-            &glass.image(Tone::Color, false, None).unwrap()[..2],
+            &glass.image(Tone::Color, true, &[area]).unwrap()[..2],
             &[0xff, 0xd8]
         );
 
@@ -525,6 +677,7 @@ mod tests {
             dpi: 200,
             tone: Tone::Color,
             paper: false,
+            stack: true,
             pages: vec![page("dark", 0.5, 0.35), page("light", 0.1, 0.8)],
         });
         let status = st.status.grab().clone();
@@ -540,6 +693,21 @@ mod tests {
         };
         assert!(mean("dark.tif") < 30000.0);
         assert!(mean("light.tif") > 65000.0);
+        // Both joined the stack, in order, with their resolution.
+        let stack = st.stack.grab().clone();
+        assert_eq!(
+            stack,
+            [
+                StackPage {
+                    path: dir.path().join("dark.tif"),
+                    dpi: 200
+                },
+                StackPage {
+                    path: dir.path().join("light.tif"),
+                    dpi: 200
+                },
+            ]
+        );
         // The spool is gone once written.
         assert_eq!(std::fs::read_dir(spool.path()).unwrap().count(), 0);
     }
@@ -562,10 +730,122 @@ mod tests {
         assert!(fixed[0] > fixed[2] && fixed[2] < 60000, "{fixed:?}");
     }
 
+    /// A cream page saved as a picture (8-bit sRGB, as a JPEG is), with a
+    /// dark block of print in its top half.
+    fn cream_page(path: &std::path::Path) {
+        let img = image::RgbImage::from_fn(200, 300, |x, y| {
+            if (20..180).contains(&x) && (20..120).contains(&y) {
+                image::Rgb([40, 40, 40])
+            } else {
+                image::Rgb([235, 222, 196])
+            }
+        });
+        img.save(path).unwrap();
+    }
+
+    #[test]
+    fn a_page_opened_from_a_file_is_cut_like_a_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("sheet.png");
+        cream_page(&src);
+        let doc = crate::docs::read(&src).unwrap();
+        let st = Station::new(Box::new(Bed));
+        let job = |name: &str, tone, paper, turns| PageJob {
+            folder: dir.path().to_path_buf(),
+            format: Format::Tiff,
+            dpi: 300,
+            tone,
+            paper,
+            stack: true,
+            pages: vec![Page {
+                name: name.into(),
+                // The bottom half: paper only.
+                area: Area {
+                    x: 0.0,
+                    y: 0.5,
+                    w: 1.0,
+                    h: 0.5,
+                },
+                turns,
+            }],
+        };
+        // As it is: the paper keeps its cream, at the file's full size.
+        let files = st
+            .export_pages(&doc, &job("as-is", Tone::Color, false, 0))
+            .unwrap();
+        assert_eq!(files, ["as-is.tif"]);
+        let out = image::open(dir.path().join("as-is.tif"))
+            .unwrap()
+            .to_rgb16();
+        assert_eq!(out.dimensions(), (200, 150));
+        let [r, _, b] = out.get_pixel(100, 100).0;
+        assert!(r > b + 5000 && r < 62000, "cream stays cream: {r} {b}");
+        // Paper white: the paper comes out white; turned, gray, one channel.
+        st.export_pages(&doc, &job("white", Tone::Gray, true, 1))
+            .unwrap();
+        let out = image::open(dir.path().join("white.tif")).unwrap();
+        assert_eq!(out.color(), image::ColorType::L16);
+        assert_eq!((out.width(), out.height()), (150, 200));
+        assert!(out.to_luma16().get_pixel(75, 100).0[0] > 64000);
+        // Each says its resolution, and joined the stack.
+        assert_eq!(
+            crate::docs::dpi_of(&dir.path().join("white.tif")),
+            Some(300)
+        );
+        assert_eq!(st.stack.grab().len(), 2);
+        // Never over a file.
+        assert!(
+            st.export_pages(&doc, &job("white", Tone::Gray, true, 1))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_resolution_only_labels_an_exported_page() {
+        // A file that says no resolution, exported once said to be 100 dpi
+        // and once 1200: the same pixels both times, only the label differs.
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("sheet.png");
+        cream_page(&src);
+        let doc = crate::docs::read(&src).unwrap();
+        assert_eq!(doc.dpi, None);
+        let st = Station::new(Box::new(Bed));
+        let job = |name: &str, dpi| PageJob {
+            folder: dir.path().to_path_buf(),
+            format: Format::Tiff,
+            dpi,
+            tone: Tone::Color,
+            paper: false,
+            stack: false,
+            pages: vec![Page {
+                name: name.into(),
+                area: Area {
+                    x: 0.1,
+                    y: 0.1,
+                    w: 0.8,
+                    h: 0.8,
+                },
+                turns: 0,
+            }],
+        };
+        st.export_pages(&doc, &job("low", 100)).unwrap();
+        st.export_pages(&doc, &job("high", 1200)).unwrap();
+        let low = image::open(dir.path().join("low.tif")).unwrap().to_rgb16();
+        let high = image::open(dir.path().join("high.tif")).unwrap().to_rgb16();
+        assert_eq!(low.dimensions(), high.dimensions());
+        assert!(low.as_raw() == high.as_raw(), "the same pixels");
+        assert_eq!(crate::docs::dpi_of(&dir.path().join("low.tif")), Some(100));
+        assert_eq!(
+            crate::docs::dpi_of(&dir.path().join("high.tif")),
+            Some(1200)
+        );
+    }
+
     #[test]
     fn a_box_maps_to_mm_on_the_glass() {
         let glass = Glass {
             rgb: vec![0; 200 * 400 * 3],
+            color: ACTIVE.page_color,
             width: 200,
             height: 400,
             dpi: 200,

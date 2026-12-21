@@ -14,7 +14,7 @@
      frame's settings with every render, so it keeps only the pictures.
      Every change to boxes and settings can be undone. -->
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Crop, Redo2, Save, Trash2, Undo2 } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, Crop, FileText, Film, FolderOpen, Redo2, Save, Trash2, Undo2 } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import Adjust from './components/Adjust.svelte';
   import AskDialog from './components/AskDialog.svelte';
@@ -26,6 +26,8 @@
   import SaveDialog from './components/SaveDialog.svelte';
   import ScanSheet from './components/ScanSheet.svelte';
   import ExportSheet, { type ExportFile } from './components/ExportSheet.svelte';
+  import DocumentStage from './components/DocumentStage.svelte';
+  import PreviewKey from './components/PreviewKey.svelte';
   import OpenDialog from './components/OpenDialog.svelte';
   import TopBar from './components/TopBar.svelte';
   import * as api from './lib/api';
@@ -565,6 +567,64 @@
   /** The scanner profile (model, resolutions), once fetched. */
   let profile = $state<Profile | null>(null);
 
+  // ---- Document mode (SPEC 4.2) ------------------------------------------------
+  //
+  // The scanner's page shows the flatbed's glass (DocumentStage) in place
+  // of the holder; the file's page is as it was. Kept in settings.toml.
+
+  const doc = $derived(!!scanCfg?.document);
+  /** The glass is what the page shows. */
+  const docStage = $derived(doc && source === 'holder');
+  let docEl = $state<DocumentStage>();
+  /** The pages the tab takes, for the top bar; and whether it exports
+   *  them (a page opened from a file) rather than scans. */
+  let docCount = $state(0);
+  let docExport = $state(false);
+
+  /** Film | Document in the top bar: the scanner's mode (and the start's
+   *  pick). */
+  async function setDoc(on: boolean) {
+    if (!scanCfg || scan?.job) return;
+    picked = true;
+    if (scanCfg.document !== on) {
+      try {
+        scanCfg = await api.saveScanSettings({ ...scanCfg, document: on });
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+        return;
+      }
+    }
+    // Switched on from a file: to the scanner's page, where the glass is.
+    if (on && source === 'files') await toScanner();
+  }
+
+  /** Whether the start's choice was made since the page loaded (a tile,
+   *  or the top bar's toggle): the empty page then offers its preview. */
+  let picked = $state(false);
+
+  /** The start, its tiles alone on the page: no Adjust beside them, as
+   *  there is nothing yet to adjust. Also while the settings are on their
+   *  way, so the panel doesn't show for a moment and go. */
+  /** Document mode's page shows the glass or an opened page. */
+  let docShown = $state(false);
+  const atStart = $derived(source === 'holder' && !scan?.job && (!picked || !scanCfg) && (doc ? !docShown : !holder));
+
+  /** The start choice (an empty scanner page): Document mode on or off as
+   *  picked. The scanner can't tell a holder from the mat, so the person
+   *  says; the preview is theirs to start, so a wrong tile costs nothing. */
+  async function startWith(document: boolean) {
+    if (!scanCfg) return;
+    if (scanCfg.document !== document) {
+      try {
+        scanCfg = await api.saveScanSettings({ ...scanCfg, document });
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+        return;
+      }
+    }
+    picked = true;
+  }
+
   onMount(() => {
     api.profile().then(
       (p) => (profile = p),
@@ -849,12 +909,22 @@
    *  before's settings: the next strip of a roll starts as the last one
    *  was left. */
   async function openPath(path: string, carry: FileItem | null = null) {
+    // A project is film's, whatever shows; any other file opens where it
+    // is: on Document's page as a page to cut up, else as a negative.
+    const project = path.toLowerCase().endsWith('.snrx');
+    if (doc && project) await setDoc(false);
     if (!(await mayClose())) return;
     failure = null;
     notice = null;
+    if (docStage && !project) {
+      if (await docEl?.openPage(path)) closeFiles();
+      return;
+    }
     opening += 1;
     try {
       const info = await api.open(path);
+      // The server holds one file: an opened page went with it.
+      docEl?.dropPage();
       const settings = carry ? structuredClone($state.snapshot(carry.settings)) : structuredClone($state.snapshot(rolls.files));
       if (!carry) settings.conversion.film = 'as-is';
       // How it stores light, when the file says.
@@ -1494,6 +1564,14 @@
     // Text fields and dialogs keep their own keys, undo included.
     if (t.closest('input:not([type=range]), dialog, textarea')) return;
     const mod = e.ctrlKey || e.metaKey;
+    // Document mode has its own few keys, and no undo.
+    if (docStage) {
+      if (mod || e.altKey) return;
+      if (e.key === 'o') openDialog.show();
+      else if (!docEl?.key(e.key)) return;
+      e.preventDefault();
+      return;
+    }
     if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
       if (e.shiftKey) redo();
       else undo();
@@ -1519,7 +1597,7 @@
     else if (e.key === '1') setView('split');
     else if (e.key === '2') setView('frame');
     else if (e.key === 'o') openDialog.show();
-    else if (e.key === 'p' && source === 'holder') void startPreview();
+    else if (e.key === 'p' && source === 'holder' && (picked || holder)) void startPreview();
     else if (e.key === 'b') picking = !picking;
     else if (e.key === 'a' && (holderSplit || onFileBoxes)) addFrame();
     else if (e.key === 'z' && view === 'frame') zoomFrame?.toggleZoom();
@@ -1634,6 +1712,36 @@
 <!-- Add's mark: a plus inside four rounded corner marks (Lucide's
      "scan" corners, as the top bar's Scan key and the icon), so it reads as
      "add a frame". -->
+<!-- The start: an empty scanner page, film or glass, first asks what is
+     on the scanner, or for a file: three tiles, alike. A scanner tile sets
+     Document mode as picked; then the page offers its preview, and Open
+     File stays under it. -->
+{#snippet start()}
+  {#if !picked}
+    <div class="start">
+      <button class="choice" onclick={() => startWith(false)} title="Film in the holder">
+        <Film size={32} strokeWidth={1.75} /><span>Film holder</span>
+      </button>
+      <button class="choice" onclick={() => startWith(true)} title="Pages and prints on the glass">
+        <FileText size={32} strokeWidth={1.75} /><span>Document</span>
+      </button>
+      <!-- A file is the third way in, as much as a scan is. -->
+      <button class="choice" onclick={() => openDialog.show()} title="Open a negative, a picture or a project (O)">
+        <FolderOpen size={32} strokeWidth={1.75} /><span>Open File</span>
+      </button>
+    </div>
+  {:else if doc}
+    <button class="button primary" onclick={() => docEl?.preview()} disabled={!!scan?.job}>Preview the glass</button>
+  {:else}
+    <button class="button primary" onclick={startPreview} disabled={!!scan?.job}>Preview the holder</button>
+  {/if}
+  {#if picked}
+    <button class="button open" onclick={() => openDialog.show()} title="Open a negative, a picture or a project (O)"
+      ><FolderOpen size={18} strokeWidth={1.75} />Open File</button
+    >
+  {/if}
+{/snippet}
+
 {#snippet addMark()}
   <svg width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"
     stroke-linecap="round" aria-hidden="true">
@@ -1647,17 +1755,17 @@
 <div class="app">
   <TopBar
     side={source === 'files' ? 'file' : 'scanner'}
-    count={source === 'holder' ? (holder && !scan?.job ? kept : 0) : exporting ? 0 : toExport}
-    action={source === 'files' ? 'export' : 'scan'}
-    dpi={scanCfg?.dpi ?? null}
-    onscan={source === 'files' ? openExport : openSheet}
+    count={docStage ? docCount : source === 'holder' ? (holder && !scan?.job ? kept : 0) : exporting ? 0 : toExport}
+    action={source === 'files' || (docStage && docExport) ? 'export' : 'scan'}
+    onscan={docStage ? () => docEl?.openSheet() : source === 'files' ? openExport : openSheet}
     onsettings={() => naming.show()}
     onopen={() => openDialog.show()}
     onscanner={toScanner}
-    onpreview={startPreview}
-    oncancel={() => api.cancel()}
     busy={!!scan?.job}
     progress={scan?.progress ?? 0}
+    {doc}
+    picked={!atStart}
+    ondoc={setDoc}
   />
 
   <main
@@ -1665,10 +1773,20 @@
     class:expanded={place === 'expanded'}
     class:down={place === 'down'}
     class:grabbing={dragShare !== null}
-    style:grid-template-rows={dragRows}
+    class:doc={docStage}
+    class:bare={atStart}
+    style:grid-template-rows={docStage || atStart ? null : dragRows}
   >
+    <!-- Always there, drawn only in Document mode: its boxes, and a page
+         opened in it, wait while Film shows. -->
+    <DocumentStage bind:this={docEl} active={docStage} {scan} {profile} bind:cfg={scanCfg} bind:count={docCount} bind:exporting={docExport} bind:shown={docShown}
+      onstarted={() => void poll()} {addMark} {start} {picked} onpick={(taken, onadd) => openDialog.pick(taken, onadd)} />
+    {#if !docStage}
     <!-- The view bar: the two pages, and undo. -->
     <nav class="viewbar" aria-label="Views">
+      <!-- At the start only Preview shows (resting): the rest means
+           nothing yet. -->
+      {#if !atStart}
       <div class="segmented views">
         <button class:on={view === 'split'} onclick={() => setView('split')} disabled={source === 'files' && !file}
           title={source === 'holder' ? 'The holder: find, fix and convert the frames (1)' : 'The file: find, fix and convert its frames (1)'}
@@ -1679,13 +1797,21 @@
           title="One frame: adjust it (2)">Frame</button
         >
       </div>
-      <span class="grow"></span>
+      {/if}
+      {#if source === 'holder'}
+        <PreviewKey off={!picked && !holder} busy={!!scan?.job} writing={scan?.phase === 'writing'} progress={scan?.progress ?? 0} onpreview={startPreview} oncancel={() => api.cancel()}
+          title="Preview the holder (P)" />
+      {:else}
+        <span class="grow"></span>
+      {/if}
+      {#if !atStart}
       <button {@attach tip} class="icon-btn" onclick={undo} disabled={!past.length} title="Undo (Ctrl+Z)" aria-label="Undo"
         ><Undo2 size={20} strokeWidth={1.75} /></button
       >
       <button {@attach tip} class="icon-btn" onclick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"
         ><Redo2 size={20} strokeWidth={1.75} /></button
       >
+      {/if}
     </nav>
 
     <section
@@ -1725,14 +1851,14 @@
         <!-- The split page: the holder, or a file cut into frames. -->
         {#if source === 'holder' && scan?.job}
           <div class="fit">
-            <LiveScan status={scan} fit="100cqh" areaMm={profile?.film_area_mm} oncancel={() => api.cancel()} />
+            <LiveScan status={scan} fit="100cqh" areaMm={profile?.film_area_mm} />
           </div>
           <div class="under words">
             {#if scan.job === 'scan' && scan.phase !== 'warming'}
               <p class="say">{scan.phase === 'writing' ? 'Writing the files' : 'Scanning the frames'}</p>
               {#if scan.files.length}<p class="dim">{scan.files[scan.files.length - 1]}</p>{/if}
             {:else if scan.phase === 'warming'}
-              <p class="say warm"><WarmBulb size={24} /> The lamp is warming up</p>
+              <!-- The lamp chip says it is warming up; here, how long. -->
               <p class="dim">About 25 seconds before it starts to move. The {profile?.model ?? 'scanner'} does this before every scan.</p>
             {/if}
           </div>
@@ -1842,12 +1968,13 @@
           <div class="empty">
             {#if scan?.job || opening}<p class="say">{scan?.job ? 'Previewing...' : 'Reading the file...'}</p>{/if}
             {#if failure && source === 'holder'}<p class="err" role="alert">{failure}</p>{/if}
-            <div class="actions">
-              {#if source === 'holder'}
-                <button class="button primary" onclick={startPreview} disabled={!!scan?.job}>Preview the holder</button>
-              {/if}
-              <button class="button" class:primary={source === 'files'} onclick={() => openDialog.show()}>Open a negative</button>
-            </div>
+            {#if source === 'holder'}
+              {@render start()}
+            {:else}
+              <div class="actions">
+                <button class="button primary" onclick={() => openDialog.show()}>Open a negative</button>
+              </div>
+            {/if}
           </div>
         {/if}
       {:else if source === 'holder' && scan?.job}
@@ -1966,6 +2093,7 @@
       {/if}
 
     </section>
+    {/if}
 
     <aside class="panel">
       <!-- Phones: the sheet's grabber (hidden on wider screens). -->
@@ -2172,6 +2300,63 @@
     display: flex;
     gap: 8px;
   }
+  /* The start isn't dimmed as the empty page's words are. */
+  .empty:has(.start) {
+    opacity: 1;
+  }
+  /* The start: three tiles, what is on the scanner or a file. */
+  .start {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    /* Three 140px tiles; on a phone they share the stage's width (the
+       empty page shrinks to its content, so a percentage can't say it). */
+    width: 444px;
+    max-width: calc(100vw - 40px);
+    margin-bottom: 4px;
+  }
+  .choice {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 10px;
+    flex: 0 1 140px;
+    min-width: 0;
+    height: 120px;
+    padding: 0 6px;
+    text-align: center;
+    border-radius: var(--radius-lg);
+    background: var(--card);
+    color: var(--fg);
+    font-weight: 600;
+    /* A big key: its edge and shadow as every key's (app.css, Keys). */
+    box-shadow:
+      var(--key-dx) var(--key-dy) 0 var(--key-edge),
+      calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 7px rgb(0 0 0 / 0.2);
+    transition:
+      transform 0.07s ease-out,
+      box-shadow 0.07s ease-out;
+  }
+  .choice:active {
+    transform: translate(var(--key-dx), var(--key-dy));
+    box-shadow:
+      0 0 0 var(--key-edge),
+      0 0 2px rgb(0 0 0 / 0.2);
+    transition-duration: 0.03s;
+  }
+  .choice :global(svg) {
+    color: var(--accent);
+  }
+  @media (hover: hover) {
+    .choice:not(:disabled):hover {
+      outline: 2px solid var(--accent);
+    }
+  }
+  .button.open {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
   /* The holder or a strip, as large as the stage allows: a size container,
      so the boxes can measure it (100cqh). */
   .fit {
@@ -2325,7 +2510,6 @@
   .key.add {
     width: 48px;
     height: 48px;
-    border-radius: 12px;
   }
   /* The soft keys' deck (app.css .deck and .key, photoRx's style B). */
   .keys {
@@ -2337,13 +2521,11 @@
   .keys .gap {
     width: 11px;
   }
-  /* Include and Ratio sit level with the soft keys: the hardware key's
-     4 px edge takes the place of their 2 px one. */
+  /* Include and Ratio, as tall as the soft keys beside them. */
   .hk.include,
   .hk.ratio {
     min-width: 52px;
     height: 40px;
-    margin-top: -2px;
   }
   /* All and None: soft keys with a word rather than an icon. */
   .key.text {
@@ -2351,19 +2533,6 @@
     padding: 0 11px;
     font-size: 0.82rem;
     font-weight: 600;
-  }
-  .key.text:disabled {
-    opacity: 0.45;
-  }
-  .key.danger {
-    color: var(--label-red);
-  }
-  /* Done, ending a mode (Crop): the accent, so the way out is plain. */
-  .key.call {
-    --key-top: var(--call-top);
-    --key-edge: var(--call-edge);
-    background: var(--accent);
-    color: var(--accent-fg, #1d2021);
   }
   /* A removal's notice, with Undo, above the deck. */
   /* A render under way: a dot in the label pulses (after a moment, so a
@@ -2582,6 +2751,26 @@
     }
     .keys .gap {
       width: 4px;
+    }
+  }
+
+  /* Document mode, and the start: the stage takes the panel's room
+     (nothing to adjust). */
+  .bench.doc,
+  .bench.bare {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'views' 'stage';
+    padding-right: 12px;
+  }
+  .bench.doc .panel,
+  .bench.bare .panel {
+    display: none;
+  }
+  @media (max-width: 820px) and (min-height: 561px) {
+    .bench.doc,
+    .bench.bare {
+      padding: 8px 8px 0;
     }
   }
 </style>

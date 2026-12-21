@@ -3,17 +3,22 @@
      top-left corner, a frosted bar, and at the right the name tab's mirror
      image in green: the main action.
 
-     Two places (SPEC 8): the scanner's page has Preview (Cancel while the
-     scanner works, filling with its progress), Open, naming settings and
-     the theme toggle, and Scan with the count of frames it will scan. A
+     Two places (SPEC 8): the scanner's page has Film | Document, Open,
+     Settings and the theme toggle, and Scan with the count of frames (or
+     pages) it will scan. Preview is in the view bar (PreviewKey). A
      file's page has nothing of the scanner's: Scanner, a place rather than
      an action, back to the holder; Open; the theme; and Export (glitchRx's
      tab) with the count it takes. What is going on shows on the stage, in
      its caption box, not here.
 
+     Film | Document (SPEC 4.2): a switch, the scanner's mode raised; in
+     Document mode the page shows the flatbed's glass, and Scan scans its
+     pages. On phones the theme toggle is in Settings, to make room. The
+     tab says no resolution: the sheet shows it before anything moves.
+
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
-  import { Download, FolderOpen, Moon, ScanEye, ScanLine, Settings, Sun, X } from '@lucide/svelte';
+  import { Download, FileText, Film, FolderOpen, Moon, ScanLine, Settings, Sun } from '@lucide/svelte';
   import { hangingCurve, hangingPath } from '../lib/edgetab';
   import { setTheme, theme } from '../lib/theme.svelte';
 
@@ -21,15 +26,15 @@
     side,
     count,
     action = 'scan',
-    dpi = null,
     onscan,
     onopen,
-    onpreview,
-    oncancel,
     onscanner,
     onsettings,
     busy = false,
     progress = 0,
+    doc = false,
+    picked = true,
+    ondoc,
   }: {
     /** Which page: the scanner's, or an open file's. */
     side: 'scanner' | 'file';
@@ -38,20 +43,24 @@
     /** The tab's action: Scan the holder, or Export the open files. */
     action?: 'scan' | 'export';
     /** The resolution Scan will use, shown on the tab beside the count. */
-    dpi?: number | null;
     onscan: () => void;
     /** Open negatives from the server's folders. */
     onopen: () => void;
     /** Preview the holder; stop the scanner's job. */
-    onpreview: () => void;
-    oncancel: () => void;
     /** Back to the scanner's page, from a file's (closing the file). */
     onscanner: () => void;
     /** Open the settings (frame finding, naming). */
     onsettings: () => void;
     /** The scanner is working, and how far (0 to 1). */
+    /** The start's choice is made (or the page has a preview): before
+     *  it, neither Film nor Document is lit. */
+    picked?: boolean;
     busy?: boolean;
     progress?: number;
+    /** Document mode is on: the flatbed's pages, not the film holder. */
+    doc?: boolean;
+    /** Switch Document mode on (the glass) or off (the film holder). */
+    ondoc?: (on: boolean) => void;
   } = $props();
 
   // The tabs are measured, because their depth changes in a home-screen app
@@ -60,6 +69,30 @@
   const DEPTH = 48; // px below the safe area: the bar's 44, and 4 more (the family's 44/48)
   let tabH = $state(DEPTH);
   let endW = $state(140);
+
+  // The group of keys at the window's middle: centered between the tabs,
+  // then moved by the difference between their widths, only as far as
+  // the room on that side allows (on a phone, it stops short of the name
+  // tab rather than covering it).
+  let middleEl = $state<HTMLElement>();
+  let groupEl = $state<HTMLElement>();
+  let shift = $state(0);
+  const PAD = 4; // the middle's own padding, each side, at its widest
+  function center() {
+    if (!middleEl || !groupEl) return;
+    const m = middleEl.getBoundingClientRect();
+    const now = m.left + m.width / 2;
+    const want = document.documentElement.clientWidth / 2;
+    const slack = Math.max(0, (m.width - 2 * PAD - groupEl.offsetWidth) / 2);
+    shift = Math.round(Math.max(-slack, Math.min(slack, want - now)));
+  }
+  $effect(() => {
+    if (!middleEl || !groupEl) return;
+    const watch = new ResizeObserver(center);
+    watch.observe(middleEl);
+    watch.observe(groupEl);
+    return () => watch.disconnect();
+  });
   // The curve leaves the green tab room for its icon on phones.
   const curve = $derived.by(() => {
     const { s, k } = hangingCurve(tabH, Math.min(52, endW - 24));
@@ -82,33 +115,37 @@
     <h1>ScanRx</h1>
   </a>
 
-  <div class="middle">
+  <!-- Open | the mode | Settings and the theme: one group, at the
+       window's middle as far as the tabs allow (the name tab is wider
+       than Scan's, so the space between them is off to the right). -->
+  <div class="middle" bind:this={middleEl}>
+    <div class="group" bind:this={groupEl} style:transform="translateX({shift}px)">
+    <button class="icon-btn" aria-label="Open" title={doc ? 'Open a file: a page, or a project in Film (O)' : 'Open a negative (O)'} onclick={onopen}>
+      <FolderOpen size={20} strokeWidth={1.75} />
+    </button>
     {#if side === 'scanner'}
-      <button
-        class="preview"
-        class:busy
-        onclick={busy ? oncancel : onpreview}
-        title={busy ? 'Stop the scanner' : 'Preview the holder (P)'}
-        aria-label={busy ? 'Cancel' : 'Preview'}
-      >
-        <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
-        {#if busy}<X size={18} strokeWidth={1.75} />{:else}<ScanEye size={18} strokeWidth={1.75} />{/if}
-        <span class="label">{busy ? 'Cancel' : 'Preview'}</span>
-      </button>
+      <!-- Film | Document: the scanner's mode, the one in use lit (a mode
+           looks like a mode); each takes you to its own. Neither is lit
+           before the start's choice. -->
+      <div class="segmented mode" role="radiogroup" aria-label="What is on the scanner">
+        <button class:on={picked && !doc} role="radio" aria-checked={picked && !doc} onclick={() => ondoc?.(false)} disabled={busy}
+          title="Film holder" aria-label="Film holder"><Film size={20} strokeWidth={1.75} /></button
+        >
+        <button class:on={picked && doc} role="radio" aria-checked={picked && doc} onclick={() => ondoc?.(true)} disabled={busy}
+          title="Document: pages and prints on the glass" aria-label="Document"><FileText size={20} strokeWidth={1.75} /></button
+        >
+      </div>
     {:else}
       <!-- A place, not an action: plain ink, its word where there is
            room. A scan still running fills it, as it fills Preview. -->
-      <button class="preview place" onclick={onscanner} title="The scanner and the holder" aria-label="Scanner">
+      <button class="preview place raised" onclick={onscanner} title="The scanner and the holder" aria-label="Scanner">
         <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
         <ScanLine size={18} strokeWidth={1.75} />
         <span class="word">Scanner</span>
       </button>
     {/if}
-    <button class="icon-btn" aria-label="Open" title="Open a negative (O)" onclick={onopen}>
-      <FolderOpen size={20} strokeWidth={1.75} />
-    </button>
     <!-- Settings, on both sides: Auto reaches files too. -->
-    <button class="icon-btn" aria-label="Settings" title="Settings: frame finding and naming" onclick={onsettings}>
+    <button class="icon-btn" aria-label="Settings" title="Settings: film and documents" onclick={onsettings}>
       <Settings size={20} strokeWidth={1.75} />
     </button>
     <button
@@ -123,6 +160,7 @@
         <Moon size={20} strokeWidth={1.75} />
       {/if}
     </button>
+    </div>
   </div>
 
   <!-- The main action, in the name tab's mirror image, green. -->
@@ -135,10 +173,10 @@
     title={action === 'export'
       ? count === 0
         ? 'Nothing included to export'
-        : `Export ${count} picture${count === 1 ? '' : 's'}`
+        : `Export ${count} ${doc ? 'page' : 'picture'}${count === 1 ? '' : 's'}`
       : count === 0
         ? 'No frames to scan'
-        : `Scan ${count} frames${dpi ? ` at ${dpi} dpi` : ''}`}
+        : `Scan ${count} ${doc ? 'page' : 'frame'}${count === 1 ? '' : 's'}`}
     aria-label={action === 'export' ? 'Export' : 'Scan'}
   >
     <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
@@ -150,7 +188,7 @@
         {#if count > 0}<span class="count">{count}</span>{/if}
       {:else}
         <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
-        {#if count > 0}<span class="count">{count}</span>{#if dpi}<span class="dpi">· {dpi}</span>{/if}{/if}
+        {#if count > 0}<span class="count">{count}</span>{/if}
       {/if}
     </span>
   </button>
@@ -320,9 +358,14 @@
     grid-column: 2;
     min-width: 0;
     display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 0 4px;
+  }
+  .group {
+    display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 4px 0 8px;
   }
   /* The frame count on the green tab, after its word. */
   .count {
@@ -332,12 +375,23 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The resolution after the count, quieter; not on phones. */
-  .dpi {
-    font-size: 0.72rem;
-    font-weight: 600;
-    opacity: 0.65;
-    font-variant-numeric: tabular-nums;
+  /* Film | Document: a switch, as Holder | Frame (app.css .segmented),
+     with icons; the one in use raised and in the accent. */
+  .mode {
+    flex: none;
+  }
+  .mode button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    padding: 4px 10px;
+    color: var(--fg-dim);
+  }
+  .mode button.on {
+    color: var(--accent);
+  }
+  .mode button:disabled {
+    opacity: 0.5;
   }
 
   /* ---- Phones ------------------------------------------------------ */
@@ -348,8 +402,11 @@
       --name-w: 122px;
       --end-w: 84px;
     }
-    .label,
-    .dpi {
+    .label {
+      display: none;
+    }
+    /* The theme toggle is in Settings here, for Document's room. */
+    .theme {
       display: none;
     }
   }
@@ -360,8 +417,30 @@
     .name h1 {
       font-size: 1.08rem;
     }
+    /* Small phones: the bar's touch targets keep their height but give up
+       some width, so Preview, Film | Document, Open and Settings fit. */
+    .group {
+      gap: 2px;
+    }
     .middle {
-      gap: 4px;
+      padding: 0 2px;
+    }
+    .middle :global(.icon-btn) {
+      min-width: 36px;
+    }
+    .mode button {
+      min-width: 38px;
+      padding-inline: 6px;
+    }
+  }
+  /* Narrower still: a little less each, so the group clears both tabs. */
+  @media (max-width: 379px) {
+    .middle :global(.icon-btn) {
+      min-width: 33px;
+    }
+    .mode button {
+      min-width: 34px;
+      padding-inline: 4px;
     }
   }
   @media (max-width: 359px) {
@@ -371,9 +450,16 @@
     .name h1 {
       font-size: 0.98rem;
     }
+    .middle :global(.icon-btn) {
+      min-width: 30px;
+    }
+    .mode button {
+      min-width: 29px;
+      padding-inline: 3px;
+    }
   }
-  /* Preview: a soft pill; while the scanner works it reads Cancel and
-     fills with the job's progress. Phones show only its icon. */
+  /* Scanner's pill (on a file's page): a scan still running fills it with
+     the job's progress. */
   .preview {
     position: relative;
     overflow: hidden;
@@ -383,8 +469,6 @@
     gap: 6px;
     height: 32px;
     padding: 0 12px;
-    border-radius: var(--radius);
-    background: var(--fill);
     font-weight: 600;
     font-size: 0.9rem;
   }
@@ -398,22 +482,13 @@
     transition: width 0.3s linear;
     pointer-events: none;
   }
-  .preview > :global(svg),
-  .preview .label {
+  .preview > :global(svg) {
     position: relative;
   }
   @media (max-width: 599px) {
-    .preview .label {
-      display: none;
-    }
     .preview {
       padding: 0 9px;
     }
-  }
-  /* Scanner: a place, so no pill behind it as Preview has (an action);
-     only the hover's. */
-  .place {
-    background: none;
   }
   .place .word {
     position: relative;

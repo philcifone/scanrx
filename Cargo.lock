@@ -703,6 +703,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tiff",
  "tokio",
  "toml",
  "tower",

@@ -97,6 +97,7 @@
     resetKey = null,
     turns = 0,
     numberTurns = null,
+    order = null,
   }: {
     src: string;
     /** The picture's size in pixels, for its shape (as it is, not turned). */
@@ -146,6 +147,9 @@
     /** One strip: the turn its boxes number in, left to right (the
      *  turn it opened lying in); `turns` when not given. */
     numberTurns?: number | null;
+    /** The boxes' ids in the order to number them, given by the page
+     *  (Document's reading order); in place of strips and turns. */
+    order?: number[] | null;
   } = $props();
 
   // ---- Display terms -----------------------------------------------------------
@@ -261,8 +265,8 @@
 
   /** Each box's place in reading order (strip, then along it, as it lies
    *  in `numberTurns`, or as shown). */
-  const order = $derived(
-    new Map(
+  const placeOf = $derived(
+    order ? new Map(order.map((id, i) => [id, i])) : new Map(
       frames
         .map((f) => ({ f, d: turnBy(f, numberTurns ?? q) }))
         .sort((a, b) => a.f.strip - b.f.strip || (reversed[a.f.strip] ? b.d.x - a.d.x : a.d.x - b.d.x) || a.d.y - b.d.y)
@@ -273,7 +277,7 @@
   const aspect = $derived((view.w * W) / (view.h * H));
 
   /** A box's name on its badge: "2-3", or "3" on one strip. */
-  const tag = (f: FrameBox) => (oneStrip ? String((order.get(f.id) ?? 0) + 1) : label(f, frames, reversed));
+  const tag = (f: FrameBox) => (oneStrip ? String((placeOf.get(f.id) ?? 0) + 1) : label(f, frames, reversed));
   /** The boxes to draw, with their display rects: the chosen one alone
    *  (Crop), else those the shown part reaches. */
   const shown = $derived(
@@ -657,7 +661,7 @@
       style:top={pct((d.y - vv.y) / vv.h)}
       style:width={pct(d.w / vv.w)}
       style:height={pct(d.h / vv.h)}
-      style:--i={order.get(f.id) ?? 0}
+      style:--i={placeOf.get(f.id) ?? 0}
       ondblclick={() => {
         if (performance.now() - zoomedAt > 600) onopen?.();
       }}

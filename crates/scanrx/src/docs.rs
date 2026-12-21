@@ -65,6 +65,8 @@ pub struct Doc {
     /// A sharper copy for its frames, when the file is much larger than
     /// the preview.
     pub detail: Option<Detail>,
+    /// The resolution the file says it was made at, if it says.
+    pub dpi: Option<u32>,
 }
 
 /// A copy of a file sharper than its preview, for the frames cut from it:
@@ -93,6 +95,8 @@ pub struct DocInfo {
     pub project: Option<Saved>,
     /// Source (1.0, 1.8 or 2.2), when the file says.
     pub source: Option<f64>,
+    /// Its resolution, when the file says (a page's size in a PDF).
+    pub dpi: Option<u32>,
 }
 
 /// Every open file, by id.
@@ -122,6 +126,7 @@ impl Docs {
             height: doc.height,
             project: doc.project.clone(),
             source: doc.source,
+            dpi: doc.dpi,
         };
         self.open.grab().insert(id, std::sync::Arc::new(doc));
         info
@@ -158,7 +163,86 @@ pub fn read(path: &Path) -> Result<Doc> {
     let source = crate::source::guess(path, icc.as_deref(), sixteen);
     let mut doc = from_image(img, path, None, None)?;
     doc.source = source;
+    doc.dpi = dpi_of(path);
     Ok(doc)
+}
+
+/// The resolution a picture says it was made at: a TIFF's XResolution, or
+/// a JPEG's JFIF density, in dots an inch (from a centimeter's too). None
+/// when it doesn't say, or says something no scan is (a JFIF's 1:1 is
+/// only an aspect ratio).
+pub fn dpi_of(path: &Path) -> Option<u32> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(64 * 1024)
+        .read_to_end(&mut head)
+        .ok()?;
+    let (per, unit) = if head.starts_with(&[0xff, 0xd8]) {
+        jfif_density(&head)?
+    } else if head.starts_with(b"II") || head.starts_with(b"MM") {
+        tiff_resolution(path)?
+    } else {
+        return None;
+    };
+    let dpi = match unit {
+        Unit::Inch => per,
+        Unit::Cm => per * 2.54,
+    };
+    let dpi = dpi.round() as u32;
+    (50..=20000).contains(&dpi).then_some(dpi)
+}
+
+enum Unit {
+    Inch,
+    Cm,
+}
+
+/// A JPEG's JFIF density (APP0), its X value and unit.
+fn jfif_density(b: &[u8]) -> Option<(f64, Unit)> {
+    let mut i = 2;
+    while i + 4 <= b.len() && b[i] == 0xff {
+        let marker = b[i + 1];
+        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        let seg = b.get(i + 4..i + 2 + len)?;
+        if marker == 0xe0 && seg.starts_with(b"JFIF\0") && seg.len() >= 12 {
+            let x = u16::from_be_bytes([seg[8], seg[9]]) as f64;
+            return match seg[7] {
+                1 => Some((x, Unit::Inch)),
+                2 => Some((x, Unit::Cm)),
+                _ => None,
+            };
+        }
+        // The pictures' data starts: no JFIF before it.
+        if marker == 0xda {
+            return None;
+        }
+        i += 2 + len;
+    }
+    None
+}
+
+/// A TIFF's XResolution and ResolutionUnit (inch when it doesn't say;
+/// none says nothing).
+fn tiff_resolution(path: &Path) -> Option<(f64, Unit)> {
+    use tiff::decoder::{Decoder, ifd::Value};
+    use tiff::tags::Tag;
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut d = Decoder::new(file).ok()?;
+    let x = match d.find_tag(Tag::XResolution).ok()?? {
+        Value::Rational(n, den) if den > 0 => n as f64 / den as f64,
+        _ => return None,
+    };
+    match d
+        .find_tag_unsigned::<u16>(Tag::ResolutionUnit)
+        .ok()?
+        .unwrap_or(2)
+    {
+        2 => Some((x, Unit::Inch)),
+        3 => Some((x, Unit::Cm)),
+        _ => None,
+    }
 }
 
 /// A project: its negative, its positive's preview as the thumbnail, and
@@ -177,7 +261,9 @@ fn read_project(path: &Path) -> Result<Doc> {
         conversion: p.sidecar.conversion,
         dpi: p.sidecar.scan.map(|s| s.dpi),
     };
+    let dpi = saved.dpi;
     let mut doc = from_image(img, path, thumb, Some(saved))?;
+    doc.dpi = dpi;
     doc.source = source;
     Ok(doc)
 }
@@ -199,7 +285,7 @@ fn decode<R: std::io::BufRead + std::io::Seek>(
 
 /// The file's full picture as 16-bit RGB: a project's negative, or the
 /// file itself. Slow for a big scan.
-fn full_picture(doc: &Doc) -> Result<image::ImageBuffer<image::Rgb<u16>, Vec<u16>>> {
+pub(crate) fn full_picture(doc: &Doc) -> Result<image::ImageBuffer<image::Rgb<u16>, Vec<u16>>> {
     let img = if doc.project.is_some() {
         let p = crate::project::read(&doc.path)?;
         let reader = image::ImageReader::new(Cursor::new(&p.negative)).with_guessed_format()?;
@@ -473,6 +559,7 @@ fn from_image(
         project,
         source: None,
         detail,
+        dpi: None,
     })
 }
 
@@ -657,6 +744,41 @@ pub fn orient(img: DynamicImage, turns: u8, flip: bool) -> DynamicImage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_says_its_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let color = DynamicImage::ImageRgb16(image::ImageBuffer::from_pixel(
+            8,
+            8,
+            image::Rgb([30000u16, 20000, 10000]),
+        ));
+        let gray = DynamicImage::ImageLuma16(image::ImageBuffer::from_pixel(
+            8,
+            8,
+            image::Luma([30000u16]),
+        ));
+        for (name, img, dpi) in [
+            ("a.jpg", &color, Some(600)),
+            ("b.tif", &color, Some(1200)),
+            ("c.tif", &gray, Some(400)),
+            ("d.jpg", &gray, None),
+            ("e.tif", &color, None),
+        ] {
+            let path = dir.path().join(name);
+            crate::export::write_picture(&path, img, dpi).unwrap();
+            assert_eq!(dpi_of(&path), dpi, "{name}");
+            // And it reads back as it was written.
+            let back = image::open(&path).unwrap();
+            assert_eq!(back.color().has_color(), img.color().has_color(), "{name}");
+        }
+        // A 16-bit TIFF written with its resolution keeps every bit.
+        let back = image::open(dir.path().join("b.tif")).unwrap().to_rgb16();
+        assert_eq!(back.get_pixel(3, 3).0, [30000, 20000, 10000]);
+        // Read when the file opens.
+        let doc = read(&dir.path().join("a.jpg")).unwrap();
+        assert_eq!(doc.dpi, Some(600));
+    }
+
     use super::*;
 
     #[test]

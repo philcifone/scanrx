@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx: the keys' look, options</title>
+<style>
+/* Screenshots of the real app (the fake scanner), with each option's CSS
+   put in for the shot. Not app code. Pictures in img/, which git ignores. */
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+:root { --bg: #1d2021; --fg: #ebdbb2; --fg-dim: #a89984; --line: rgb(235 219 178 / .12); --accent: #b8bb26; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 Outfit, system-ui, sans-serif; }
+main { max-width: 1320px; padding: 0 16px 40px; }
+h1 { font: 1.6rem 'Young Serif'; margin: 18px 0 4px; }
+h2 { font: 1.25rem 'Young Serif'; margin: 0 0 4px; }
+p, li { color: var(--fg-dim); font-size: .93rem; max-width: 90ch; }
+b { color: var(--fg); }
+section { border-top: 1px dashed var(--line); padding: 14px 0 22px; }
+.pair { display: grid; gap: 6px; margin-top: 10px; }
+.pair img { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--line); }
+.tag { font-size: .8rem; color: var(--fg-dim); }
+.rec { color: var(--accent); font-weight: 600; }
+.decks { display: flex; gap: 12px; flex-wrap: wrap; }
+.decks img { width: 420px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.sets { display: flex; gap: 12px; flex-wrap: wrap; }
+.sets img { width: 380px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+</style>
+</head>
+<body><main>
+<h1>The keys' look</h1>
+<p>The top of the Document page, in three versions, dark and light. Only the buttons change; everything else is as it is now.</p>
+
+<section>
+  <h2>The target: the deck on the stage</h2>
+  <p>Raised soft keys on a plate: a face, a thin light along the top, an edge under them. This is the look you liked.</p>
+  <div class="decks"><img src="img/deck-now-dark.jpg" alt=""><img src="img/deck-now-light.jpg" alt=""></div>
+</section>
+
+<section>
+  <h2>Now</h2>
+  <p>The hardware keys (PDF, Paper white) use the deck keys' face (<b>--key</b>), which is lighter than the bar they sit on; everything else in the bars is flat.</p>
+  <div class="pair"><img src="img/now-dark.jpg" alt=""><img src="img/now-light.jpg" alt=""></div>
+</section>
+
+<section>
+  <h2>A. Hardware keys in the bar buttons' color</h2>
+  <p>Only PDF and Paper white change: their face becomes the same fill as Color | Gray and Preview, keeping their edge, travel and LED. They stop shouting; the rest of the bar stays flat.</p>
+  <div class="pair"><img src="img/a-dark.jpg" alt=""><img src="img/a-light.jpg" alt=""></div>
+</section>
+
+<section>
+  <h2>B. Every bar button a key <span class="rec">recommended</span></h2>
+  <p>A, and the bars' other buttons become soft keys like the deck's: the top bar's Open, Settings and theme; Preview; Color | Gray and Film | Document
+    as keys in a sunken track, the chosen one pressed in and tinted green (the deck keys' "on"). One look across the app: soft keys for actions,
+    hardware keys (with an LED) for settings that stay. The bar gets a little busier; in light it reads as quite physical.</p>
+  <div class="pair"><img src="img/b-dark.jpg" alt=""><img src="img/b-light.jpg" alt=""></div>
+  <p>Built properly, B is one set of rules in <b>app.css</b> (a key face for bars), applied to the segmented control, Preview and the top bar's icon buttons.
+    The top bar is photoRx's, so B there is a family change: it goes on the list for photoRx and glitchRx.</p>
+</section>
+
+<section>
+  <h2>Settings, as built</h2>
+  <p>photoRx's layout: the light head, the page's dark color behind, light cards, small labels; Film and Documents keep their Young Serif headings. Appearance offers Light, Dark and System on every screen.</p>
+  <div class="sets"><img src="img/settings-dark.jpg" alt=""><img src="img/settings-light.jpg" alt=""></div>
+</section>
+</main></body>
+</html>

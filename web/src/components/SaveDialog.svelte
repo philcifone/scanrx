@@ -3,7 +3,7 @@
      first. The page does the saving (`onsave`); this waits on it, as a
      full-size conversion takes a few seconds. -->
 <script lang="ts">
-  import { X } from '@lucide/svelte';
+  import XMark from './XMark.svelte';
 
   let { onsave }: { onsave: () => Promise<void> } = $props();
 
@@ -36,7 +36,7 @@
 <dialog bind:this={dialog} aria-labelledby="save-title" oncancel={(e) => saving && e.preventDefault()}>
   <div class="head">
     <button class="icon-btn" onclick={() => dialog.close()} disabled={saving} title="Cancel" aria-label="Cancel"
-      ><X size={20} strokeWidth={1.75} /></button
+      ><XMark size={20} strokeWidth={1.75} /></button
     >
     <h2 id="save-title">Save the project</h2>
     <button class="button primary" onclick={save} disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>

@@ -185,8 +185,10 @@ pub fn write_tiff(path: &Path, img: &DynamicImage) -> Result<()> {
 }
 
 /// Write a picture as the file its name says: a 16-bit TIFF, or an 8-bit
-/// JPEG at quality 92. A gray picture stays gray (one channel).
-pub fn write_picture(path: &Path, img: &DynamicImage) -> Result<()> {
+/// JPEG at quality 92. A gray picture stays gray (one channel). With
+/// `dpi`, the file says its resolution (the TIFF's XResolution, the JPEG's
+/// JFIF density), so a page opened again sizes right in a PDF.
+pub fn write_picture(path: &Path, img: &DynamicImage, dpi: Option<u32>) -> Result<()> {
     if path.extension().is_some_and(|e| e == "jpg") {
         write_new(path, |w| {
             let eight = if img.color().has_color() {
@@ -194,13 +196,43 @@ pub fn write_picture(path: &Path, img: &DynamicImage) -> Result<()> {
             } else {
                 DynamicImage::ImageLuma8(img.to_luma8())
             };
-            eight
-                .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(w, 92))
-                .context("encoding the JPEG")
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(w, 92);
+            if let Some(d) = dpi.and_then(|d| u16::try_from(d).ok()) {
+                enc.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(d));
+            }
+            eight.write_with_encoder(enc).context("encoding the JPEG")
         })
     } else {
-        write_tiff(path, img)
+        match dpi {
+            Some(d) => write_tiff_at(path, img, d),
+            None => write_tiff(path, img),
+        }
     }
+}
+
+/// A 16-bit TIFF of `img` (gray stays gray) saying its resolution: the
+/// `tiff` crate's encoder, as `image` uses it (baseline, uncompressed),
+/// with ResolutionUnit inch and XResolution and YResolution `dpi`.
+fn write_tiff_at(path: &Path, img: &DynamicImage, dpi: u32) -> Result<()> {
+    use tiff::encoder::{Rational, TiffEncoder, colortype};
+    use tiff::tags::ResolutionUnit;
+    let (w, h) = (img.width(), img.height());
+    let at = Rational { n: dpi, d: 1 };
+    write_new(path, |out| {
+        let mut enc = TiffEncoder::new(out).context("encoding the TIFF")?;
+        if img.color().has_color() {
+            let px = img.to_rgb16();
+            let mut page = enc.new_image::<colortype::RGB16>(w, h)?;
+            page.resolution(ResolutionUnit::Inch, at);
+            page.write_data(px.as_raw())?;
+        } else {
+            let px = img.to_luma16();
+            let mut page = enc.new_image::<colortype::Gray16>(w, h)?;
+            page.resolution(ResolutionUnit::Inch, at);
+            page.write_data(px.as_raw())?;
+        }
+        Ok(())
+    })
 }
 
 /// What one frame makes, to write as `files` says.
@@ -224,7 +256,9 @@ pub fn write_frame(
     done: &mut dyn FnMut(&str),
 ) -> Result<()> {
     for f in &files.pictures {
-        write_picture(&folder.join(f), made.positive)?;
+        // A scan's pictures say the resolution they were scanned at.
+        let dpi = made.sidecar.scan.as_ref().map(|s| s.dpi);
+        write_picture(&folder.join(f), made.positive, dpi)?;
         done(f);
     }
     if let Some(f) = &files.project {
@@ -364,7 +398,7 @@ mod tests {
             8,
             image::Rgb([65535u16, 32768, 0]),
         ));
-        write_picture(&path, &img).unwrap();
+        write_picture(&path, &img, None).unwrap();
         let back = image::open(&path).unwrap();
         assert_eq!(back.color(), image::ColorType::Rgb8);
         let [r, g, b] = back.to_rgb8().get_pixel(4, 4).0;

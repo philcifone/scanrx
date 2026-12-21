@@ -66,6 +66,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/docs/{id}/save", post(save))
         .route("/api/docs/{id}/frames", post(find_frames))
         .route("/api/docs/{id}/export", post(export_doc))
+        .route("/api/docs/{id}/page-render", post(page_render))
+        .route("/api/docs/{id}/pages", post(page_export))
         .route("/api/export/check", post(export_check))
         .route("/api/scanner", get(scanner))
         .route("/api/profile", get(profile))
@@ -81,9 +83,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/holder/frames", post(holder_frames))
         .route("/api/flatbed", get(flatbed))
         .route("/api/flatbed/preview", post(flatbed_preview))
-        .route("/api/flatbed/image", get(flatbed_image))
+        .route("/api/flatbed/render", post(flatbed_render))
         .route("/api/flatbed/scan", post(flatbed_scan))
-        .route("/api/pdf", post(make_pdf))
+        .route("/api/stack", get(stack).put(set_stack).post(add_to_stack))
+        .route("/api/stack/pdf", post(stack_pdf))
         .route("/api/settings", get(settings).put(save_settings))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -894,35 +897,23 @@ async fn flatbed(State(st): State<Shared>) -> Response {
 }
 
 #[derive(Deserialize)]
-struct GlassImageQuery {
+struct GlassRender {
     #[serde(default)]
     tone: Tone,
-    /// Balance to the page's own paper (in the box, if any).
+    /// Paper white, measured in each box.
     #[serde(default)]
     paper: bool,
-    /// A box of the preview (shares of it), all four or none.
-    x: Option<f64>,
-    y: Option<f64>,
-    w: Option<f64>,
-    h: Option<f64>,
+    /// The pages' boxes (shares of the glass).
+    #[serde(default)]
+    boxes: Vec<Area>,
 }
 
-/// The glass preview as the page will come out, or a box of it: a JPEG.
-async fn flatbed_image(State(st): State<Shared>, Query(q): Query<GlassImageQuery>) -> Response {
+/// The glass preview as its pages will come out: a JPEG.
+async fn flatbed_render(State(st): State<Shared>, Json(b): Json<GlassRender>) -> Response {
     let Some(g) = current_glass(&st) else {
         return not_found();
     };
-    let area = match (q.x, q.y, q.w, q.h) {
-        (Some(x), Some(y), Some(w), Some(h)) => Some(Area { x, y, w, h }),
-        (None, None, None, None) => None,
-        _ => {
-            return fail(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "a box needs x, y, w and h",
-            );
-        }
-    };
-    match heavy(&st, move || g.image(q.tone, q.paper, area.as_ref())).await {
+    match heavy(&st, move || g.image(b.tone, b.paper, &b.boxes)).await {
         Ok(Ok(jpg)) => jpeg_response(jpg),
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
         Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -943,6 +934,9 @@ struct PageBody {
     /// Balance each page to its own paper rather than the profile's white.
     #[serde(default)]
     paper: bool,
+    /// Each page also joins the stack, for a PDF.
+    #[serde(default)]
+    stack: bool,
     pages: Vec<PageItem>,
 }
 
@@ -984,6 +978,7 @@ async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Resp
         dpi,
         tone: b.tone,
         paper: b.paper,
+        stack: b.stack,
         pages: b
             .pages
             .into_iter()
@@ -1010,17 +1005,219 @@ async fn flatbed_scan(State(st): State<Shared>, Json(b): Json<PageBody>) -> Resp
     StatusCode::ACCEPTED.into_response()
 }
 
+/// A file opened as a page (SPEC 4.2), as its pages will come out: a
+/// JPEG, as the glass's render.
+async fn page_render(
+    State(st): State<Shared>,
+    Path(id): Path<u64>,
+    Json(b): Json<GlassRender>,
+) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    let work = move || Glass::of_doc(&doc).image(b.tone, b.paper, &b.boxes);
+    match heavy(&st, work).await {
+        Ok(Ok(jpg)) => jpeg_response(jpg),
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Cut the pages from a file opened as a page and write each as a picture,
+/// as a scan writes them (with `stack`, each joins the stack): `{files}`.
+/// Its resolution is the file's own, or `dpi` when the file doesn't say.
+/// 409 for a taken file, 422 for a project, a bad name or box, or no
+/// resolution; 507 short of room.
+async fn page_export(
+    State(st): State<Shared>,
+    Path(id): Path<u64>,
+    Json(b): Json<PageBody>,
+) -> Response {
+    let Some(doc) = st.docs.get(id) else {
+        return not_found();
+    };
+    if doc.project.is_some() {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "A project is film: open it with Film.",
+        );
+    }
+    let Some(dpi) = doc.dpi.or(b.dpi).filter(|d| (50..=20000).contains(d)) else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "The file doesn't say its resolution: choose one.",
+        );
+    };
+    let names: Vec<String> = b.pages.iter().map(|p| p.name.clone()).collect();
+    let dest = match destination(&st, &b.folder, "picture", &b.format, &names) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let job = crate::flatbed::PageJob {
+        folder: dest.folder,
+        format: dest.format,
+        dpi,
+        tone: b.tone,
+        paper: b.paper,
+        stack: b.stack,
+        pages: b
+            .pages
+            .into_iter()
+            .zip(dest.names)
+            .map(|(p, name)| crate::flatbed::Page {
+                name,
+                area: p.area,
+                turns: p.turns,
+            })
+            .collect(),
+    };
+    // Room for it: the file read whole again, and every page written.
+    let (w, h) = (doc.width as u64, doc.height as u64);
+    let sizes: Vec<u64> = job
+        .pages
+        .iter()
+        .map(|p| (p.area.w * w as f64) as u64 * (p.area.h * h as f64) as u64)
+        .collect();
+    let mut needs = crate::room::Needs::of(&sizes, crate::export::Output::Picture, job.format);
+    needs.memory += w * h * crate::room::PIXEL;
+    if let Err(why) = needs.check(&job.folder) {
+        return fail(StatusCode::INSUFFICIENT_STORAGE, why);
+    }
+    let shown = format!("{} ({} pages)", doc.name, job.pages.len());
+    let station = st.clone();
+    match heavy(&st, move || station.station.export_pages(&doc, &job)).await {
+        Ok(Ok(files)) => {
+            note!("pages cut from {shown}: {}", files.join(", "));
+            Json(Written { files }).into_response()
+        }
+        Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
+        Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Serialize)]
+struct StackEntry {
+    /// The picture, as the browse listing gives paths (for its thumbnail).
+    path: String,
+    name: String,
+    dpi: u32,
+    /// Its size on disk, for the PDF's.
+    bytes: u64,
+}
+
+/// The stack as the page shows it.
+fn stack_of(st: &Shared) -> Vec<StackEntry> {
+    st.station
+        .stack
+        .grab()
+        .iter()
+        .map(|p| StackEntry {
+            path: st.places.wire(&p.path).unwrap_or_default(),
+            name: p
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            dpi: p.dpi,
+            bytes: std::fs::metadata(&p.path).map(|m| m.len()).unwrap_or(0),
+        })
+        .collect()
+}
+
+/// The pages waiting for a PDF, in order.
+async fn stack(State(st): State<Shared>) -> Json<Vec<StackEntry>> {
+    Json(stack_of(&st))
+}
+
+#[derive(Deserialize)]
+struct StackOrder {
+    /// The stack's pages (their paths, as `GET /api/stack` gives them) in
+    /// their new order; a page left out leaves the stack.
+    paths: Vec<String>,
+}
+
+/// Reorder the stack, or take pages out of it (their pictures stay).
+async fn set_stack(State(st): State<Shared>, Json(b): Json<StackOrder>) -> Response {
+    {
+        let mut stack = st.station.stack.grab();
+        let mut next = Vec::with_capacity(b.paths.len());
+        for path in &b.paths {
+            let found = stack
+                .iter()
+                .find(|p| st.places.wire(&p.path).as_deref() == Some(path.as_str()));
+            match found {
+                Some(p) if !next.contains(p) => next.push(p.clone()),
+                _ => {
+                    return fail(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!("{path} isn't in the stack"),
+                    );
+                }
+            }
+        }
+        *stack = next;
+    }
+    Json(stack_of(&st)).into_response()
+}
+
+#[derive(Deserialize)]
+struct StackAdd {
+    /// Pictures already on disk, as browse gives paths, in the order they
+    /// go at the stack's end.
+    paths: Vec<String>,
+}
+
+/// Add pictures already on disk to the stack's end, whole (not cut): each
+/// at the resolution its file records, else the page DPI setting. All or
+/// none: refused when one is missing, isn't a picture, or is in the stack
+/// already (a page is in a PDF once).
+async fn add_to_stack(State(st): State<Shared>, Json(b): Json<StackAdd>) -> Response {
+    let fallback = st.settings.current.grab().page_dpi;
+    let mut adding: Vec<crate::flatbed::StackPage> = Vec::with_capacity(b.paths.len());
+    for path in &b.paths {
+        let Ok(real) = st.places.resolve(path) else {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{path} isn't there"),
+            );
+        };
+        let picture = real.is_file()
+            && crate::browse::is_openable(&real)
+            && !real
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("snrx"));
+        if !picture {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{path} isn't a picture"),
+            );
+        }
+        let twice = adding.iter().any(|p| p.path == real)
+            || st.station.stack.grab().iter().any(|p| p.path == real);
+        if twice {
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("{path} is in the PDF already"),
+            );
+        }
+        // A file header's first bytes: quick, no picture decoded.
+        let dpi = docs::dpi_of(&real).unwrap_or(fallback);
+        adding.push(crate::flatbed::StackPage { path: real, dpi });
+    }
+    if adding.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "No pictures to add.");
+    }
+    note!("{} pictures added to the stack", adding.len());
+    st.station.stack.grab().extend(adding);
+    Json(stack_of(&st)).into_response()
+}
+
 #[derive(Deserialize)]
 struct PdfBody {
-    /// The folder the pages are in, and the PDF goes.
+    /// Where the PDF goes.
     folder: String,
-    /// The PDF's name, without `.pdf`.
+    /// Its name, without `.pdf`.
     name: String,
-    /// The pages' file names in the folder, in order.
-    pages: Vec<String>,
-    /// The pages' resolution, for the PDF's page size; the profile's page
-    /// default when left out.
-    dpi: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -1028,30 +1225,25 @@ struct Made {
     file: String,
 }
 
-/// A PDF of pictures in a folder, one a page: `{file}`, or what is wrong
-/// (409 when the PDF's name is taken, 404 for a page not there).
-async fn make_pdf(State(st): State<Shared>, Json(b): Json<PdfBody>) -> Response {
-    use crate::export::check_name;
+/// The stack as one PDF, a page a picture, in its order: `{file}`, and
+/// the stack empties. 409 when the name is taken.
+async fn stack_pdf(State(st): State<Shared>, Json(b): Json<PdfBody>) -> Response {
     let Ok(folder) = st.places.resolve(&b.folder) else {
         return fail(StatusCode::NOT_FOUND, "That folder isn't there any more.");
     };
-    let name = b.name.trim();
-    if let Err(e) = check_name(name, false) {
+    let name = b.name.trim().to_string();
+    if let Err(e) = crate::export::check_name(&name, false) {
         return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
     }
-    if b.pages.is_empty() {
+    let pages = st.station.stack.grab().clone();
+    if pages.is_empty() {
         return fail(StatusCode::UNPROCESSABLE_ENTITY, "No pages for the PDF.");
     }
-    let mut pages = Vec::with_capacity(b.pages.len());
-    for p in &b.pages {
-        if let Err(e) = check_name(p, false) {
-            return fail(StatusCode::UNPROCESSABLE_ENTITY, e.to_string());
-        }
-        let path = folder.join(p);
-        if !path.is_file() {
-            return fail(StatusCode::NOT_FOUND, format!("{p} isn't in that folder."));
-        }
-        pages.push(path);
+    if let Some(gone) = pages.iter().find(|p| !p.path.is_file()) {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("{} isn't there any more.", gone.path.display()),
+        );
     }
     let file = format!("{name}.pdf");
     let path = folder.join(&file);
@@ -1059,15 +1251,19 @@ async fn make_pdf(State(st): State<Shared>, Json(b): Json<PdfBody>) -> Response 
         let shown = st.places.shown(&folder);
         return fail(StatusCode::CONFLICT, format!("Already in {shown}: {file}"));
     }
-    let dpi = b.dpi.unwrap_or(crate::profile::ACTIVE.page_default_dpi);
+    let made = pages.clone();
     let done = heavy(&st, move || {
-        let pages: Vec<&std::path::Path> = pages.iter().map(|p| p.as_path()).collect();
-        crate::export::write_new(&path, |w| crate::pdf::write(w, &pages, dpi))
+        let pages: Vec<(&std::path::Path, u32)> =
+            made.iter().map(|p| (p.path.as_path(), p.dpi)).collect();
+        crate::export::write_new(&path, |w| crate::pdf::write(w, &pages))
     })
     .await;
     match done {
         Ok(Ok(())) => {
-            note!("PDF written: {file}");
+            note!("PDF written: {file}, {} pages", pages.len());
+            // Only the pages it holds leave the stack: one scanned meanwhile
+            // stays.
+            st.station.stack.grab().retain(|p| !pages.contains(p));
             Json(Made { file }).into_response()
         }
         Ok(Err(e)) => fail(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")),
@@ -1238,10 +1434,15 @@ mod tests {
     use tower::ServiceExt;
 
     fn app(token: Option<&str>) -> Router {
-        router(Arc::new(AppState {
+        router(state(token, Places::default()))
+    }
+
+    /// The server's state, Open's place being `places`.
+    fn state(token: Option<&str>, places: Places) -> Shared {
+        Arc::new(AppState {
             token: token.map(str::to_string),
             cookie: token_cookie(7676),
-            places: Places::default(),
+            places,
             docs: Docs::default(),
             station: Station::new(Box::new(crate::scanner::Scanimage::new(
                 crate::profile::ACTIVE,
@@ -1249,7 +1450,233 @@ mod tests {
             settings: Store::open(&std::env::temp_dir().join("scanrx-test-none")).unwrap(),
             thumbs: Thumbs::default(),
             heavy: tokio::sync::Semaphore::new(HEAVY),
-        }))
+        })
+    }
+
+    /// A request with a JSON body.
+    async fn send(app: Router, method: &str, uri: &str, body: &str) -> Response {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        app.oneshot(req).await.unwrap()
+    }
+
+    async fn json(res: Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// The stack's names, in order.
+    fn names(v: &serde_json::Value) -> Vec<&str> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_file_opens_as_a_page_and_is_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        image::RgbImage::from_pixel(60, 90, image::Rgb([230, 220, 200]))
+            .save(home.join("sheet.png"))
+            .unwrap();
+        let st = state(
+            None,
+            Places {
+                home: Some(home.clone()),
+            },
+        );
+        let id = st.docs.add(docs::read(&home.join("sheet.png")).unwrap()).id;
+        let app = router(st.clone());
+
+        // As it will come out.
+        let res = send(
+            app.clone(),
+            "POST",
+            &format!("/api/docs/{id}/page-render"),
+            r#"{"tone":"gray","paper":true,"boxes":[{"x":0,"y":0,"w":1,"h":0.5}]}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "image/jpeg");
+
+        // A PNG doesn't say its resolution: one must be chosen.
+        let body = |dpi: &str| {
+            format!(
+                r#"{{"folder":"","format":"jpeg",{dpi}"stack":true,
+                "pages":[{{"name":"top","area":{{"x":0,"y":0,"w":1,"h":0.5}}}},
+                         {{"name":"bottom","area":{{"x":0,"y":0.5,"w":1,"h":0.5}},"turns":2}}]}}"#
+            )
+        };
+        let uri = format!("/api/docs/{id}/pages");
+        let res = send(app.clone(), "POST", &uri, &body("")).await;
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let res = send(app.clone(), "POST", &uri, &body(r#""dpi":300,"#)).await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let files = json(res).await;
+        assert_eq!(files["files"], serde_json::json!(["top.jpg", "bottom.jpg"]));
+        assert_eq!(docs::dpi_of(&home.join("top.jpg")), Some(300));
+        assert_eq!(st.station.stack.grab().len(), 2);
+        // Again: the names are taken.
+        let res = send(app.clone(), "POST", &uri, &body(r#""dpi":300,"#)).await;
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn the_stack_reorders_and_makes_a_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        for name in ["a.jpg", "b.jpg"] {
+            let img = image::RgbImage::from_pixel(40, 60, image::Rgb([200, 190, 180]));
+            img.save(home.join(name)).unwrap();
+        }
+        let st = state(
+            None,
+            Places {
+                home: Some(home.clone()),
+            },
+        );
+        st.station.stack.grab().extend([
+            crate::flatbed::StackPage {
+                path: home.join("a.jpg"),
+                dpi: 200,
+            },
+            crate::flatbed::StackPage {
+                path: home.join("b.jpg"),
+                dpi: 400,
+            },
+        ]);
+        let app = router(st.clone());
+
+        // As scanned, with the browse form of each path.
+        let v = json(get(app.clone(), "/api/stack", &[]).await).await;
+        assert_eq!(names(&v), ["a.jpg", "b.jpg"]);
+        assert_eq!(v[0]["path"], "a.jpg");
+        assert_eq!(v[1]["dpi"], 400);
+
+        // Reordered.
+        let res = send(
+            app.clone(),
+            "PUT",
+            "/api/stack",
+            r#"{"paths":["b.jpg","a.jpg"]}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(names(&json(res).await), ["b.jpg", "a.jpg"]);
+
+        // Pictures from disk join its end, whole, at their own resolution
+        // or else the page DPI setting; all or none.
+        let mut c = image::RgbImage::from_pixel(30, 30, image::Rgb([1, 2, 3]));
+        c.put_pixel(0, 0, image::Rgb([9, 9, 9]));
+        let mut jpeg = Vec::new();
+        let mut enc = image::codecs::jpeg::JpegEncoder::new(&mut jpeg);
+        enc.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(300));
+        enc.encode_image(&c).unwrap();
+        std::fs::write(home.join("c.jpg"), jpeg).unwrap();
+        image::RgbImage::from_pixel(30, 30, image::Rgb([1, 2, 3]))
+            .save(home.join("d.png"))
+            .unwrap();
+        std::fs::write(home.join("e.snrx"), b"{}").unwrap();
+        for bad in [
+            r#"{"paths":["c.jpg","nope.jpg"]}"#,
+            r#"{"paths":["c.jpg","e.snrx"]}"#,
+            r#"{"paths":["c.jpg","a.jpg"]}"#,
+            r#"{"paths":["c.jpg","c.jpg"]}"#,
+            r#"{"paths":[]}"#,
+        ] {
+            let res = send(app.clone(), "POST", "/api/stack", bad).await;
+            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        }
+        assert_eq!(st.station.stack.grab().len(), 2);
+        let res = send(
+            app.clone(),
+            "POST",
+            "/api/stack",
+            r#"{"paths":["d.png","c.jpg"]}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = json(res).await;
+        assert_eq!(names(&v), ["b.jpg", "a.jpg", "d.png", "c.jpg"]);
+        let fallback = st.settings.current.grab().page_dpi;
+        assert_eq!(v[2]["dpi"], fallback);
+        assert_eq!(v[3]["dpi"], 300);
+        let res = send(
+            app.clone(),
+            "PUT",
+            "/api/stack",
+            r#"{"paths":["b.jpg","a.jpg"]}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+
+        // A path not in it, or twice, changes nothing.
+        for bad in [r#"{"paths":["c.jpg"]}"#, r#"{"paths":["a.jpg","a.jpg"]}"#] {
+            let res = send(app.clone(), "PUT", "/api/stack", bad).await;
+            assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        assert_eq!(st.station.stack.grab().len(), 2);
+
+        // The PDF, in the stack's order; the stack empties, the pictures stay.
+        let res = send(
+            app.clone(),
+            "POST",
+            "/api/stack/pdf",
+            r#"{"folder":"","name":"doc"}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(json(res).await["file"], "doc.pdf");
+        let pdf = std::fs::read(home.join("doc.pdf")).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        // b.jpg first: 40 x 60 px at 400 dpi is 7.2 x 10.8 pt.
+        let text = String::from_utf8_lossy(&pdf);
+        let first = text.find("/MediaBox [0 0 7.20 10.80]").expect("b's page");
+        let second = text.find("/MediaBox [0 0 14.40 21.60]").expect("a's page");
+        assert!(first < second);
+        assert!(st.station.stack.grab().is_empty());
+        assert!(home.join("a.jpg").is_file() && home.join("b.jpg").is_file());
+
+        // Nothing left to make.
+        let res = send(
+            app.clone(),
+            "POST",
+            "/api/stack/pdf",
+            r#"{"folder":"","name":"doc2"}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Taking a page out of the stack; a name taken is refused.
+        st.station.stack.grab().extend([
+            crate::flatbed::StackPage {
+                path: home.join("a.jpg"),
+                dpi: 200,
+            },
+            crate::flatbed::StackPage {
+                path: home.join("b.jpg"),
+                dpi: 400,
+            },
+        ]);
+        let res = send(app.clone(), "PUT", "/api/stack", r#"{"paths":["a.jpg"]}"#).await;
+        assert_eq!(names(&json(res).await), ["a.jpg"]);
+        let res = send(
+            app.clone(),
+            "POST",
+            "/api/stack/pdf",
+            r#"{"folder":"","name":"doc"}"#,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::CONFLICT);
+        assert_eq!(st.station.stack.grab().len(), 1);
     }
 
     async fn get(app: Router, uri: &str, headers: &[(&str, &str)]) -> Response {

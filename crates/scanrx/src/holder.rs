@@ -72,6 +72,8 @@ pub struct Station {
     pub holder: Mutex<Option<Arc<Holder>>>,
     /// The last preview of the flatbed's glass (flatbed.rs).
     pub flatbed: Mutex<Option<Arc<crate::flatbed::Glass>>>,
+    /// Pages scanned with PDF on, waiting to be made into one (flatbed.rs).
+    pub stack: Mutex<Vec<crate::flatbed::StackPage>>,
     /// The running scan as it comes.
     pub live: Mutex<Option<Live>>,
     /// Where a scan's rows wait on disk to be cut (spool.rs); None holds
@@ -87,6 +89,7 @@ impl Station {
             cancel: AtomicBool::new(false),
             holder: Mutex::new(None),
             flatbed: Mutex::new(None),
+            stack: Mutex::new(Vec::new()),
             live: Mutex::new(None),
             spool: None,
         }
