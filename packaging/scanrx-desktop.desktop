@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ScanRx
+GenericName=Film scanning
+Comment=Scan film and convert negatives. Never changes a source.
+Exec=scanrx-desktop %f
+MimeType=application/vnd.scanrx.project;
+Icon=app.scanrx
+Terminal=false
+Categories=Graphics;Photography;Scanning;
+StartupWMClass=scanrx-desktop

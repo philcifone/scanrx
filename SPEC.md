@@ -45,7 +45,7 @@ Tests enforce these.
 (`build.rs` embeds `web/dist`, or a placeholder page when the app isn't built).
 It scans by running SANE's `scanimage` as a child process, one per scan,
 behind a `Scanner` trait (`scanner.rs`): a crash in the closed-source Epson
-plugin ends that process, not the app, and cancel kills it. The scan comes on
+plugin ends that process, not the app, and cancel stops it (4). The scan comes on
 stdout as PNM (16-bit P6), read a few rows at a time into a `Sink` as the lamp
 passes; errors come on stderr. Progress is the share of rows read. One job runs at a time (`holder.rs`,
 `Station`); a second gets 409. Tests use a fake `Scanner`, and
@@ -69,14 +69,64 @@ from a file, for working on the app without the lamp moving.
   export, and every server error. As a service, journald keeps it with the
   time.
 
-The desktop app is a Tauri window around the same server, as
-`photorx-desktop`. *(planned: 0.2.0)*
+**The desktop app** (`crates/scanrx-desktop`, copied from photoRx's
+`photorx-desktop`) is a Tauri window around the same server: it runs
+`scanrx serve --desktop` on 7676 as its child (the kernel stops the child
+if the app dies) or, with Keep running on, joins the systemd user service,
+which runs the same command. The window opens at once on a bundled page:
+the icon and the title, a little dim, and under them the lamp (the live
+scan's) coming on as a cold lamp does, a flicker and then a breathing glow,
+with "Warming up the lamp". Once the server answers and the lamp has warmed
+at least 1.1 s, the words turn to "Scanning your negatives" and the same
+lamp rises over the title and the icon, bottom to top, lighting them as it
+passes (1.1 s); then the window goes to the server. A show for the app
+connecting, not the scanner. With reduced motion the lamp is on and still.
+If the server cannot start, the page says why. `scanrx` is found beside the app, else on the
+`PATH` (`SCANRX_BIN` overrides); `--data DIR` uses another data folder.
+
+- **One owner for the scanner:** one ScanRx server on 7676 at a time. The
+  app joins a server there that answers to its secrets (the service, or
+  another window's) instead of starting its own; with Keep running on it
+  starts none; switching Keep running stops one server before the other
+  starts, refused while the scanner works. If something else holds 7676,
+  the app's server takes a free port and Keep running is not offered; a
+  second ScanRx that way finds the scanner busy (SANE's USB claim) and
+  never resets it.
+- **One app at a time** on the default data folder
+  (tauri-plugin-single-instance): started again, by a double-clicked
+  `.snrx` or the launcher, the running app opens the file and comes
+  forward, and the new copy quits. Two windows would share one server, and
+  one could stop it under the other. With `--data`, a second copy runs
+  beside it (development).
+- **Closing the window during a preview or scan** of the app's own server
+  never cancels it: a machine cut short can hang (4). The window stays,
+  with a message (in the app's own formal words: a precise mechanical
+  operation, waiting before risking the device, closing once it is
+  complete; where Keep running is offered, how to turn it on), and
+  closes by itself once the scanner is idle; closed again meanwhile, it
+  goes on waiting. A server that stops answering for
+  2 minutes straight is taken as hung, and the window closes then. "Its
+  own" is whether the app holds a server now (Keep running turned off
+  starts one). The service carries on, so its window just closes.
+- **A restart in place** (`restart.rs`, photoRx's): Open to other devices
+  and New token start the server again with `exec`, the same process id
+  and port, so the app's child stays its child and systemd sees no restart.
+  It drops the open file and the holder preview; both are refused while the
+  scanner works.
+- **`.snrx` from the file manager:** `scanrx-desktop FILE` (Linux's `%f`;
+  macOS's open event) hands the path to the page once, which asks
+  `/api/desktop/file` how to name it and opens it as Open does. From
+  anywhere: inside home as Open names it (previous and next work), else in
+  full, which `/api/open` takes from the window alone (no previous and
+  next there: Open's listing stays inside home).
 
 ### 3.2 Repository layout
 
 ```
 crates/scanrx          server: routes, token guard, scanner, frames, settings; embeds web/
-packaging/systemd      the user service (just install)
+crates/scanrx-desktop  the desktop app (Tauri): its opening page, icons, the .snrx type
+packaging/systemd      the user service (Keep running; just install)
+packaging/scanrx-desktop.desktop  the launcher entry
 packaging/v600         the V600's driver packages, kept (its README)
 crates/rx-film         negative to positive conversion
 web/                   the Svelte app
@@ -87,7 +137,9 @@ docs/options/          options rounds and mockups
 ### 3.3 Data folder
 
 `~/.local/share/scanrx` (`$XDG_DATA_HOME/scanrx`, or `--data`). It holds
-`settings.toml` and, for the desktop app, the token.
+`settings.toml` and, for `serve --desktop`, `token` and `desktop-key`
+(the first line of each, 32 hex digits, mode 600, made at the first start
+by the server or the app, whichever comes first).
 
 `settings.toml`, version 1: `version`, `film` (the roll's film in Adjust: color, bw, slide; default
 color), `film_format` (the roll's Format in Adjust: 35mm, 645, 6x6, 6x7,
@@ -102,7 +154,9 @@ frames after a preview; default true). Document mode's (4.2, 8):
 ignored: the sheets ask each time),
 `page_dpi` (200, 400, 600, 1200; default 600), `page_format` (tiff, jpeg,
 both; default jpeg), `page_prefix` (default "page") and `page_next` (the
-next page's number; default 1). Missing keys take their
+next page's number; default 1); and `open_to_other_devices` (`serve
+--desktop` listens on every address, not 127.0.0.1; default false; changed
+only from the desktop window, a save from the page keeps it). Missing keys take their
 defaults; a file from a newer version is refused, not misread. Written whole
 and renamed into place. ScanRx keeps no database
 and no cache that matters: everything it makes goes where the user exports it.
@@ -148,6 +202,14 @@ loaded from files (ROADMAP, Later). The page reads the public part
   Still not opening: "Scanner is not responding. Check hardware
   connections, power on/off the device, and try again." A busy scanner
   (another program's) is never reset.
+- **Cancel asks `scanimage` to stop** (SIGTERM): it cancels with the
+  driver, so the scanner is let go as Ctrl-C would. Only if it is still
+  running after 60 s (past the lamp's warm-up, which the driver may finish
+  first) is it killed: a kill in the warm-up once left the V600's firmware
+  hung, gone from USB until it was turned off and on.
+- **A scanner gone from USB after the reset** (it was there a moment ago)
+  has hung: "Scanner is not responding..." as above, never "No V600
+  found", which is for a scanner that was never there.
 - Errors in words a person can act on: iscan answers only "Invalid argument"
   when the film unit can't start, most often because the white document mat
   is still in the lid. Its focus option reads inactive with the film unit, so
@@ -523,10 +585,29 @@ it gets a sign-in page. `?token=` sets the cookie once and redirects to the
 clean URL. Every response carries a strict Content-Security-Policy.
 
 For a home network, and from outside it through a VPN: never forward its port
-to the internet (plain HTTP, one token). `just install` puts the binary in
-`~/.local/bin`, a token in `~/.local/share/scanrx/token`, and a systemd user
-service (`packaging/systemd/scanrx.service`: the LAN, port 7676, restarted if
-it fails), not started.
+to the internet (plain HTTP, one token).
+
+**`serve --desktop`**, as the desktop app and its service run it (photoRx's
+mode): the token and the desktop key from the data folder (3.3), and, unless
+`--host` says, 127.0.0.1, or every address with `open_to_other_devices`.
+The window sends the key as `X-ScanRx-Desktop` with every request (the
+app's script gives it only to pages from the server's own address); the
+desktop routes (section 9) answer only with it (403 otherwise), so a device
+holding the token alone cannot open the server to the network, read the
+token or name files on the server's disk. The window's pages may call the
+app's three commands (Keep running's two, `launch_file`) and nothing else.
+
+**The service** (`packaging/systemd/scanrx.service`): `scanrx serve
+--desktop`, restarted if it fails. Keep running enables it (the app writes
+it into `~/.config/systemd/user` with its own `scanrx`'s path, unless the
+package's is in `/usr/lib/systemd/user`); `just install` installs the binary
+and the unit alone, not started, for a computer that only serves (Open to
+other devices then by `open_to_other_devices = true` in `settings.toml`).
+
+**The desktop app installed** (`just install-desktop`, into `~/.local`):
+`scanrx` and `scanrx-desktop`, the launcher entry, the icons
+(`app.scanrx`), and the `.snrx` type (`application/vnd.scanrx.project`,
+by name and by the `mimetype` entry at byte 30).
 
 It installs as an app (a PWA, as photoRx): `manifest.webmanifest`, icons from
 `web/public/icon.svg` (`scripts/icons.sh` makes the PNGs) and iOS's meta tags;
@@ -807,7 +888,18 @@ face with its top-bar icon.
 frames everywhere: after a preview and as a file opens; off, a preview
 starts with no boxes and a file opens whole, for + and Find frames; and
 Naming (section 6). **Documents:** Naming, a page's prefix and the next
-page's number (the Scan sheet's, 4.2).
+page's number (the Scan sheet's, 4.2). **Other devices,** last and in the
+desktop app's window only (photoRx's card, in ScanRx's keys), each acting
+at once without Save: **Keep running** (an On key; when the app offers it:
+Linux with systemd, the default data folder, port 7676), "Serves with the
+window closed, and from login"; **Open to other devices** (an On key),
+"Phones and browsers on this network"; then, while open, each address as
+`http://ADDRESS:7676`, the chosen one (the LAN's first) with its QR code
+(the address with `?token=`, which signs a phone in), "Scan, or type it,
+then the token"; and the token, hidden, with Copy and New (New asks first:
+"Every other device signs in again with the new token."; the window signs
+itself back in). A line under the card says what the server is doing while
+a change takes effect, or why it was refused.
 
 ## 9. HTTP API
 
@@ -816,7 +908,7 @@ page's number (the Scan sheet's, 4.2).
 | `GET /api/status` | version, whether the web app is built |
 | `GET /api/browse?path=&files=` | a folder's folders, and with `files` the files Open offers; each `{name, path, size, modified}` (seconds since 1970) |
 | `GET /api/thumb?path=&v=` | a file's thumbnail as Open shows it (section 5), a JPEG within 320 px; `v` (its size and time) lets the browser keep it |
-| `POST /api/open {path}` | read one file; returns `{id, name, width, height, project, source, dpi}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null; `dpi`: the resolution it records, or null) |
+| `POST /api/open {path}` | read one file (inside home; anywhere, in full, from the desktop window); returns `{id, name, width, height, project, source, dpi}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null; `dpi`: the resolution it records, or null) |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |
 | `POST /api/docs/{id}/render {conversion, turns, flip, negative, area, roll}` | the preview, JPEG, or the frame of it in `area` (shares); `roll`: the files (ids) and frames (`{id, area}`) whose statistics Balance Roll uses |
@@ -848,7 +940,12 @@ page's number (the Scan sheet's, 4.2).
 | `PUT /api/stack {paths}` | the stack in a new order; a page left out leaves it (its picture stays). 422 for a path not in it |
 | `POST /api/stack {paths}` | pictures on disk to the stack's end, whole, in order, each at its file's resolution or the page DPI setting: the stack after. All or none: 422 for one missing, not a picture, or in the stack already |
 | `POST /api/stack/pdf {folder, name}` | the stack as `NAME.pdf`: `{file}`, and those pages leave the stack; 409 when the file is there, 404 for a page gone, 422 for an empty stack or a bad name |
-| `GET`, `PUT /api/settings` | `settings.toml` |
+| `GET`, `PUT /api/settings` | `settings.toml` (a PUT keeps `open_to_other_devices`) |
+| `GET /api/desktop/serving` | the desktop window's: `{open, port, addresses, token}`; addresses (IPv4, the default route's first, no container bridges) only while open |
+| `POST /api/desktop/open {open}` | the window's: Open to other devices, saved; `{restarting}`, and the server starts again when it changed; 409 while the scanner works |
+| `POST /api/desktop/token` | the window's: a new token, `{token}`, and the server starts again; 409 while the scanner works |
+| `GET /api/desktop/qr?address=` | the window's: the QR code of `http://ADDRESS:PORT/?token=`, SVG; 400 for an address not this computer's |
+| `POST /api/desktop/file {path}` | the window's: a `.snrx` the app was started with, in full: `{path}` to open it by, as Open names it inside home, else in full; 400 for another kind, 404 when it is not there |
 
 Renders take `turns` (quarter turns clockwise) and `flip` (left to right,
 after the turns). Without `conversion.base`, a holder frame uses its strip's

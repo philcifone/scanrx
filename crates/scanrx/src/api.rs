@@ -29,6 +29,15 @@ pub struct AppState {
     pub token: Option<String>,
     /// The token cookie's name, which carries the port.
     pub cookie: String,
+    /// The desktop app's secret (`serve --desktop`): a request carrying it
+    /// comes from the app's own window (desktop.rs). None otherwise.
+    pub desktop_key: Option<String>,
+    /// Listening on the network, not this computer only.
+    pub open: bool,
+    /// The port it listens on, for the address other devices use.
+    pub port: u16,
+    /// The data folder (the token's file, for a new one).
+    pub data: std::path::PathBuf,
     /// Where Open may browse.
     pub places: Places,
     /// The open files.
@@ -88,6 +97,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/stack", get(stack).put(set_stack).post(add_to_stack))
         .route("/api/stack/pdf", post(stack_pdf))
         .route("/api/settings", get(settings).put(save_settings))
+        .merge(crate::desktop::routes())
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -111,7 +121,7 @@ async fn status() -> Json<Status> {
 
 /// An error as the browser gets it: a status and one line of text. A
 /// server error (a bug, not a bad request) goes to the log too.
-fn fail(status: StatusCode, msg: impl Into<String>) -> Response {
+pub(crate) fn fail(status: StatusCode, msg: impl Into<String>) -> Response {
     let msg = msg.into();
     if status.is_server_error() {
         fault!("{status}: {msg}");
@@ -199,8 +209,16 @@ struct OpenBody {
     path: String,
 }
 
-async fn open(State(st): State<Shared>, Json(b): Json<OpenBody>) -> Response {
-    let Ok(real) = st.places.resolve(&b.path) else {
+async fn open(State(st): State<Shared>, headers: HeaderMap, Json(b): Json<OpenBody>) -> Response {
+    // Inside a place, from anyone with the token; anywhere, in full, from
+    // the desktop app's own window (a file it was started with: the
+    // person at this computer may open any file they can read).
+    let real = st.places.resolve(&b.path).ok().or_else(|| {
+        (b.path.starts_with('/') && crate::desktop::from_app(&st, &headers))
+            .then(|| std::path::Path::new(&b.path).canonicalize().ok())
+            .flatten()
+    });
+    let Some(real) = real else {
         return not_found();
     };
     if !real.is_file() || !crate::browse::is_openable(&real) {
@@ -1274,7 +1292,7 @@ async fn stack_pdf(State(st): State<Shared>, Json(b): Json<PdfBody>) -> Response
 // ---- The access token -------------------------------------------------
 
 /// Compare two secrets in time that doesn't depend on where they differ.
-fn same_secret(a: &str, b: &str) -> bool {
+pub(crate) fn same_secret(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())
@@ -1442,6 +1460,10 @@ mod tests {
         Arc::new(AppState {
             token: token.map(str::to_string),
             cookie: token_cookie(7676),
+            desktop_key: None,
+            open: false,
+            port: 7676,
+            data: std::env::temp_dir().join("scanrx-test-none"),
             places,
             docs: Docs::default(),
             station: Station::new(Box::new(crate::scanner::Scanimage::new(

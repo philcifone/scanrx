@@ -1,23 +1,30 @@
-# ScanRx's server as a systemd user service, installed by `just install`
-# (until the desktop app and its package, which run it with Keep running,
-# as photoRx's photorx.service). It listens on the LAN, port 7676, with the
-# token in ~/.local/share/scanrx/token: open
-# http://THIS-COMPUTER:7676/?token=THE-TOKEN once, and the browser keeps
-# it. Its log, with times: journalctl --user -u scanrx
-#
+# ScanRx's server as a systemd user service: Settings' Keep running in the
+# desktop app, which enables it with
 #   systemctl --user enable --now scanrx.service
+# and its window then joins it. `just install` installs it without the
+# app, for a computer that only serves. It runs while you are logged in; to
+# keep it running after you log out, as a server would: loginctl
+# enable-linger
 #
-# It runs while you are logged in; to keep it running after you log out,
-# as a server would: loginctl enable-linger
+# The token and the app's key are in the data folder
+# (~/.local/share/scanrx/token, desktop-key). It listens on this computer
+# only until Settings' Open to other devices is on (the desktop app's), or,
+# without the app, `open_to_other_devices = true` in
+# ~/.local/share/scanrx/settings.toml. Then: http://THIS-COMPUTER:7676/
+# ?token=THE-TOKEN once, and the browser keeps it. Its log, with times:
+# journalctl --user -u scanrx
 #
 # For your network only (a VPN from outside): never forward its port.
+#
+# The path below is the package's; the desktop app and `just install`
+# write the unit with their own.
 
 [Unit]
 Description=ScanRx, scanning film on the LAN
 After=network-online.target
 
 [Service]
-ExecStart=%h/.local/bin/scanrx serve --host 0.0.0.0 --token-file %h/.local/share/scanrx/token
+ExecStart=/usr/bin/scanrx serve --desktop
 Restart=on-failure
 RestartSec=3
 

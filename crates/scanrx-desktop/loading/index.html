@@ -1,0 +1,161 @@
+<!doctype html>
+<!-- The desktop app's opening (slice 14, options round docs/options/opening,
+     Phil's B): the window opens at once on this page, bundled in the app,
+     while ScanRx's server starts; then the app navigates the window to the
+     server (src/main.rs) and this page is gone.
+
+     The icon and the title stand a little dim. Under the title the lamp,
+     as the app's live scan draws it (web/src/components/LiveScan.svelte),
+     comes on as a cold lamp does: a flicker, then a glow that breathes,
+     with "Warming up the lamp". When the app calls scanrxReady() (the
+     server answers, and the lamp has warmed long enough), the words turn
+     to "Scanning your negatives" and the same lamp rises from its place
+     over the title and the icon, bottom to top as the scanner's does,
+     lighting them as it passes; then the app opens ScanRx. A show for the
+     moment the app connects, not the scanner: the real lamp warms only
+     for a preview or a scan.
+
+     If the server cannot start, the app calls scanrxFailed() with what it
+     said. With reduced motion, the lamp is simply on and nothing moves.
+     The two fonts are copies of the app's own (OFL). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScanRx</title>
+<style>
+  @font-face { font-family: 'Young Serif'; src: url(fonts/young-serif.woff2) format('woff2'); }
+  @font-face { font-family: 'Outfit'; src: url(fonts/outfit.woff2) format('woff2'); font-weight: 100 900; }
+  :root { --bg: #1d2021; --fg: #ebdbb2; --dim: #a89984; --red: #fb4934; color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: 'Outfit', system-ui, sans-serif;
+    display: grid; place-items: center;
+    user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  main { position: relative; display: grid; justify-items: center; gap: 14px; padding: 24px; max-width: 640px; }
+  h1 { font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 1.6rem; margin: 6px 0 0; }
+  p { margin: 0; color: var(--dim); min-height: 1.45em; }
+  pre {
+    margin: 4px 0 0; padding: 12px 14px; max-width: 100%; max-height: 40vh; overflow: auto;
+    background: #282828; border-radius: 10px; color: var(--fg);
+    font: 0.8rem/1.45 ui-monospace, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text;
+  }
+  .failed h1 { color: var(--red); }
+  .failed .tube { display: none; }
+
+  /* The icon (web/public/icon.svg, rounded as the favicon). */
+  .glass { width: 128px; height: 128px; border-radius: 28px; overflow: hidden; }
+  .glass svg { display: block; width: 100%; height: 100%; }
+  /* Dim until the lamp has passed. */
+  .unlit { opacity: 0.55; }
+
+  /* The lamp: a soft bright line and its glow, the live scan's, lying
+     across under the title. */
+  .tube { position: relative; width: 150px; height: 3px; }
+  .lamp {
+    position: absolute; inset: 0; border-radius: 2px;
+    background: #fffbe6;
+    box-shadow: 0 0 10px 4px rgb(255 248 220 / 0.55), 0 0 40px 12px rgb(255 240 200 / 0.18);
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+<main id="main">
+  <div class="glass unlit" id="glass" aria-hidden="true">
+    <svg viewBox="0 0 512 512">
+      <rect width="512" height="512" fill="#1d2021"/>
+      <g transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+        <rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/>
+      </g>
+    </svg>
+  </div>
+  <h1 id="title" class="unlit">ScanRx</h1>
+  <div class="tube" id="tube" aria-hidden="true"><i class="lamp" id="lamp"></i></div>
+  <p id="what">Warming up the lamp</p>
+</main>
+<script>
+  const glass = document.getElementById('glass');
+  const title = document.getElementById('title');
+  const tube = document.getElementById('tube');
+  const lamp = document.getElementById('lamp');
+  const what = document.getElementById('what');
+
+  // Times in ms. The sweep's length is the app's too (SWEEP in main.rs),
+  // which opens ScanRx once it has played.
+  const FLICKER = 420, SWEEP = 1100;
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+  /** The lamp's brightness while it warms: a cold lamp's flicker, then a
+   *  glow that breathes (as LiveScan's, 1.8 s), steadier as it warms. */
+  function warming(t) {
+    if (t < FLICKER) return [0.0, 0.7, 0.1, 0.9, 0.25, 1][Math.floor(t / 70)] ?? 1;
+    const warm = Math.min(1, (t - FLICKER) / 6000);
+    const low = 0.35 + 0.5 * warm;
+    const b = ((t - FLICKER) % 1800) / 1800;
+    return low + (1 - low) * Math.sin(Math.PI * b) ** 2;
+  }
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let stopped = false;
+  /** When the sweep began, once the app has said the server is ready. */
+  let sweepFrom = null;
+
+  function frame(now) {
+    if (stopped) return;
+    if (sweepFrom === null) {
+      lamp.style.opacity = warming(now - start).toFixed(3);
+    } else {
+      const s = Math.min(1, (now - sweepFrom) / SWEEP);
+      const e = ease(s);
+      // The same lamp, from its place to just above the icon.
+      const d = tube.offsetTop - (glass.offsetTop - 14);
+      const y = tube.offsetTop - d * e;
+      lamp.style.transform = `translateY(${(-d * e).toFixed(1)}px)`;
+      lamp.style.opacity = Math.min(1, (1 - s) / 0.15).toFixed(3);
+      // What the lamp has passed is lit.
+      for (const el of [title, glass]) {
+        el.classList.toggle('unlit', y >= el.offsetTop + el.offsetHeight / 2);
+      }
+      if (s >= 1) return;
+    }
+    requestAnimationFrame(frame);
+  }
+  const start = performance.now();
+  if (reduced) {
+    lamp.style.opacity = 0.85;
+  } else {
+    requestAnimationFrame(frame);
+  }
+
+  // Called by the app when the server answers: the words change and the
+  // lamp sweeps; the app opens ScanRx when the sweep is done.
+  window.scanrxReady = () => {
+    what.textContent = 'Scanning your negatives';
+    if (reduced) {
+      glass.classList.remove('unlit');
+      title.classList.remove('unlit');
+      return;
+    }
+    sweepFrom = performance.now();
+  };
+
+  // Called by the app when the server could not start.
+  window.scanrxFailed = (message) => {
+    stopped = true;
+    glass.classList.remove('unlit');
+    title.classList.remove('unlit');
+    document.getElementById('main').classList.add('failed');
+    title.textContent = 'ScanRx could not start';
+    what.textContent = 'What it said is below. Close this window to quit.';
+    const pre = document.createElement('pre');
+    pre.textContent = message;
+    what.after(pre);
+  };
+</script>
+</body>
+</html>

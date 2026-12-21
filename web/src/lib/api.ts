@@ -255,3 +255,54 @@ export const stackPdf = (folder: string, name: string): Promise<string> =>
   post('/api/stack/pdf', { folder, name })
     .then((r) => r.json())
     .then((m: { file: string }) => m.file);
+
+// ---- The desktop app's window (slice 14; lib/desktop.ts) --------------------
+// Each answers only the window, which sends its key with every request.
+
+/** How other devices reach this server, for the window's Settings. */
+export interface Serving {
+  /** Listening on the network (Open to other devices). */
+  open: boolean;
+  port: number;
+  /** This computer's addresses other devices can use; empty while not open. */
+  addresses: string[];
+  token: string | null;
+}
+
+export const serving = (): Promise<Serving> => fetch('/api/desktop/serving').then(check).then((r) => r.json());
+
+/** Open to other devices; the server restarts when it changes. Refused
+ *  while the scanner works. */
+export const setOpen = (open: boolean): Promise<{ restarting: boolean }> =>
+  post('/api/desktop/open', { open }).then((r) => r.json());
+
+/** A new token: other devices sign in again. The server restarts. */
+export const newToken = (): Promise<{ token: string }> =>
+  fetch('/api/desktop/token', { method: 'POST' }).then(check).then((r) => r.json());
+
+/** The QR code that signs a phone in at `address`, as an object URL for an
+ *  image (fetched, as the request needs the window's key). */
+export async function addressQr(address: string): Promise<string> {
+  const res = await fetch(`/api/desktop/qr?address=${encodeURIComponent(address)}`).then(check);
+  return URL.createObjectURL(await res.blob());
+}
+
+/** A `.snrx` the app was started with, as Open names it. */
+export const launched = (path: string): Promise<{ path: string }> =>
+  post('/api/desktop/file', { path }).then((r) => r.json());
+
+/** After a restart: wait until the server answers again (or give up). */
+export async function waitForServer(giveUpMs = 30_000): Promise<boolean> {
+  const until = Date.now() + giveUpMs;
+  await new Promise((ok) => setTimeout(ok, 600)); // let it stop first
+  while (Date.now() < until) {
+    try {
+      const res = await fetch('/api/settings');
+      if (res.ok) return true;
+    } catch {
+      // Not answering yet: it is starting.
+    }
+    await new Promise((ok) => setTimeout(ok, 400));
+  }
+  return false;
+}

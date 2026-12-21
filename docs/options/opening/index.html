@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<!-- Options round: the desktop app's opening (slice 14). The page the
+     window shows for about a second while ScanRx's server starts, before
+     the app replaces it. Three motions, and a choice of words to try with
+     each. The opening page is always dark (as photoRx's), so this page is
+     too. Each window plays as a long wait would: the first pass, then what
+     happens if the server is slow. Replay starts it again. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Options: the opening</title>
+<style>
+  @font-face { font-family: 'Young Serif'; src: url(fonts/young-serif.woff2) format('woff2'); }
+  @font-face { font-family: 'Outfit'; src: url(fonts/outfit.woff2) format('woff2'); font-weight: 100 900; }
+  :root {
+    --bg: #1d2021; --fg: #ebdbb2; --dim: #a89984; --card: #282828; --yellow: #fabd2f;
+    --key: rgb(235 219 178 / 0.08); --key-edge: rgb(0 0 0 / 0.34); --key-ink: #d5c4a1; --accent: #b8bb26;
+    color-scheme: dark;
+  }
+  body { margin: 0; padding: 24px; background: #141617; color: var(--fg); font: 15px/1.45 'Outfit', system-ui, sans-serif; }
+  h1 { font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 1.15rem; margin: 0 0 2px; }
+  p { margin: 0 0 12px; color: var(--dim); max-width: 70ch; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; margin-top: 18px; }
+  .card { padding: 14px 16px 18px; border-radius: 14px; background: var(--card); }
+  .rec { outline: 2px solid var(--accent); }
+  .tag { font-size: 0.75rem; color: var(--accent); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+
+  /* The keys, as the app's (one look for every button). */
+  .k {
+    border: 0; border-radius: 6px; background: var(--key); color: var(--key-ink);
+    font: 600 0.85rem 'Outfit', system-ui, sans-serif; padding: 9px 14px; cursor: pointer;
+    box-shadow: 0 3px 0 var(--key-edge), 0 4px 7px rgb(0 0 0 / 0.2);
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  }
+  .k.on { transform: translateY(1px); box-shadow: 0 2px 0 var(--key-edge), 0 3px 5px rgb(0 0 0 / 0.18); color: var(--fg); background: rgb(184 187 38 / 0.18); }
+  .k:active { transform: translateY(3px); box-shadow: 0 0 0 var(--key-edge); }
+  .words { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+  /* A window, scaled down: the opening page as the app shows it. */
+  .win { margin: 12px 0 10px; border-radius: 10px; overflow: hidden; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
+  .bar { height: 26px; background: #32302f; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; color: var(--dim); }
+  .page { aspect-ratio: 16 / 10; display: grid; place-items: center; }
+  main { display: grid; justify-items: center; gap: 12px; }
+  .title { font-family: 'Young Serif', Georgia, serif; font-size: 1.6rem; margin: 4px 0 0; }
+  .what { color: var(--dim); min-height: 1.45em; }
+
+  /* The icon (web/public/icon.svg, rounded as the favicon). */
+  .glass { position: relative; width: 112px; height: 112px; border-radius: 24px; overflow: hidden; }
+  .glass svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* The lamp, as the app's live scan draws it (LiveScan.svelte). */
+  .lamp {
+    position: absolute; background: #fffbe6;
+    box-shadow: 0 0 10px 4px rgb(255 248 220 / 0.55), 0 0 40px 12px rgb(255 240 200 / 0.18);
+  }
+  .glass .lamp { top: -4%; bottom: -4%; width: 3px; margin-left: -1px; }
+
+  /* B: the lamp lying under the title, warming. */
+  .tube { position: relative; width: 150px; height: 3px; border-radius: 2px; }
+  .tube .lamp { inset: 0; border-radius: 2px; }
+
+  /* C: the bulb (WarmBulb.svelte): solid yellow filling the glass. */
+  .bulb svg { width: 34px; height: 34px; fill: var(--yellow); stroke: var(--yellow); }
+  .line { display: flex; align-items: center; gap: 8px; }
+
+  ul { margin: 6px 0 0; padding-left: 18px; color: var(--dim); }
+  li { margin: 2px 0; }
+  /* Round 2. The page holds the sequence and, at the end, the app. */
+  .page { position: relative; }
+  .seq { position: relative; }
+  .seq .glass, .seq .title { transition: none; }
+  .what2 { color: var(--dim); min-height: 1.45em; transition: opacity 0.18s; }
+  .seq .tube { position: relative; width: 150px; height: 3px; }
+  .seq .tube .lamp { inset: 0; border-radius: 2px; }
+  /* B1: the lamp that rises, wider than the tube's place, over the page. */
+  .seq .riser { position: absolute; left: 50%; width: 200px; height: 3px; margin-left: -100px; border-radius: 2px; opacity: 0; }
+  /* B2: the bright head running along the tube. */
+  .seq .head { position: absolute; top: -3px; width: 14px; height: 9px; margin-left: -7px; border-radius: 50%;
+    background: #fffef5; box-shadow: 0 0 12px 6px rgb(255 250 230 / 0.8); opacity: 0; }
+  .app { position: absolute; inset: 0; background: #262626; color: var(--dim); display: grid; place-content: center; text-align: center;
+    font-size: 0.9rem; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+  .app.on { opacity: 1; }
+  .clock { font-family: 'Courier Prime', ui-monospace, monospace; color: var(--fg); }
+</style>
+</head>
+<body>
+<h1>The opening</h1>
+<p>
+  What the desktop window shows while ScanRx's server starts. In use it is
+  gone after about 1.3 seconds; each window here keeps going, as on a slow
+  start, so you see all of it. Replay starts it again. The words under the
+  title are the same in all three: pick a line below to try it in each.
+</p>
+<div class="words" role="radiogroup" aria-label="The words under the title">
+  <span style="color: var(--dim)">Words:</span>
+</div>
+
+<h1 style="margin-top: 8px">Round 2: B, warming then scanning</h1>
+<p>
+  B's lamp under the title flickers on with "Warming up the lamp". Once it
+  is warm, the words change to "Scanning your negatives" and the lamp
+  sweeps. The lamp itself rises from under the title, bottom to top, as the scanner's does. The warm-up lasts as long as
+  the server takes to start (at least 1.1 s), and the sweep plays once the
+  server is ready, so the words are true: it warms while it waits and
+  scans on its way in. Then the app's page appears (the gray here) and the
+  time it took shows on it.
+</p>
+<div class="words" id="ready" role="radiogroup" aria-label="The server is ready after">
+  <span style="color: var(--dim)">The server is ready after:</span>
+</div>
+<div class="opts">
+  <section class="card rec">
+    <span class="tag">Recommended</span>
+    <h2>B. The lamp warms, then sweeps up the page</h2>
+    <div class="win"><div class="bar">ScanRx</div><div class="page" id="s1">
+      <main class="seq">
+        <div class="glass"><svg viewBox="0 0 512 512"><rect width="512" height="512" fill="#1d2021"/><g transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/></g></svg></div>
+        <div class="title">ScanRx</div>
+        <div class="tube"><i class="lamp"></i><i class="head"></i></div>
+        <div class="what2">Warming up the lamp</div>
+      </main>
+      <div class="app">ScanRx's page<br><span class="clock"></span></div>
+    </div></div>
+    <button class="k" data-replay2="s1">Replay</button>
+    <ul><li>Once warm, the same lamp rises from its place over the title and the icon, bottom to top; they come up to full brightness as it passes.</li><li>The two halves of the app in one second: the lamp warming, then the scan.</li><li>1.1 s of warming at least, then 1.1 s of sweep: with a quick server, the app is there at 2.2 s.</li></ul>
+  </section>
+</div>
+
+<h1 style="margin-top: 28px">Round 1</h1>
+<div class="opts">
+  <section class="card rec">
+    <span class="tag">Built now, recommended</span>
+    <h2>A. The lamp over the icon</h2>
+    <div class="win"><div class="bar">ScanRx</div><div class="page"><main>
+      <div class="glass" id="a-glass">
+        <svg viewBox="0 0 512 512"><rect width="512" height="512" fill="#1d2021"/><g class="art" transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/></g></svg>
+        <i class="lamp"></i>
+      </div>
+      <div class="title">ScanRx</div>
+      <div class="what"></div>
+    </main></div></div>
+    <button class="k" data-replay="a">Replay</button>
+    <ul>
+      <li>The lamp crosses the icon left to right and the icon appears behind it, as a scan comes in on the scanner's page.</li>
+      <li>On a slow start the lamp crosses again, half as bright.</li>
+      <li>Says "scanning" without words; no new drawing.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>B. The title, the lamp warming under it</h2>
+    <div class="win"><div class="bar">ScanRx</div><div class="page"><main>
+      <div class="glass"><svg viewBox="0 0 512 512"><rect width="512" height="512" fill="#1d2021"/><g transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/></g></svg></div>
+      <div class="title">ScanRx</div>
+      <div class="tube" id="b-tube"><i class="lamp"></i></div>
+      <div class="what"></div>
+    </main></div></div>
+    <button class="k" data-replay="b">Replay</button>
+    <ul>
+      <li>The page as it is, still, and under the title the lamp lying across, coming on as a cold lamp does: a flicker, then a glow that breathes and grows steadier.</li>
+      <li>The same lamp and glow as the scanner's page, where it breathes while the V600 warms up.</li>
+      <li>Quieter than A; the motion is all in one thin line.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>C. The bulb</h2>
+    <div class="win"><div class="bar">ScanRx</div><div class="page"><main>
+      <div class="glass"><svg viewBox="0 0 512 512"><rect width="512" height="512" fill="#1d2021"/><g transform="translate(40 40) scale(18)" fill="none" stroke="#ebdbb2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="8" width="10" height="8" rx="1" fill="#b8bb26" stroke="#b8bb26"/></g></svg></div>
+      <div class="title">ScanRx</div>
+      <div class="line">
+        <span class="bulb" id="c-bulb"><svg viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg></span>
+        <span class="what"></span>
+      </div>
+    </main></div></div>
+    <button class="k" data-replay="c">Replay</button>
+    <ul>
+      <li>The app's own warm-up bulb (the scanner page's chip): the glass fills with yellow and pulses, fuller as it goes.</li>
+      <li>Reuses a piece people will already know from scanning.</li>
+      <li>The bulb in a second's opening is mostly seen pulsing once; it says "warming", not "scanning".</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  // ---- The words, tried in all three --------------------------------------
+  const WORDS = ['Starting up', 'Warming up the lamp', 'Scanning your negatives', 'Opening the lab'];
+  let word = WORDS[0];
+  const bar = document.querySelector('.words');
+  for (const w of WORDS) {
+    const b = document.createElement('button');
+    b.className = 'k';
+    b.textContent = w;
+    b.setAttribute('role', 'radio');
+    b.onclick = () => setWords(w);
+    bar.append(b);
+  }
+  function setWords(w) {
+    word = w;
+    for (const b of bar.querySelectorAll('button')) {
+      const on = b.textContent === w;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    }
+    for (const el of document.querySelectorAll('.what')) el.textContent = w;
+  }
+  setWords(word);
+
+  const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+  const fade = (t) => Math.max(0, Math.min(1, t / 0.12, (1 - t) / 0.12));
+  const starts = { a: 0, b: 0, c: 0 };
+  const replay = (id) => (starts[id] = performance.now());
+  for (const b of document.querySelectorAll('[data-replay]')) b.onclick = () => replay(b.dataset.replay);
+
+  // ---- A: the lamp over the icon (crates/scanrx-desktop/loading) ----------
+  const aGlass = document.getElementById('a-glass');
+  const aArt = aGlass.querySelector('svg');
+  const aLamp = aGlass.querySelector('.lamp');
+  function drawA(t) {
+    const PASS = 1100, AGAIN_AFTER = 2400, AGAIN = 2400;
+    let x, lamp, shown;
+    if (t < PASS) { x = ease(t / PASS); lamp = fade(t / PASS); shown = x; }
+    else if (t < AGAIN_AFTER) { x = 1; lamp = 0; shown = 1; }
+    else { const p = ((t - AGAIN_AFTER) % AGAIN) / AGAIN; x = ease(p); lamp = 0.5 * fade(p); shown = 1; }
+    aArt.style.clipPath = `inset(0 ${((1 - shown) * 100).toFixed(2)}% 0 0)`;
+    aLamp.style.left = `${(x * 100).toFixed(2)}%`;
+    aLamp.style.opacity = lamp.toFixed(3);
+  }
+
+  // ---- B: the lamp warming under the title ---------------------------------
+  // A cold fluorescent tube: two quick flickers in the first 0.4 s, then on,
+  // breathing (as LiveScan's warming lamp, 1.8 s), its low point rising as
+  // it warms, so it is nearly steady by about 6 s.
+  const bLamp = document.querySelector('#b-tube .lamp');
+  function drawB(t) {
+    let o;
+    if (t < 420) o = [0.0, 0.7, 0.1, 0.9, 0.25, 1][Math.floor(t / 70)] ?? 1;
+    else {
+      const warm = Math.min(1, (t - 420) / 6000);
+      const low = 0.35 + 0.5 * warm;
+      const b = ((t - 420) % 1800) / 1800;
+      o = low + (1 - low) * Math.sin(Math.PI * b) ** 2;
+    }
+    bLamp.style.opacity = o.toFixed(3);
+  }
+
+  // ---- C: the bulb (WarmBulb.svelte), quickened to a page's time ----------
+  // The app's bulb warms over 25 s; here its low point rises over 6 s.
+  const cBulb = document.querySelector('#c-bulb svg');
+  function drawC(t) {
+    const warm = Math.min(1, t / 6000);
+    const low = 0.25 + warm * 0.45;
+    const b = (t % 1600) / 1600;
+    cBulb.style.fillOpacity = (low + (1 - low) * Math.sin(Math.PI * b) ** 2).toFixed(3);
+  }
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function frame(now) {
+    if (reduced) { drawA(2000); bLamp.style.opacity = 0.85; cBulb.style.fillOpacity = 0.8; return; }
+    drawA(now - starts.a);
+    drawB(now - starts.b);
+    drawC(now - starts.c);
+    requestAnimationFrame(frame);
+  }
+  const now = performance.now();
+  for (const k in starts) starts[k] = now;
+  requestAnimationFrame(frame);
+</script>
+<script>
+  // ---- Round 2: B, warming then scanning ------------------------------------
+  // Times in ms. The flicker (B's), then the warm breathing until both the
+  // least warm time and the server are done; then the words change and
+  // the sweep plays; then the app.
+  const FLICKER = 420, WARM_AT_LEAST = 1100, SWEEP = 1100;
+  const READY_CHOICES = [[300, 'At once (0.3 s)'], [2000, '2 s'], [5000, 'Slow (5 s)']];
+  let readyAfter = 300;
+  const readyBar = document.getElementById('ready');
+  for (const [ms, label] of READY_CHOICES) {
+    const b = document.createElement('button');
+    b.className = 'k';
+    b.textContent = label;
+    b.onclick = () => { readyAfter = ms; mark(); for (const id in seqs) seqs[id].start = performance.now(); };
+    b.dataset.ms = ms;
+    readyBar.append(b);
+  }
+  function mark() {
+    for (const b of readyBar.querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.ms) === readyAfter);
+  }
+  mark();
+
+  const seqs = {};
+  for (const id of ['s1']) {
+    const page = document.getElementById(id);
+    const main = page.querySelector('.seq');
+    const riser = document.createElement('i');
+    riser.className = 'lamp riser';
+    main.append(riser);
+    seqs[id] = {
+      start: performance.now(),
+      main, riser,
+      glass: main.querySelector('.glass'),
+      title: main.querySelector('.title'),
+      tube: main.querySelector('.tube'),
+      lamp: main.querySelector('.tube .lamp'),
+      head: main.querySelector('.head'),
+      what: main.querySelector('.what2'),
+      app: page.querySelector('.app'),
+      clock: page.querySelector('.clock'),
+    };
+  }
+  for (const b of document.querySelectorAll('[data-replay2]')) b.onclick = () => (seqs[b.dataset.replay2].start = performance.now());
+
+  /** The lamp's brightness while warming: B's flicker, then breathing. */
+  function warmLamp(t) {
+    if (t < FLICKER) return [0.0, 0.7, 0.1, 0.9, 0.25, 1][Math.floor(t / 70)] ?? 1;
+    const warm = Math.min(1, (t - FLICKER) / 6000);
+    const low = 0.35 + 0.5 * warm;
+    const b = ((t - FLICKER) % 1800) / 1800;
+    return low + (1 - low) * Math.sin(Math.PI * b) ** 2;
+  }
+
+  function drawSeq(id, q, t) {
+    const sweepAt = Math.max(WARM_AT_LEAST, readyAfter);
+    const s = (t - sweepAt) / SWEEP; // <0 warming, 0..1 sweeping, >1 done
+    q.app.classList.toggle('on', s > 1);
+    if (s > 1) { q.clock.textContent = `after ${((sweepAt + SWEEP) / 1000).toFixed(1)} s`; return; }
+    const scanning = s >= 0;
+    const words = scanning ? 'Scanning your negatives' : 'Warming up the lamp';
+    if (q.what.textContent !== words) q.what.textContent = words;
+    // Before the sweep the icon and title stand a little dim (B1 only),
+    // and come up as the lamp passes them.
+    const dimmed = id === 's1' ? 0.55 : 1;
+    if (!scanning) {
+      q.lamp.style.transform = '';
+      q.lamp.style.opacity = warmLamp(t).toFixed(3);
+      q.riser.style.opacity = 0;
+      q.head.style.opacity = 0;
+      q.glass.style.opacity = q.title.style.opacity = dimmed;
+      return;
+    }
+    const e = ease(s);
+    if (id === 's1') {
+      // The same lamp rises from its place to above the icon, fading at
+      // the very end; what it has passed is lit.
+      const d = q.tube.offsetTop - (q.glass.offsetTop - 14);
+      const y = q.tube.offsetTop - d * e;
+      q.lamp.style.transform = `translateY(${(-d * e).toFixed(1)}px)`;
+      q.lamp.style.opacity = Math.min(1, (1 - s) / 0.15).toFixed(3);
+      const lit = (el) => (y < el.offsetTop + el.offsetHeight / 2 ? 1 : dimmed);
+      q.title.style.opacity = lit(q.title);
+      q.glass.style.opacity = lit(q.glass);
+    } else {
+      // A bright head runs along the tube; behind it the lamp is full.
+      q.head.style.left = `${(e * 100).toFixed(2)}%`;
+      q.head.style.opacity = Math.min(1, s / 0.08, (1 - s) / 0.12).toFixed(3);
+      q.lamp.style.opacity = Math.max(warmLamp(t), 0.6 + 0.4 * e).toFixed(3);
+    }
+  }
+
+  function frame2(now) {
+    for (const id in seqs) drawSeq(id, seqs[id], now - seqs[id].start);
+    requestAnimationFrame(frame2);
+  }
+  requestAnimationFrame(frame2);
+</script>
+</body>
+</html>

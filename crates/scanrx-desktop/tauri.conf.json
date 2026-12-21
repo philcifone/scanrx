@@ -1,0 +1,38 @@
+{
+  "productName": "ScanRx",
+  "mainBinaryName": "scanrx-desktop",
+  "version": "0.1.0",
+  "identifier": "app.scanrx",
+  "build": {
+    "frontendDist": "loading"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "category": "Photography",
+    "shortDescription": "Scan film and convert negatives. Never changes a source.",
+    "license": "GPL-3.0-or-later",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "snrx"
+        ],
+        "name": "ScanRx project",
+        "description": "ScanRx project: a scanned negative and how it converts",
+        "mimeType": "application/vnd.scanrx.project",
+        "role": "Editor"
+      }
+    ]
+  }
+}

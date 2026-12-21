@@ -9,6 +9,10 @@ import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { applySavedTheme } from './lib/theme.svelte';
+import { sendDesktopKey } from './lib/desktop';
 
 applySavedTheme();
+// In the desktop app's window, every request carries its key; elsewhere
+// this does nothing.
+sendDesktopKey();
 mount(App, { target: document.getElementById('app')! });

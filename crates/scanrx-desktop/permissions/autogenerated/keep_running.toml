@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-keep-running"
+description = "Enables the keep_running command without any pre-configured scope."
+commands.allow = ["keep_running"]
+
+[[permission]]
+identifier = "deny-keep-running"
+description = "Denies the keep_running command without any pre-configured scope."
+commands.deny = ["keep_running"]

@@ -184,6 +184,9 @@ export interface ScanSettings {
   page_prefix: string;
   /** The number the next page takes. */
   page_next: number;
+  /** The desktop app's server listens on the network; changed only from
+   *  its window (api.setOpen), kept as it is by a save. */
+  open_to_other_devices: boolean;
 }
 
 export type Output = 'project' | 'picture' | 'both';

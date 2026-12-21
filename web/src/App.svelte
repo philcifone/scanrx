@@ -16,6 +16,7 @@
 <script lang="ts">
   import { ChevronLeft, ChevronRight, Crop, FileText, Film, FolderOpen, Redo2, Save, Trash2, Undo2 } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
+  import { launchFile } from './lib/desktop';
   import Adjust from './components/Adjust.svelte';
   import AskDialog from './components/AskDialog.svelte';
   import Boxes, { extentOf, label, type FrameBox } from './components/Boxes.svelte';
@@ -630,16 +631,37 @@
       (p) => (profile = p),
       () => {},
     );
-    api.scanSettings().then(
-      (s) => {
-        setRollFilm(s.film);
-        filmFormat = s.film_format;
-        scanCfg = s;
-      },
-      () => {},
-    );
+    api
+      .scanSettings()
+      .then(
+        (s) => {
+          setRollFilm(s.film);
+          filmFormat = s.film_format;
+          scanCfg = s;
+        },
+        () => {},
+      )
+      // Then a project the desktop app was started with, once settings
+      // say whether frames are found by themselves.
+      .then(openLaunched);
+    // macOS tells a running app about a double-clicked file with an event.
+    window.addEventListener('scanrx-launch', openLaunched);
     void poll();
+    return () => window.removeEventListener('scanrx-launch', openLaunched);
   });
+
+  /** The desktop app: a `.snrx` it was started with (a double click in
+   *  the file manager), opened as Open would. Nothing in a browser. */
+  async function openLaunched() {
+    const file = await launchFile().catch(() => null);
+    if (!file) return;
+    try {
+      const { path } = await api.launched(file);
+      await openPath(path);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   // ---- Undo -------------------------------------------------------------------
   //

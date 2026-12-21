@@ -4,7 +4,7 @@
 //!
 //! Why a child process and not libsane linked in: the V600 runs through
 //! Epson's closed-source plugin, and a crash in it then ends `scanimage`,
-//! not ScanRx. Cancel is a kill. No unsafe bindings to keep. The cost is
+//! not ScanRx. No unsafe bindings to keep. The cost is
 //! a second or two to open the device on each scan, next to scans that
 //! take 30 seconds and more.
 //!
@@ -13,7 +13,15 @@
 //! USB address), it is reset on USB as `usbreset` does ([`usb_reset`]:
 //! the V600's firmware can stop answering until then), and it is tried
 //! again. Nothing is scanning then, and ScanRx is the scanner's one user
-//! (SPEC 2), so the reset cuts into nothing.
+//! (SPEC 2), so the reset cuts into nothing. A scanner that is gone from
+//! USB after that has stopped answering altogether, and only a power
+//! cycle brings it back: [`NOT_RESPONDING`] says so.
+//!
+//! Cancel asks `scanimage` to stop (SIGTERM): it then cancels with the
+//! driver, so the scanner is let go cleanly, as Ctrl-C would. Only if it
+//! has not stopped after [`STOP_WITHIN`] is it killed. A kill in the
+//! middle of the lamp's warm-up once left the V600's firmware hung, gone
+//! from USB until it was turned off and on.
 
 use crate::sync::Grab;
 use std::io::Read;
@@ -82,7 +90,7 @@ impl Scanimage {
             .context("running scanimage (is sane installed?)")?;
         let text = String::from_utf8_lossy(&out.stdout);
         let Some(name) = self.profile.find_device(&text) else {
-            bail!("{}", self.profile.missing);
+            return Err(Missing(self.profile.missing.to_string()).into());
         };
         *known = Some(name.clone());
         Ok(name)
@@ -147,19 +155,20 @@ impl Scanimage {
             text
         });
 
-        // Cancel: a watcher kills scanimage, which ends its output, since
-        // reading the output blocks (for half a minute while the lamp
-        // warms). A scoped thread, so it may borrow `cancel`; it ends when
-        // the read does.
+        // Cancel: a watcher asks scanimage to stop, which ends its output
+        // (reading the output blocks, for half a minute while the lamp
+        // warms); still running after STOP_WITHIN, it is killed. A scoped
+        // thread, so it may borrow `cancel`; it ends when the read does.
         let done = AtomicBool::new(false);
         let read = std::thread::scope(|scope| {
             scope.spawn(|| {
+                let tick = std::time::Duration::from_millis(100);
                 while !done.load(Ordering::Relaxed) {
                     if cancel.load(Ordering::Relaxed) {
-                        let _ = child.grab().kill();
+                        stop(&child, &done);
                         return;
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    std::thread::sleep(tick);
                 }
             });
             let read = read_pnm(&mut stdout, sink);
@@ -197,6 +206,41 @@ impl Scanner for Scanimage {
     }
 }
 
+/// How long `scanimage` has to stop after a cancel before it is killed:
+/// past the lamp's warm-up (about 30 s), which the driver may finish first.
+const STOP_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Stop a running `scanimage` gently: SIGTERM, which it answers by
+/// cancelling with the driver; a kill only if it has not stopped (its
+/// output ended, `done`) within [`STOP_WITHIN`].
+fn stop(child: &Mutex<std::process::Child>, done: &AtomicBool) {
+    let pid = child.grab().id();
+    // SAFETY: kill only sends a signal to the pid of our own child, which
+    // has not been waited for (the reader waits only after this returns).
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+    let until = std::time::Instant::now() + STOP_WITHIN;
+    while std::time::Instant::now() < until {
+        if done.load(Ordering::Relaxed) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    fault!("scanimage did not stop when asked; killing it");
+    let _ = child.grab().kill();
+}
+
+/// No scanner of the profile's on `scanimage -L`.
+#[derive(Debug)]
+struct Missing(String);
+
+impl std::fmt::Display for Missing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Missing {}
+
 /// A scan that failed because the scanner didn't open (scanimage's words,
 /// explained): nothing was scanned, so it may be tried again.
 #[derive(Debug)]
@@ -211,8 +255,9 @@ impl std::fmt::Display for NotOpened {
 impl std::error::Error for NotOpened {}
 
 /// Run a scan, and when the scanner didn't open, `recover` it and run it
-/// once more; still not opening, [`NOT_RESPONDING`]. Canceled in between,
-/// it stops there.
+/// once more; still not opening, or gone from USB since (it was there a
+/// moment ago, so its firmware has hung), [`NOT_RESPONDING`]. Canceled in
+/// between, it stops there.
 fn once_more(
     mut run: impl FnMut() -> Result<()>,
     recover: impl FnOnce(),
@@ -227,8 +272,9 @@ fn once_more(
     if cancel.load(Ordering::Relaxed) {
         bail!("Canceled");
     }
+    let gone = |e: &anyhow::Error| e.downcast_ref::<Missing>().is_some();
     match run() {
-        Err(e) if not_opened(&e) => {
+        Err(e) if not_opened(&e) || gone(&e) => {
             note!("{e}");
             bail!("{NOT_RESPONDING}")
         }
@@ -490,6 +536,14 @@ mod tests {
         );
         // Canceled while it recovered: no second run.
         let canceled = AtomicBool::new(true);
+        // Gone from USB after the reset: not "no scanner", but one that
+        // stopped answering.
+        let gone = || Err(Missing("No V600 found.".into()).into());
+        let e = once_more(runs(vec![open_failed(), gone()]), || (), &calm).unwrap_err();
+        assert_eq!(e.to_string(), NOT_RESPONDING);
+        // Never there at all: said as it is, with no reset.
+        let e = once_more(runs(vec![gone()]), || panic!("no reset"), &calm).unwrap_err();
+        assert_eq!(e.to_string(), "No V600 found.");
         let e = once_more(runs(vec![open_failed()]), || (), &canceled).unwrap_err();
         assert_eq!(e.to_string(), "Canceled");
     }

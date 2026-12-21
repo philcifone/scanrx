@@ -43,7 +43,8 @@ controls, and leaves creative editing to photoRx.
   should show as `epkowa:...` in `scanimage -L`. Without a scanner, ScanRx
   still converts files.
 - To build: Rust 1.89 or newer, Node.js and npm, and
-  [just](https://github.com/casey/just).
+  [just](https://github.com/casey/just); for the desktop app, WebKitGTK
+  (`webkit2gtk-4.1`), as Tauri needs.
 
 ## Build and run
 
@@ -65,16 +66,29 @@ The token is printed at start. Settings live in `~/.local/share/scanrx`
 Before a film scan, take the white document mat out of the lid: the film
 unit won't start with it in.
 
-### Every day: a user service
+### Every day: the desktop app
 
 ```sh
-just install                                  # binary, token, service
+just install-desktop      # ScanRx in the launcher; .snrx files open in it
+```
+
+Its Settings end with **Other devices:** turn on Open to other devices and
+a phone on the same network opens ScanRx by scanning the QR code shown
+there. **Keep running** leaves the server up with the window closed, and
+from login (a systemd user service), so the phone works without the
+window. Its log: `journalctl --user -u scanrx`.
+
+On a computer that only serves, without the desktop app:
+
+```sh
+just install                                  # binary and service
 systemctl --user enable --now scanrx.service
 ```
 
-It listens on port 7676 with the token in `~/.local/share/scanrx/token`;
-open `http://THIS-COMPUTER:7676/?token=THE-TOKEN` once and the browser
-keeps it. Its log: `journalctl --user -u scanrx`.
+It listens on this computer only until `open_to_other_devices = true` is in
+`~/.local/share/scanrx/settings.toml` (then restart it); the token is in
+`~/.local/share/scanrx/token`. Open `http://THIS-COMPUTER:7676/?token=THE-TOKEN`
+once and the browser keeps it.
 
 **Keep it on your own network.** ScanRx is plain HTTP with one token: from
 outside, reach it through a VPN, and never forward its port to the

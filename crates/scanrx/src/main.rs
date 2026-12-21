@@ -6,9 +6,9 @@
 //! - [`browse`]: the server's folders, for Open
 //! - [`docs`]: open files, their previews and renders
 //!
-//! The server shell (token rules, data folder, the start-up message) is
-//! copied from photoRx's `crates/photorx/src/main.rs`; read that before
-//! changing a copied piece.
+//! The server shell (token rules, data folder, the start-up message, and
+//! `serve --desktop` for the desktop app) is copied from photoRx's
+//! `crates/photorx/src/main.rs`; read that before changing a copied piece.
 
 /// A line of the server's log (SPEC 3.1, Log): stderr, kept by journald
 /// when ScanRx runs as a service, which adds the time. `note!` for what
@@ -23,6 +23,7 @@ macro_rules! fault {
 mod api;
 mod assets;
 mod browse;
+mod desktop;
 mod docs;
 mod export;
 mod flatbed;
@@ -31,6 +32,7 @@ mod holder;
 mod pdf;
 mod profile;
 mod project;
+mod restart;
 mod room;
 mod scanner;
 mod settings;
@@ -41,15 +43,26 @@ mod thumbs;
 mod tiffw;
 
 use std::io::Read;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
+use sync::Grab;
 
 /// The environment variable that carries the token.
 pub(crate) const TOKEN_ENV: &str = "SCANRX_TOKEN";
+/// In the data folder, for `serve --desktop`: the token, kept so a phone
+/// stays signed in from one start to the next.
+pub(crate) const TOKEN_FILE: &str = "token";
+/// In the data folder, for `serve --desktop`: the desktop app's own secret.
+/// Its window sends it, so the server knows a request comes from the
+/// person at this computer rather than from a page with only the token.
+pub(crate) const DESKTOP_KEY_FILE: &str = "desktop-key";
+/// Set by the desktop app where Linux's parent-death signal does not exist
+/// (macOS): the app's process id, which the server watches ([`watch_parent`]).
+pub(crate) const PARENT_ENV: &str = "SCANRX_PARENT";
 
 #[derive(Parser)]
 #[command(
@@ -71,8 +84,10 @@ enum Command {
 #[derive(Args)]
 struct ServeArgs {
     /// Address to listen on. 0.0.0.0 for the LAN or a VPN (use a token).
-    #[arg(long, default_value = "127.0.0.1")]
-    host: IpAddr,
+    /// Default 127.0.0.1, this computer only; with --desktop, as Settings'
+    /// Open to other devices says.
+    #[arg(long)]
+    host: Option<IpAddr>,
     /// Port to listen on.
     #[arg(long, default_value_t = 7676)]
     port: u16,
@@ -87,6 +102,13 @@ struct ServeArgs {
     /// Read the access token from a file (its first line).
     #[arg(long)]
     token_file: Option<PathBuf>,
+    /// Serve for the desktop app, as the app itself or its systemd unit
+    /// runs it: the token and the app's key from files in the data folder
+    /// (made the first time, readable by you alone), the address from
+    /// Settings' Open to other devices, and the app's own features for its
+    /// window.
+    #[arg(long)]
+    desktop: bool,
     /// Scan from this file instead of the scanner (for development).
     #[arg(long, hide = true)]
     fake_scan: Option<PathBuf>,
@@ -125,6 +147,8 @@ fn fake_scanner(args: &ServeArgs) -> Option<Box<dyn scanner::Scanner>> {
 }
 
 fn main() -> Result<()> {
+    // Before any thread starts: only the main thread holds it.
+    restart::note_parent_death();
     match Cli::parse().command {
         Command::Serve(args) => serve(args),
     }
@@ -139,33 +163,64 @@ fn serve(args: ServeArgs) -> Result<()> {
     };
     std::fs::create_dir_all(&data).with_context(|| format!("creating {}", data.display()))?;
 
-    let file_token = args
-        .token_file
-        .as_deref()
-        .map(read_token_file)
+    // The desktop app's server keeps its token and the app's key in the
+    // data folder; otherwise the token is as given.
+    let (token, generated) = if args.desktop && args.token.is_none() && args.token_file.is_none() {
+        (Some(secret_file(&data.join(TOKEN_FILE))?), false)
+    } else {
+        let file_token = args
+            .token_file
+            .as_deref()
+            .map(read_token_file)
+            .transpose()?;
+        resolve_token(args.token, file_token, std::env::var(TOKEN_ENV).ok())?
+    };
+    let desktop_key = args
+        .desktop
+        .then(|| secret_file(&data.join(DESKTOP_KEY_FILE)))
         .transpose()?;
-    let (token, generated) = resolve_token(args.token, file_token, std::env::var(TOKEN_ENV).ok())?;
+    let settings = settings::Store::open(&data)?;
+    // Where to listen: as given; else, for the desktop app, as Settings
+    // says; else this computer only.
+    let open = args.desktop && settings.current.grab().open_to_other_devices;
+    let host = args.host.unwrap_or(if open {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    });
+    watch_parent();
 
     let state = Arc::new(api::AppState {
         token: token.clone(),
         cookie: api::token_cookie(args.port),
+        desktop_key,
+        open: !host.is_loopback(),
+        port: args.port,
+        data: data.clone(),
         places: browse::Places::from_env(),
         docs: docs::Docs::default(),
         station: holder::Station::new(scanner).spooling(spool::default_dir()),
-        settings: settings::Store::open(&data)?,
+        settings,
         heavy: tokio::sync::Semaphore::new(api::HEAVY),
         thumbs: thumbs::default_dir()
             .map(thumbs::Thumbs::in_dir)
             .unwrap_or_default(),
     });
 
-    let addr = SocketAddr::new(args.host, args.port);
+    let addr = SocketAddr::new(host, args.port);
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async move {
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .with_context(|| format!("cannot listen on {addr}"))?;
-        announce(args.host, args.port, token.as_deref(), generated, &data);
+        announce(
+            host,
+            args.port,
+            token.as_deref(),
+            generated,
+            &data,
+            args.desktop,
+        );
         axum::serve(listener, api::router(state))
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
@@ -185,7 +240,14 @@ fn default_data() -> Result<PathBuf> {
 }
 
 /// Print where to point a browser, plus a warning about exposure.
-fn announce(host: IpAddr, port: u16, token: Option<&str>, generated: bool, data: &Path) {
+fn announce(
+    host: IpAddr,
+    port: u16,
+    token: Option<&str>,
+    generated: bool,
+    data: &Path,
+    desktop: bool,
+) {
     let suffix = match token {
         None => String::new(),
         Some(t) if generated => format!("/?token={t}"),
@@ -211,7 +273,12 @@ fn announce(host: IpAddr, port: u16, token: Option<&str>, generated: bool, data:
         eprintln!("  open {}", url(host));
     }
     eprintln!("  data: {}", data.display());
-    if token.is_some() && !generated {
+    if desktop {
+        eprintln!(
+            "  (the token is in {}; it is not printed)",
+            data.join(TOKEN_FILE).display()
+        );
+    } else if token.is_some() && !generated {
         eprintln!("  (the token is the one you supplied; it is not printed)");
     }
     if !host.is_loopback() && token.is_none() {
@@ -289,6 +356,64 @@ fn read_token_file(path: &Path) -> Result<String> {
     Ok(text.lines().next().unwrap_or("").trim().to_string())
 }
 
+/// A secret kept in the data folder (`serve --desktop`): the file's first
+/// line, or a new one written there, readable by its owner alone. The
+/// desktop app reads the same files, as photoRx's does.
+pub(crate) fn secret_file(path: &Path) -> Result<String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let line = text.lines().next().unwrap_or("").trim();
+        if line.len() >= 32 {
+            return Ok(line.to_string());
+        }
+    }
+    write_secret(path)
+}
+
+/// A new secret into `path` (mode 600), replacing any there.
+pub(crate) fn write_secret(path: &Path) -> Result<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let secret = random_hex(16)?;
+    let part = path.with_extension("part");
+    let _ = std::fs::remove_file(&part);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&part)
+        .with_context(|| format!("writing {}", part.display()))?;
+    std::io::Write::write_all(&mut f, format!("{secret}\n").as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&part, path).with_context(|| format!("writing {}", path.display()))?;
+    Ok(secret)
+}
+
+/// Stop when the desktop app that started this server is gone, where
+/// Linux's parent-death signal is not there to do it (macOS). The app puts
+/// its process id in `SCANRX_PARENT`; once this process's parent is
+/// anything else, the app has died and the server was handed to launchd.
+/// Checked each second, which is soon enough for a server nobody can see.
+fn watch_parent() {
+    if cfg!(target_os = "linux") {
+        return;
+    }
+    let Some(app) = std::env::var(PARENT_ENV)
+        .ok()
+        .and_then(|p| p.parse::<libc::pid_t>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        loop {
+            // SAFETY: getppid has no arguments and cannot fail.
+            if unsafe { libc::getppid() } != app {
+                note!("the desktop app is gone; stopping");
+                std::process::exit(0);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
 /// `n` random bytes from the kernel, as hex.
 fn random_hex(n: usize) -> Result<String> {
     let mut buf = vec![0u8; n];
@@ -323,6 +448,23 @@ mod tests {
         let (t, generated) = resolve_token(Some(None), None, None).unwrap();
         assert!(generated);
         assert_eq!(t.unwrap().len(), 32);
+    }
+
+    #[test]
+    fn a_secret_file_is_made_once_and_kept_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("token");
+        let first = secret_file(&path).unwrap();
+        assert_eq!(first.len(), 32);
+        assert_eq!(secret_file(&path).unwrap(), first, "read back, not remade");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // A new one replaces it.
+        assert_ne!(write_secret(&path).unwrap(), first);
+        // A damaged file is replaced rather than trusted.
+        std::fs::write(&path, "short\n").unwrap();
+        assert_eq!(secret_file(&path).unwrap().len(), 32);
     }
 
     #[test]

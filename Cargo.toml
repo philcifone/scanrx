@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/scanrx", "crates/rx-film"]
+members = ["crates/scanrx", "crates/rx-film", "crates/scanrx-desktop"]
+# A plain `cargo build` leaves the desktop app out: it needs WebKitGTK and
+# takes a while. `just desktop` and `just install-desktop` build it; the
+# gate (`--workspace`) checks it. As photoRx's.
+default-members = ["crates/scanrx", "crates/rx-film"]
 
 [workspace.package]
 version = "0.1.0"

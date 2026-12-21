@@ -10,6 +10,13 @@ earlier version always opens in a later one.
 
 ### Added
 
+- **The desktop app** (`just install-desktop`): ScanRx in its own window,
+  with a launcher entry, opening `.snrx` files from the file manager. In
+  its Settings, **Other devices:** Keep running (the server as a user
+  service, with the window closed and from login), Open to other devices,
+  the address with a QR code to open it from a phone, and the token. It
+  asks before closing would cut a scan short.
+
 - **Open with thumbnails,** as glitchRx's: tap a file to open it. A 500 MB
   strip's thumbnail reads only the rows it needs, and thumbnails are kept,
   so a folder shown again fills at once.
@@ -44,6 +51,12 @@ earlier version always opens in a later one.
   install them again.
 
 ### Changed
+
+- **The user service runs `scanrx serve --desktop`,** the desktop app's
+  server: the token is made in `~/.local/share/scanrx/token` at its first
+  start, and it listens on this computer only until Open to other devices
+  is on (the desktop app's Settings, or `open_to_other_devices = true` in
+  `settings.toml`).
 
 - **ScanRx's port is 7676** (was 4343): `serve`'s default, the user
   service, and the desktop app to come.
@@ -93,6 +106,12 @@ earlier version always opens in a later one.
 - Undo for a removed box sits in the caption box, off the picture.
 
 ### Fixed
+
+- **Cancel lets the scanner go cleanly:** it asks the driver to stop
+  rather than killing it, which in the lamp's warm-up could leave the V600
+  hung until it was turned off and on.
+- **A scanner that hangs and drops off USB** says to turn it off and on
+  again, not "No V600 found".
 
 - **A scanner that stops answering** (the V600 can, until it is reset or
   turned off and on) is reset on USB and tried once more, its address

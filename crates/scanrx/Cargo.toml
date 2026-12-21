@@ -12,6 +12,12 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive", "env"] }
 if-addrs = "0.15"
+# The desktop app's parent-death signal across a restart (restart.rs),
+# and watching for the app on a Mac, as photoRx.
+libc = "0.2"
+# The QR code of the address that signs a phone in (the desktop app's
+# Settings), glitchRx's and photoRx's version.
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 # Reading scans and files at up to 16 bits a sample, and JPEG previews.
 image = { version = "0.25", default-features = false, features = ["tiff", "png", "jpeg"] }
 # A TIFF with its resolution (export.rs), and reading one back (docs.rs):

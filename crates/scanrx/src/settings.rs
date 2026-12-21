@@ -60,6 +60,10 @@ pub struct Settings {
     pub page_prefix: String,
     /// The number the next page takes.
     pub page_next: u32,
+    /// The desktop app's server listens on the network, not only on this
+    /// computer (`serve --desktop`). Changed only from the app's own window
+    /// (`set_open`); a page's save keeps what is there.
+    pub open_to_other_devices: bool,
 }
 
 impl Default for Settings {
@@ -87,6 +91,7 @@ impl Default for Settings {
             page_format: "jpeg".into(),
             page_prefix: "page".into(),
             page_next: 1,
+            open_to_other_devices: false,
         }
     }
 }
@@ -198,6 +203,21 @@ impl Store {
     pub fn save(&self, mut s: Settings) -> Result<Settings> {
         s.check()?;
         s.version = VERSION;
+        // Not the page's to change: only the desktop window may open the
+        // server to the network (`set_open`).
+        s.open_to_other_devices = self.current.grab().open_to_other_devices;
+        self.write(s)
+    }
+
+    /// Open to other devices, from the desktop app's window.
+    pub fn set_open(&self, open: bool) -> Result<Settings> {
+        let mut s = self.current.grab().clone();
+        s.open_to_other_devices = open;
+        self.write(s)
+    }
+
+    /// Write `s` whole, renamed into place, and keep it.
+    fn write(&self, s: Settings) -> Result<Settings> {
         let text = toml::to_string(&s)?;
         let part = self.path.with_extension("toml.part");
         std::fs::write(&part, text)?;
@@ -210,6 +230,28 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_never_changes_open_to_other_devices() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        store.set_open(true).unwrap();
+        // The page saves what it was given, which may be stale or forged.
+        let saved = store
+            .save(Settings {
+                open_to_other_devices: false,
+                ..Settings::default()
+            })
+            .unwrap();
+        assert!(saved.open_to_other_devices);
+        assert!(
+            Store::open(tmp.path())
+                .unwrap()
+                .current
+                .grab()
+                .open_to_other_devices
+        );
+    }
 
     #[test]
     fn missing_file_gives_defaults_and_saves_round_trip() {

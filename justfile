@@ -31,13 +31,32 @@ web-dev:
 mockups round="main-screen":
     cd docs/options/{{round}} && python -m http.server 5180 --bind 0.0.0.0
 
-# Then `systemctl --user enable --now scanrx.service`; the token is in
-# ~/.local/share/scanrx/token.
-# Install for daily use: the binary in ~/.local/bin, a token and the systemd user service (not started).
+# Run the desktop app (debug build) on a data folder; prints its internal
+# address. Leave `data` out for the real one (~/.local/share/scanrx),
+# where Keep running is offered.
+desktop data="./data": web
+    cargo build -p scanrx -p scanrx-desktop
+    SCANRX_BIN=target/debug/scanrx target/debug/scanrx-desktop --data {{data}}
+
+# Build the desktop app and install it for this user (~/.local), with its
+# launcher entry, icon and .snrx type; `just uninstall-desktop` removes
+# it. As photoRx's.
+install-desktop:
+    scripts/install-desktop.sh
+
+uninstall-desktop:
+    scripts/install-desktop.sh --remove
+
+# Install the server alone, for a computer that only serves: the binary in
+# ~/.local/bin and the systemd user service (not started), the desktop
+# app's Keep running unit with this path. It listens on this computer
+# only until `open_to_other_devices = true` is in
+# ~/.local/share/scanrx/settings.toml (or the desktop app's Settings says
+# so); the token is made in ~/.local/share/scanrx/token at its first start.
 install: build-all
     install -Dm755 target/release/scanrx ~/.local/bin/scanrx
     install -d -m700 ~/.local/share/scanrx
-    [ -s ~/.local/share/scanrx/token ] || (umask 077 && head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > ~/.local/share/scanrx/token)
-    install -Dm644 packaging/systemd/scanrx.service ~/.config/systemd/user/scanrx.service
+    install -d ~/.config/systemd/user
+    sed "s|/usr/bin/scanrx|$HOME/.local/bin/scanrx|" packaging/systemd/scanrx.service > ~/.config/systemd/user/scanrx.service
     systemctl --user daemon-reload
     @echo "installed; start it with: systemctl --user enable --now scanrx.service"

@@ -104,7 +104,9 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 13. ◐ **Holding up** (SPEC 3.1, 4, 6 Room, 7). ◐ A scanner that stops
    answering is reset on USB and tried once more, its address looked up
-   again (branch `fix/scanner-not-responding`). ● One open file on the server
+   again (branch `fix/scanner-not-responding`). ● Cancel lets the scanner go
+   (asked to stop, killed only after 60 s), and one gone from USB says to
+   turn it off and on (with slice 14). ● One open file on the server
    (a reload freed nothing before). ● Heavy work two at a time. ● A panic
    fails one request, never leaves the scanner busy or a lock stuck.
    ● Room checked before a scan or export: disk and memory, refused with
@@ -116,11 +118,15 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 **Desktop and packaging** (last)
 
-14. ○ **The desktop app:** a Tauri window around the same server, as
-   `photorx-desktop` and `glitchrx-desktop`: Keep running (the user
-   service), the QR code and the LAN address to open it from a phone, on
-   ScanRx's port, 7676 (the service's and `serve`'s too). `.snrx` opens
-   from the file manager.
+14. ● **The desktop app:** a Tauri window around the same server, as
+   `photorx-desktop`. ● `serve --desktop` and its window-only routes.
+   ● The app: its own server or the service's, one owner for the scanner,
+   one app at a time, a close that waits for the scanner. ● Keep running,
+   Open to other devices, the address and its QR code, the token
+   (photoRx's card, the window only). ● `.snrx` from the file manager,
+   from anywhere. ● The opening: the lamp warms, then sweeps up the page
+   (`docs/options/opening/`, B). ● `just desktop`, `just
+   install-desktop`. ● Tried by Phil.
 15. ○ **A pacman package** (as photoRx's `packaging/aur`): the binary, the
    desktop app, the service unit at `/usr/bin`, the icon.
 16. ○ **Release 0.2.0,** for Linux: the version, the CHANGELOG's section,

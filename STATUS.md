@@ -12,36 +12,34 @@ Updated 2026-12-20.
 - **0.1.0** (2026-12-16), tagged `v0.1.0`, local only (never pushed):
   convert negatives from files, and scan them on the V600.
 - **On `main` since, not released:** working on files (slice 9), two
-  pages (10), 120 frames and Settings (11), holding up (13), in
-  `5b5855a` and `6ef0989`. See `CHANGELOG.md`, Unreleased.
-- **Not installed anywhere yet.** ScanRx runs as the dev server on 7171
-  (http://192.168.1.239:7171), restarted by the agent on each new build;
-  a restart forgets the holder's preview. The user service and the
-  pacman package come with 0.2.0.
+  pages (10), 120 frames and Settings (11), documents (12), holding up
+  (13), the desktop app (14). See `CHANGELOG.md`, Unreleased.
+- **Installed on Phil's computer** as the desktop app (`just
+  install-desktop`, in `~/.local`), Keep running on. The dev server on
+  7171 (http://192.168.1.239:7171) is separate, restarted by the agent on
+  each new build.
 
 ## Waiting on Phil
 
-- **Push `main`** (slice 12 and the scanner fix, merged). Slice 12 is
-  **frozen**: no more look or layout changes before 0.2.0; new ideas go
-  to ROADMAP's Later.
-- **A real 120 scan at 3200 dpi on 7171,** to see the new on-disk scan
-  path on the V600 itself (tested only with the fake scanner): it should
-  finish as before, and `~/.cache/scanrx/scans` should be empty after.
+- **Push `main`** (slices 12 to 14, merged). The look is **frozen**:
+  no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
+  Later.
+- **One unchecked case of slice 14** (when you next reinstall): Keep
+  running off, a preview, close the window: the formal message, and the
+  window and message close when the preview has finished.
 - **The Mac app (0.2.1), on your M4 at home,** where photoRx and
   glitchRx already build: after 0.2.0, an agent session there follows
   ScanRx's own `docs/macos.md` (written with slice 17).
 
 ## In progress
 
-- Nothing: slice 14 (the desktop app) is next.
-
+- Nothing: slice 15 (the pacman package) is next.
 
 ## Next up
 
-- **0.2.0, in ROADMAP's order:** 14 the desktop
-  app (Keep running, the QR code, the LAN address, port 7676); 15 the
-  pacman package; 16 release 0.2.0 for Linux, with a release runbook here
-  as photoRx's and glitchRx's have; 17 the Mac app, released as 0.2.1.
+- **0.2.0, in ROADMAP's order:** 15 the pacman package; 16 release
+  0.2.0 for Linux, with a release runbook here as photoRx's and
+  glitchRx's have; 17 the Mac app, released as 0.2.1.
 - **v0.3.0, the copy stand:** a brief and an options round first. Needs
   linear output from photoRx's `rx-raw` (ROADMAP, "To bring to photoRx":
   a photoRx session's work).
