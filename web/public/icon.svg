@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- ScanRx app icon, provisional (Phil to choose the real one): Lucide's
+  <!-- ScanRx app icon (Phil's choice, kept): Lucide's
        "scan" corners around a film frame, in photoRx's icon colors. Full
        bleed (the OS rounds the corners), and the drawing sits inside the
        central circle of radius 205 that maskable icons keep, so one drawing

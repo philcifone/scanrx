@@ -9,8 +9,9 @@ Updated 2026-12-20.
 
 ## Released
 
-- **0.1.0** (2026-12-16), tagged `v0.1.0`, local only (never pushed):
-  convert negatives from files, and scan them on the V600.
+- **0.1.0** (2026-12-16), tagged `v0.1.0` and on GitHub (public), with
+  no GitHub Release: convert negatives from files, and scan them on the
+  V600.
 - **On `main` since, not released:** working on files (slice 9), two
   pages (10), 120 frames and Settings (11), documents (12), holding up
   (13), the desktop app (14). See `CHANGELOG.md`, Unreleased.
@@ -21,7 +22,8 @@ Updated 2026-12-20.
 
 ## Waiting on Phil
 
-- **Push `main`** (slices 12 to 14, merged). The look is **frozen**:
+- **Push `main`** (slices 9 to 14, merged; GitHub's `main` is at
+  `9156f48`, 0.1.0). The look is **frozen**:
   no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
   Later.
 - **One unchecked case of slice 14** (when you next reinstall): Keep

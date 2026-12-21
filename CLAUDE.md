@@ -59,11 +59,25 @@ the real result.
 
 ## Git
 
-- Local repository, GPL-3.0-or-later. **Never push**, and don't commit unless
-  Phil asks.
+- GPL-3.0-or-later, public on GitHub (`origin`, github.com/philcifone/scanrx;
+  `v0.1.0` is tagged there). **Phil pushes; the agent never does,** and
+  doesn't commit unless Phil asks.
 - **Big commits:** one per working slice (or a few for a large one), never a
   half-built state. Conventional Commits. No AI attribution lines.
 - Short topic branches from `main` once there is a `main` to branch from.
+
+## Releases and the package (as photoRx and glitchRx)
+
+- GitHub, then a local pacman package. A pushed tag (Phil's) makes the
+  GitHub Release and its source tarball (`.github/workflows/release.yml`,
+  from slice 16); `just aur X.Y.Z` sets the PKGBUILD's version and
+  checksum from it and copies it to `~/aur/scanrx`, a plain local folder;
+  there `makepkg -si`. That pacman package is Phil's prod.
+- **Nothing is ever pushed to the AUR.** New-account registration is
+  closed and Phil has no account; the PKGBUILD is kept AUR-ready so the
+  whole process is practised for when it reopens. Never suggest pushing
+  to the AUR, creating an account, or anything about the AUR's
+  registration.
 
 ## Invariants (SPEC section 2)
 

@@ -127,10 +127,18 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
    from anywhere. ● The opening: the lamp warms, then sweeps up the page
    (`docs/options/opening/`, B). ● `just desktop`, `just
    install-desktop`. ● Tried by Phil.
-15. ○ **A pacman package** (as photoRx's `packaging/aur`): the binary, the
-   desktop app, the service unit at `/usr/bin`, the icon.
-16. ○ **Release 0.2.0,** for Linux: the version, the CHANGELOG's section,
-   the tag.
+15. ○ **A pacman package** (as photoRx's `packaging/aur`): one PKGBUILD,
+   two packages, `scanrx` (the server, the user service with
+   `/usr/bin/scanrx`, the `.snrx` type; `sane` needed, the V600's `iscan`
+   and `iscan-plugin-gt-x820` optional, `packaging/v600`) and
+   `scanrx-desktop` (the window, its launcher entry, the icons); `just
+   aur`. Built and installed locally in `~/aur/scanrx`, AUR-ready, never
+   pushed to the AUR (CLAUDE.md).
+16. ○ **Release 0.2.0,** for Linux, as photoRx's: the version, the
+   CHANGELOG's section, the tag (Phil's push), the GitHub workflows
+   (`check.yml`, `release.yml`: the GitHub Release and its source
+   tarball), and STATUS's release runbooks (the release; the desktop
+   package from `~/aur/scanrx`).
 17. ○ **The Mac app, released as 0.2.1,** built as photoRx and glitchRx
    build theirs (photoRx's `docs/macos.md`), on Phil's M4, where both
    already build: a `docs/macos.md` of ScanRx's own, `just mac-app`
