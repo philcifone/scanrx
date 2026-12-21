@@ -531,9 +531,10 @@ headings, Outfit text, Courier Prime mono, all self-hosted. Lucide icons at
 stroke 1.75. Every button is a key, one look for all
 (`~/.claude/patterns/keys.md`, "One key for everything"): a flat face a
 shade over what it stands on, a 6 px radius, its edge and a soft shadow
-seen a little from the left and above (3.5 px right, 4 px down: two
+seen a little from the left and above (3 px right, 3.5 px down: two
 variables, `--key-dx` and `--key-dy`, that every key reads); on, it
-stays a third of the way onto its edge; pressed, it goes all the way.
+stays a third of the way onto its edge; pressed, it goes two thirds,
+eased in over 50 ms, and comes back up over 80 ms.
 The accent's keys (Scan, Save, +) stand on a darker green edge.
 Segmented controls are keys in a track, the chosen one down and tinted
 green; the scanner's settings are hardware keys, the same key with an

@@ -2334,15 +2334,16 @@
       var(--key-dx) var(--key-dy) 0 var(--key-edge),
       calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 7px rgb(0 0 0 / 0.2);
     transition:
-      transform 0.07s ease-out,
-      box-shadow 0.07s ease-out;
+      transform 0.08s ease-out,
+      box-shadow 0.08s ease-out;
   }
   .choice:active {
-    transform: translate(var(--key-dx), var(--key-dy));
+    transform: translate(calc(var(--key-dx) * 2 / 3), calc(var(--key-dy) * 2 / 3));
     box-shadow:
-      0 0 0 var(--key-edge),
-      0 0 2px rgb(0 0 0 / 0.2);
-    transition-duration: 0.03s;
+      calc(var(--key-dx) / 3) calc(var(--key-dy) / 3) 0 var(--key-edge),
+      calc(var(--key-dx) / 3) calc(var(--key-dy) / 3) 3px rgb(0 0 0 / 0.2);
+    transition-duration: 0.05s;
+    transition-timing-function: ease-in;
   }
   .choice :global(svg) {
     color: var(--accent);
