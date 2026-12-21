@@ -64,7 +64,8 @@ the real result.
   doesn't commit unless Phil asks.
 - **Big commits:** one per working slice (or a few for a large one), never a
   half-built state. Conventional Commits. No AI attribution lines.
-- Short topic branches from `main` once there is a `main` to branch from.
+- Short topic branches from `main` for code; docs-only commits may go
+  straight to `main` (`~/.claude/CLAUDE.md`).
 
 ## Releases and the package (as photoRx and glitchRx)
 
