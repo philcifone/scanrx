@@ -8,8 +8,13 @@ earlier version always opens in a later one.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
+- **Linux binaries on each GitHub Release:** `scanrx` and
+  `scanrx-desktop` with the user service and the icon, beside the source
+  tarball, with checksums (`SHA256SUMS`).
 - **A pacman package** (`packaging/aur/PKGBUILD`, `just aur`): `scanrx`,
   the server with its user service and the `.snrx` type, and
   `scanrx-desktop`, the window with its launcher entry and icons. Built
@@ -182,5 +187,6 @@ Perfection V600.
 - **The scanner profile:** everything specific to the V600 in one place,
   for other SANE film scanners later.
 
-[Unreleased]: https://github.com/philcifone/scanrx/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/philcifone/scanrx/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/philcifone/scanrx/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/philcifone/scanrx/releases/tag/v0.1.0
