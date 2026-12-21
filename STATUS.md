@@ -16,18 +16,17 @@ Updated 2026-12-21.
   pages (10), 120 frames and Settings (11), documents (12), holding up
   (13), the desktop app (14). See `CHANGELOG.md`, Unreleased.
 - **Installed on Phil's computer** as the pacman package (slice 15,
-  0.1.0-1 built from a local `git archive` of `pacman-package`, in
+  0.1.0-1 built from a local `git archive` of slice 15, in
   `~/aur/scanrx`); the `~/.local` install is gone. The dev server on
   7171 (http://192.168.1.239:7171) is separate, restarted by the agent on
   each new build.
 
 ## Waiting on Phil
 
-- **Push `main`** (slices 9 to 14, merged; GitHub's `main` is at
+- **Push `main`** (slices 9 to 15, merged; GitHub's `main` is at
   `9156f48`, 0.1.0). The look is **frozen**:
   no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
   Later.
-- **Merge `pacman-package`** (slice 15) when you say, then push `main`.
 - **Avoid 1200 dpi page scans** until bug A is fixed (ROADMAP, "Found
   while trying 15").
 - **The Mac app (0.2.1), on your M4 at home,** where photoRx and
@@ -36,7 +35,7 @@ Updated 2026-12-21.
 
 ## In progress
 
-- Nothing: slice 15 is done, on `pacman-package`.
+- Nothing: slice 15 is merged; bugs A, B and C are next.
 
 ## Next up
 
