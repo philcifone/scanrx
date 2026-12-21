@@ -1,0 +1,118 @@
+# A GitHub Release for every version tag (vX.Y.Z): the source, the Linux
+# binaries and their checksums, with the version's CHANGELOG section as
+# the notes. The pacman package (packaging/aur) builds from the source
+# tarball made here.
+#
+# Copied from photoRx's (.github/workflows/release.yml there), itself the
+# same as glitchRx's; only the app's name differs.
+#
+# Run it by hand (Actions, release, Run workflow) to build everything
+# without publishing: the files are kept as the run's artifact.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  APP: scanrx
+  CARGO_HOME: ${{ github.workspace }}/.ci/cargo
+  RUSTUP_HOME: ${{ github.workspace }}/.ci/rustup
+  npm_config_cache: ${{ github.workspace }}/.ci/npm
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      # Creating a release writes to the repository.
+      contents: write
+    defaults:
+      run:
+        shell: runuser -u builder -- bash -eo pipefail {0}
+    steps:
+      - name: System packages
+        shell: bash
+        # github-cli for `gh release`.
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git rustup nodejs npm just pkgconf webkit2gtk-4.1 github-cli
+          useradd --create-home builder
+
+      - uses: actions/checkout@v4
+
+      - name: Hand the workspace to the build user
+        shell: bash
+        run: |
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          # Git refuses a repository owned by someone else; root runs gh.
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Rust
+        # The version rust-toolchain.toml names.
+        run: rustup toolchain install
+
+      - name: The version
+        # From the tag; by hand, from Cargo.toml, marked as a test build.
+        # As root: $GITHUB_ENV, where it is kept for the later steps, is
+        # the runner's file, which the build user may not write.
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            # The tag must match the version the code says it is.
+            grep -q "^version = \"$v\"" Cargo.toml || { echo "Cargo.toml is not $v"; exit 1; }
+          else
+            v="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-test"
+          fi
+          echo "VERSION=$v" | tee -a "$GITHUB_ENV"
+
+      - name: Build
+        # The web page first: the server embeds it.
+        run: |
+          (cd web && npm ci && npm run build)
+          cargo build --release --locked -p scanrx -p scanrx-desktop
+
+      - name: Pack
+        run: |
+          out=dist-release
+          name="$APP-$VERSION"
+          mkdir -p "$out"
+          # The source, as `git archive` makes it: the same bytes each time,
+          # so the PKGBUILD's checksum holds.
+          git archive --format=tar --prefix="$name/" HEAD | gzip -n > "$out/$name.tar.gz"
+          # The binaries, with what a person needs beside them.
+          bin="$name-x86_64-linux"
+          mkdir -p "$bin"
+          install -m755 target/release/scanrx target/release/scanrx-desktop "$bin/"
+          install -m644 LICENSE README.md CHANGELOG.md "$bin/"
+          install -m644 crates/scanrx-desktop/icons/icon.png "$bin/app.scanrx.png"
+          install -m644 packaging/systemd/scanrx.service "$bin/"
+          tar -czf "$out/$bin.tar.gz" --owner=0 --group=0 "$bin"
+          (cd "$out" && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          # The release notes: this version's section of the CHANGELOG.
+          awk -v v="${VERSION%-test}" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          [[ -s notes.md ]] || echo "ScanRx $VERSION" > notes.md
+
+      - name: Keep the files (test builds)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ env.VERSION }}
+          path: dist-release/
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist-release/* \
+            --title "ScanRx $VERSION" --notes-file notes.md --verify-tag

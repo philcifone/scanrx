@@ -102,9 +102,9 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 **Engineering**
 
-13. ◐ **Holding up** (SPEC 3.1, 4, 6 Room, 7). ◐ A scanner that stops
+13. ● **Holding up** (SPEC 3.1, 4, 6 Room, 7). ● A scanner that stops
    answering is reset on USB and tried once more, its address looked up
-   again (branch `fix/scanner-not-responding`). ● Cancel lets the scanner go
+   again. ● Cancel lets the scanner go
    (asked to stop, killed only after 60 s), and one gone from USB says to
    turn it off and on (with slice 14). ● One open file on the server
    (a reload freed nothing before). ● Heavy work two at a time. ● A panic
@@ -154,18 +154,30 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
   preview: a Cancel click (the only thing that sets it) in the 3 s after
   the reset, the window closing after the job as designed. Taken as B's;
   reopened if it comes back.
-16. ○ **Release 0.2.0,** for Linux, as photoRx's: the version, the
-   CHANGELOG's section, the tag (Phil's push), the GitHub workflows
+16. ◐ **Release 0.2.0,** for Linux, as photoRx's: ● the version, ● the
+   CHANGELOG's section, ○ the tag (Phil's push), ● the GitHub workflows
    (`check.yml`, `release.yml`: the GitHub Release and its source
-   tarball), and STATUS's release runbooks (the release; the desktop
+   tarball), and ● STATUS's release runbooks (the release; the desktop
    package from `~/aur/scanrx`).
-17. ○ **The Mac app, released as 0.2.1,** built as photoRx and glitchRx
+
+## v0.2.1: the Mac app, and depth
+
+Done when 17 and 18 are: then the version, the CHANGELOG's section and the
+tag, as 0.2.0's (STATUS, the release runbooks).
+
+17. ○ **The Mac app,** built as photoRx and glitchRx
    build theirs (photoRx's `docs/macos.md`), on Phil's M4, where both
    already build: a `docs/macos.md` of ScanRx's own, `just mac-app`
    (Tauri, the server as a sidecar, ad-hoc signed, a zip; no `.dmg`), the
    `.icns`, Keep running hidden there until a launchd agent. On a Mac
    ScanRx opens and converts files only: the V600's driver (`iscan` and
    Epson's plugin) is Linux-only, and macOS's SANE doesn't drive it.
+18. ○ **Depth and quieter keys** (the look, frozen for 0.2.0 only): toggle
+   bars, cards, windows, sheets and panes take the PDF strip's highlight
+   and depth (`docs/options/pdf-strip/`), subtly, in both Gruvbox themes;
+   the keys get quieter. An options round first
+   (`docs/options/depth/`, mockups at 5180), then shown to Phil on his
+   phone and the desktop app.
 
 ## v0.3.0: the copy stand
 

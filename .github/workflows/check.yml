@@ -1,0 +1,75 @@
+# The gate (`just check`) on every push and pull request.
+#
+# Copied from photoRx's (.github/workflows/check.yml there), itself the
+# same as glitchRx's: GitHub's own runners, inside an Arch Linux
+# container, so the build sees the same libraries as the pacman package.
+# ScanRx has no site and no raw fixtures, so those steps are left out.
+
+name: check
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+# Read the code, nothing more.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run it replaces.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Inside the workspace, so they can be cached and the build user owns them.
+  CARGO_HOME: ${{ github.workspace }}/.ci/cargo
+  RUSTUP_HOME: ${{ github.workspace }}/.ci/rustup
+  npm_config_cache: ${{ github.workspace }}/.ci/npm
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    # Each step runs as `builder`, not root: root ignores read-only files,
+    # so the tests that prove a source is never written would prove
+    # nothing (SPEC 2, Invariants). Steps that need root say so.
+    defaults:
+      run:
+        shell: runuser -u builder -- bash -eo pipefail {0}
+    steps:
+      - name: System packages
+        shell: bash
+        # Git first, so checkout clones rather than downloading a zip.
+        # webkit2gtk-4.1 is for the desktop app, which clippy and the
+        # tests build too. No SANE: the tests use a fake scanner.
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git rustup nodejs npm just pkgconf webkit2gtk-4.1
+          useradd --create-home builder
+
+      - uses: actions/checkout@v4
+
+      - name: Cache crates, builds and npm
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci
+            target
+          key: check-${{ hashFiles('Cargo.lock', 'web/package-lock.json') }}
+          restore-keys: check-
+
+      - name: Hand the workspace to the build user
+        shell: bash
+        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Rust
+        # The version rust-toolchain.toml names, with rustfmt and clippy.
+        run: rustup toolchain install
+
+      - name: Web dependencies
+        run: (cd web && npm ci)
+
+      - name: just check
+        run: just check
