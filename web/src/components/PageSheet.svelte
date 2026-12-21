@@ -52,7 +52,7 @@
     dpis?: number[];
   } = $props();
 
-  const DPIS = $derived(dpis ?? [200, 400, 600, 1200]);
+  const DPIS = $derived(dpis ?? [200, 400, 600]);
   const FORMATS: [Format, string, string][] = [
     ['tiff', 'TIFF', '16-bit TIFF: every bit the scanner gives, to keep'],
     ['jpeg', 'JPEG', '8-bit JPEG: small, to read and share; goes into a PDF as it is'],

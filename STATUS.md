@@ -23,24 +23,25 @@ Updated 2026-12-21.
 
 ## Waiting on Phil
 
-- **Push `main`** (slices 9 to 15, merged; GitHub's `main` is at
+- **Push `main`** (slices 9 to 15 and bugs A to C, merged; GitHub's `main` is at
   `9156f48`, 0.1.0). The look is **frozen**:
   no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
   Later.
-- **Avoid 1200 dpi page scans** until bug A is fixed (ROADMAP, "Found
-  while trying 15").
+- **Install 0.1.0-2** (bugs A, B and C fixed, built in `~/aur/scanrx`):
+  `sudo pacman -U ~/aur/scanrx/scanrx-0.1.0-2-x86_64.pkg.tar.zst
+  ~/aur/scanrx/scanrx-desktop-0.1.0-2-x86_64.pkg.tar.zst`.
 - **The Mac app (0.2.1), on your M4 at home,** where photoRx and
   glitchRx already build: after 0.2.0, an agent session there follows
   ScanRx's own `docs/macos.md` (written with slice 17).
 
 ## In progress
 
-- Nothing: slice 15 is merged; bugs A, B and C are next.
+- Nothing: bugs A, B and C are merged (1200 dpi pages out, a saved 1200
+  becomes 600; a hung scanner stopped after 180 s with no data; C taken
+  as B's).
 
 ## Next up
 
-- **Bugs A, B and C** (ROADMAP, "Found while trying 15"), on a branch
-  of their own, before 0.2.0: A first, it is what hangs the V600.
 - **0.2.0, in ROADMAP's order:** 16 release 0.2.0 for Linux, with a release runbook here as photoRx's and
   glitchRx's have; 17 the Mac app, released as 0.2.1.
 - **v0.3.0, the copy stand:** a brief and an options round first. Needs

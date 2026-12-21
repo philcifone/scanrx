@@ -138,18 +138,22 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 **Found while trying 15** (bugs, before 16)
 
-- ○ **A. A 1200 dpi page scan fails to start** (`scanimage: sane_start:
+- ● **A. A 1200 dpi page scan fails to start** (`scanimage: sane_start:
   Invalid argument`, 42 s in) and leaves the V600 flashing until it is
-  turned off and on. Suspects: the size (the whole glass at 1200 dpi,
-  16 bits: about 10200 x 14000 px, 860 MB) or 1200 through
-  `--x-resolution` refused at the start. First: `scanimage -A` (no lamp)
-  for the flatbed's limits. Avoid 1200 dpi pages until then.
-- ○ **B. A scanner hung in its open can't be stopped:** Cancel asks
-  `scanimage` to stop and it doesn't; closing the window waits for ever,
-  as the server still says running. Only turning the V600 off ends it.
-  How long to wait before giving up is Phil's call.
-- ○ **C. An unexplained "Canceled"** during the USB reset and retry of a
-  preview (the scanner in error after A), which closed the app.
+  turned off and on. Not ScanRx's options: the backend accepts 1200 at
+  any area (`scan-area-is-valid`), and its only "Invalid argument" after
+  the warm-up is the scanner's own fatal error. Worked around: 1200 is
+  out of the page resolutions (an older setting becomes 600). Bringing
+  it back is in Later.
+- ● **B. A scanner hung in its open can't be stopped:** `scanimage`
+  ignores SIGTERM until the device is open, so Cancel waited for the kill
+  60 s later, and a closing window for ever. Now no data for 180 s stops
+  it as hung, with "Scanner is not responding..."; the job ends and a
+  waiting window closes.
+- ● **C. An unexplained "Canceled"** during the USB reset and retry of a
+  preview: a Cancel click (the only thing that sets it) in the 3 s after
+  the reset, the window closing after the job as designed. Taken as B's;
+  reopened if it comes back.
 16. ○ **Release 0.2.0,** for Linux, as photoRx's: the version, the
    CHANGELOG's section, the tag (Phil's push), the GitHub workflows
    (`check.yml`, `release.yml`: the GitHub Release and its source
@@ -173,6 +177,10 @@ photoRx"), and a check of which of Phil's cameras libgphoto2 drives. 4x5
 comes in this way too.
 
 ## Later
+
+- ○ **1200 dpi pages back** (bug A): one hand-run with
+  `SANE_DEBUG_EPKOWA=DATA` (a 50 mm box at 1200, then the full width) to
+  see which step the V600's firmware fails, then a fix or a smaller limit.
 
 - ○ **PDFs in Open, maybe** (Phil's idea, out of scope for now): list
   them, grayed, so a PDF just made can be seen where it was saved; later

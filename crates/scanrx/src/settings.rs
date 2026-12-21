@@ -99,12 +99,22 @@ impl Default for Settings {
 impl Settings {
     /// Older names in a file of this version: Output's "as-is" (the
     /// negative) is in every project now, and "positive" is the picture.
+    /// A resolution the profile no longer offers (1200 dpi pages, taken
+    /// out for bug A) becomes the default: kept, it would refuse every
+    /// later save.
     fn upgrade(mut self) -> Settings {
         self.output = match self.output.as_str() {
             "as-is" => "project".into(),
             "positive" => "picture".into(),
             _ => self.output,
         };
+        let profile = crate::profile::ACTIVE;
+        if !profile.dpis.contains(&self.dpi) {
+            self.dpi = profile.default_dpi;
+        }
+        if !profile.page_dpis.contains(&self.page_dpi) {
+            self.page_dpi = profile.page_default_dpi;
+        }
         self
     }
 
@@ -287,6 +297,22 @@ mod tests {
     }
 
     #[test]
+    fn a_resolution_no_longer_offered_becomes_the_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Saved when 1200 dpi pages were offered.
+        std::fs::write(
+            tmp.path().join("settings.toml"),
+            format!("version = {VERSION}\npage_dpi = 1200\n"),
+        )
+        .unwrap();
+        let store = Store::open(tmp.path()).unwrap();
+        let s = store.current.grab().clone();
+        assert_eq!(s.page_dpi, crate::profile::ACTIVE.page_default_dpi);
+        // And the next save goes through.
+        store.save(s).unwrap();
+    }
+
+    #[test]
     fn ranges_read() {
         assert_eq!(range("1-7").unwrap(), (1, 7));
         assert_eq!(range(" 2 - 5 ").unwrap(), (2, 5));
@@ -347,7 +373,7 @@ mod tests {
             .save(Settings {
                 document: true,
                 page_tone: "gray".into(),
-                page_dpi: 1200,
+                page_dpi: 200,
                 page_next: 7,
                 ..Default::default()
             })

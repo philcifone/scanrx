@@ -153,12 +153,13 @@ frames after a preview; default true). Document mode's (4.2, 8):
 `document` (default false), `page_tone` (color, gray; default color),
 `page_paper` (Paper white; default false; an older file's `page_pdf` is
 ignored: the sheets ask each time),
-`page_dpi` (200, 400, 600, 1200; default 600), `page_format` (tiff, jpeg,
+`page_dpi` (200, 400, 600; default 600), `page_format` (tiff, jpeg,
 both; default jpeg), `page_prefix` (default "page") and `page_next` (the
 next page's number; default 1); and `open_to_other_devices` (`serve
 --desktop` listens on every address, not 127.0.0.1; default false; changed
 only from the desktop window, a save from the page keeps it). Missing keys take their
-defaults; a file from a newer version is refused, not misread. Written whole
+defaults, and a resolution no longer offered (an older file's 1200 dpi
+pages) the default; a file from a newer version is refused, not misread. Written whole
 and renamed into place. ScanRx keeps no database
 and no cache that matters: everything it makes goes where the user exports it.
 A scan waits in `~/.cache/scanrx/scans` (`$XDG_CACHE_HOME`) while its frames
@@ -207,7 +208,13 @@ loaded from files (ROADMAP, Later). The page reads the public part
   driver, so the scanner is let go as Ctrl-C would. Only if it is still
   running after 60 s (past the lamp's warm-up, which the driver may finish
   first) is it killed: a kill in the warm-up once left the V600's firmware
-  hung, gone from USB until it was turned off and on.
+  hung, gone from USB until it was turned off and on. `scanimage` ignores
+  SIGTERM while opening, so a Cancel then waits for the kill.
+- **A hung scanner is given up on:** no data from `scanimage` for 180 s
+  (no picture yet while it opens and warms, or no rows mid-scan) and it
+  is stopped (SIGTERM, killed 5 s later), with no reset and no second
+  try: "Scanner is not responding..." as above. The job ends, so a
+  window waiting to close closes.
 - **A scanner gone from USB after the reset** (it was there a moment ago)
   has hung: "Scanner is not responding..." as above, never "No V600
   found", which is for a scanner that was never there.
@@ -273,7 +280,8 @@ is Document mode (section 8).
   each its own picture: one pass of the lamp over them all, a millimeter
   to spare, spooled to disk as film is, each box cut from it by its share
   of the pass (so a page may come out a pixel smaller than its box's
-  exact size). It runs at one of the profile's page resolutions (200, 400, 600, 1200; 600 by default). On the
+  exact size). It runs at one of the profile's page resolutions (200, 400, 600; 600 by default; 1200 is left out until
+  the V600's firmware error at 1200 is understood). On the
   V600 these go through `--x-resolution` and `--y-resolution`: iscan's
   `--resolution` list on the flatbed rounds 600 down to 400. A Letter page
   at 600 dpi takes about 27 s.

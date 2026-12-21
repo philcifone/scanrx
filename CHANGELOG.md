@@ -111,6 +111,11 @@ earlier version always opens in a later one.
 
 ### Fixed
 
+- **A hung scanner no longer holds the app:** with no data for 180 s
+  (opening, warming or mid-scan) the scan stops and says the scanner is
+  not responding, and a window waiting to close then closes.
+- **No 1200 dpi pages for now:** at 1200 the V600's firmware failed the
+  scan and hung until turned off and on. A saved 1200 becomes 600.
 - **Cancel lets the scanner go cleanly:** it asks the driver to stop
   rather than killing it, which in the lamp's warm-up could leave the V600
   hung until it was turned off and on.

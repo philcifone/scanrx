@@ -22,6 +22,12 @@
 //! has not stopped after [`STOP_WITHIN`] is it killed. A kill in the
 //! middle of the lamp's warm-up once left the V600's firmware hung, gone
 //! from USB until it was turned off and on.
+//!
+//! A scanner that hangs (no data for [`SILENT_FOR`], while opening or
+//! mid-scan) is stopped without a cancel: `scanimage` ignores SIGTERM
+//! until the device is open, and the job would otherwise run until the
+//! scanner is turned off, holding a closing window open with it. The scan
+//! then fails with [`NOT_RESPONDING`], and is not tried again.
 
 use crate::sync::Grab;
 use std::io::Read;
@@ -138,45 +144,23 @@ impl Scanimage {
         // so they can be shown and kept as they come.
         args.push("--format=pnm".to_string());
 
-        let mut child = Command::new("scanimage")
-            .args(&args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("running scanimage")?;
-        let mut stdout = child.stdout.take().expect("piped");
-        let mut stderr = child.stderr.take().expect("piped");
-        let child = Mutex::new(child);
-
-        // stderr: any error, read on its own thread so the pipe never fills.
-        let errors = std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = stderr.read_to_string(&mut text);
-            text
-        });
-
-        // Cancel: a watcher asks scanimage to stop, which ends its output
-        // (reading the output blocks, for half a minute while the lamp
-        // warms); still running after STOP_WITHIN, it is killed. A scoped
-        // thread, so it may borrow `cancel`; it ends when the read does.
-        let done = AtomicBool::new(false);
-        let read = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let tick = std::time::Duration::from_millis(100);
-                while !done.load(Ordering::Relaxed) {
-                    if cancel.load(Ordering::Relaxed) {
-                        stop(&child, &done);
-                        return;
-                    }
-                    std::thread::sleep(tick);
-                }
-            });
-            let read = read_pnm(&mut stdout, sink);
-            done.store(true, Ordering::Relaxed);
-            read
-        });
-        let status = child.grab().wait()?;
-        let err_text = errors.join().unwrap_or_default();
+        let ran = run_watched(
+            Command::new("scanimage").args(&args),
+            sink,
+            cancel,
+            SILENT_FOR,
+        )?;
+        // Hung (nothing for SILENT_FOR): stopped, and not tried again, as
+        // a scanner that didn't open would be; its firmware needs a power
+        // cycle, not a USB reset.
+        if ran.hung {
+            fault!(
+                "scanimage sent nothing for {} s; stopped it",
+                SILENT_FOR.as_secs()
+            );
+            bail!("{NOT_RESPONDING}");
+        }
+        let (status, read, err_text) = (ran.status, ran.read, ran.stderr);
         if cancel.load(Ordering::Relaxed) {
             bail!("Canceled");
         }
@@ -206,19 +190,131 @@ impl Scanner for Scanimage {
     }
 }
 
+/// How long a scan may go with no data from `scanimage` (no header while
+/// it opens and the lamp warms, or no rows mid-scan) before the scanner is
+/// taken as hung and `scanimage` is stopped. Opening takes a second or two
+/// and iscan gives the warm-up 60 s at most; a working V600 has sent its
+/// first rows within 20 s here.
+const SILENT_FOR: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// How long a hung `scanimage` has to stop after SIGTERM before it is
+/// killed. Short: it ignores SIGTERM while opening (its handler only acts
+/// on an open device), and a hung scanner has nothing left to protect.
+const HUNG_STOP_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How a watched run of `scanimage` ended.
+struct Ran {
+    status: std::process::ExitStatus,
+    /// Reading its output into the sink.
+    read: Result<()>,
+    /// What it wrote to stderr.
+    stderr: String,
+    /// Stopped for sending nothing for `silent_for`.
+    hung: bool,
+}
+
+/// Run `cmd` (a `scanimage`), reading its PNM into `sink`, and watch it:
+/// a cancel asks it to stop (SIGTERM, killed after [`STOP_WITHIN`]), and
+/// no data for `silent_for` stops it as hung (killed after
+/// [`HUNG_STOP_WITHIN`]). An error only if it could not be started.
+fn run_watched(
+    cmd: &mut Command,
+    sink: &mut dyn Sink,
+    cancel: &AtomicBool,
+    silent_for: std::time::Duration,
+) -> Result<Ran> {
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running scanimage")?;
+    let stdout = child.stdout.take().expect("piped");
+    let mut stderr = child.stderr.take().expect("piped");
+    let child = Mutex::new(child);
+
+    // stderr: any error, read on its own thread so the pipe never fills.
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+
+    // When data last came, in ms from the start: each read stamps it.
+    let start = std::time::Instant::now();
+    let last = std::sync::atomic::AtomicU64::new(0);
+    let mut stdout = Stamped {
+        inner: stdout,
+        start,
+        last: &last,
+    };
+
+    // The watcher: asks scanimage to stop on a cancel, or when it has sent
+    // nothing for `silent_for`; either ends its output (reading blocks,
+    // for half a minute while the lamp warms). A scoped thread, so it may
+    // borrow; it ends when the read does.
+    let done = AtomicBool::new(false);
+    let hung = AtomicBool::new(false);
+    let read = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let tick = std::time::Duration::from_millis(100);
+            while !done.load(Ordering::Relaxed) {
+                if cancel.load(Ordering::Relaxed) {
+                    stop(&child, &done, STOP_WITHIN);
+                    return;
+                }
+                let since = std::time::Duration::from_millis(last.load(Ordering::Relaxed));
+                if start.elapsed().saturating_sub(since) > silent_for {
+                    hung.store(true, Ordering::Relaxed);
+                    stop(&child, &done, HUNG_STOP_WITHIN);
+                    return;
+                }
+                std::thread::sleep(tick);
+            }
+        });
+        let read = read_pnm(&mut stdout, sink);
+        done.store(true, Ordering::Relaxed);
+        read
+    });
+    let status = child.grab().wait()?;
+    Ok(Ran {
+        status,
+        read,
+        stderr: errors.join().unwrap_or_default(),
+        hung: hung.load(Ordering::Relaxed),
+    })
+}
+
+/// A reader that notes when data last came (ms since `start`).
+struct Stamped<'a, R> {
+    inner: R,
+    start: std::time::Instant,
+    last: &'a std::sync::atomic::AtomicU64,
+}
+
+impl<R: Read> Read for Stamped<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            let ms = self.start.elapsed().as_millis() as u64;
+            self.last.store(ms, Ordering::Relaxed);
+        }
+        Ok(n)
+    }
+}
+
 /// How long `scanimage` has to stop after a cancel before it is killed:
 /// past the lamp's warm-up (about 30 s), which the driver may finish first.
 const STOP_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Stop a running `scanimage` gently: SIGTERM, which it answers by
 /// cancelling with the driver; a kill only if it has not stopped (its
-/// output ended, `done`) within [`STOP_WITHIN`].
-fn stop(child: &Mutex<std::process::Child>, done: &AtomicBool) {
+/// output ended, `done`) `within` ([`STOP_WITHIN`] on a cancel).
+fn stop(child: &Mutex<std::process::Child>, done: &AtomicBool, within: std::time::Duration) {
     let pid = child.grab().id();
     // SAFETY: kill only sends a signal to the pid of our own child, which
     // has not been waited for (the reader waits only after this returns).
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
-    let until = std::time::Instant::now() + STOP_WITHIN;
+    let until = std::time::Instant::now() + within;
     while std::time::Instant::now() < until {
         if done.load(Ordering::Relaxed) {
             return;
@@ -546,6 +642,40 @@ mod tests {
         assert_eq!(e.to_string(), "No V600 found.");
         let e = once_more(runs(vec![open_failed()]), || (), &canceled).unwrap_err();
         assert_eq!(e.to_string(), "Canceled");
+    }
+
+    #[test]
+    fn a_silent_scanimage_is_stopped_as_hung() {
+        // Sends nothing, as a scanner hung in its open: stopped soon after
+        // the silence, not left running for its 30 s.
+        let calm = AtomicBool::new(false);
+        let t = std::time::Instant::now();
+        let ran = run_watched(
+            Command::new("sh").args(["-c", "sleep 30"]),
+            &mut Collect::default(),
+            &calm,
+            std::time::Duration::from_millis(300),
+        )
+        .unwrap();
+        assert!(ran.hung);
+        assert!(ran.read.is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_scanimage_that_sends_is_not_hung() {
+        let calm = AtomicBool::new(false);
+        let mut sink = Collect::default();
+        let ran = run_watched(
+            Command::new("sh").args(["-c", "printf 'P6 1 1 255\\n'; sleep 0.5; printf 'abc'"]),
+            &mut sink,
+            &calm,
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        assert!(!ran.hung && ran.status.success());
+        ran.read.unwrap();
+        assert_eq!(sink.size, (1, 1));
     }
 
     #[test]

@@ -125,7 +125,11 @@ pub const V600: Profile = Profile {
     flatbed_mm: [215.9, 297.18],
     // The flatbed's square resolutions through --x-resolution and
     // --y-resolution (`resolution_args`). Not 300: the backend rounds it.
-    page_dpis: &[200, 400, 600, 1200],
+    // Not 1200 for now: a 1200 dpi page scan made the V600's firmware
+    // report a fatal error after the warm-up and hang until power-cycled
+    // (ROADMAP, bug A); the backend accepts it, so the cause is the
+    // scanner's, and 1200 comes back once a debug log shows it.
+    page_dpis: &[200, 400, 600],
     page_default_dpi: 600,
     // The whole glass in a few seconds, about 1700 x 2340 px.
     page_preview_dpi: 200,
