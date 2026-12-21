@@ -11,7 +11,7 @@
 
 pkgbase=scanrx
 pkgname=(scanrx scanrx-desktop)
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Scan film and turn negatives into positives, from any browser'
 arch=(x86_64)
@@ -27,7 +27,7 @@ options=(!lto)
 source=("$url/releases/download/v$pkgver/$pkgbase-$pkgver.tar.gz")
 # Set by `just aur` from the release's SHA256SUMS (the first release with
 # this file, 0.2.0, sets it).
-sha256sums=('SKIP')
+sha256sums=('bd8eed118a8e53fe03da08c6d976d9882a9fe92cfaa68aea0be7230420b563df')
 
 # Fetching happens here, the one step allowed the network: the crates and
 # the web page's packages.
