@@ -137,7 +137,17 @@ loaded from files (ROADMAP, Later). The page reads the public part
   pulling blue, the weakest channel through an orange mask, toward zero; on a
   test frame the darkest blue fell from 0.0079 to 0.0011, where a denser
   frame clips. "As is" output is that data untouched.
-- The device is the first `epkowa:` line of `scanimage -L`, found once.
+- The device is the first `epkowa:` line of `scanimage -L`, found once
+  and kept until it won't open.
+- **A scanner that won't open** gets one more try. Its name is forgotten
+  and looked up again (a power cycle can bring it back at a new USB
+  address), and it is reset on USB as `usbreset` does (Linux: the kernel's
+  USBDEVFS_RESET on the device file its name points to, which takes no
+  more access than scanning does). The V600's firmware can stop answering
+  until it is reset; nothing is scanning then, and ScanRx is its one user.
+  Still not opening: "Scanner is not responding. Check hardware
+  connections, power on/off the device, and try again." A busy scanner
+  (another program's) is never reset.
 - Errors in words a person can act on: iscan answers only "Invalid argument"
   when the film unit can't start, most often because the white document mat
   is still in the lid. Its focus option reads inactive with the film unit, so

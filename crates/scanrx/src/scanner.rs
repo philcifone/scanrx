@@ -7,6 +7,13 @@
 //! not ScanRx. Cancel is a kill. No unsafe bindings to keep. The cost is
 //! a second or two to open the device on each scan, next to scans that
 //! take 30 seconds and more.
+//!
+//! A scanner that won't open is given one more chance ([`once_more`]): its
+//! remembered name is forgotten (a power cycle can bring it back at a new
+//! USB address), it is reset on USB as `usbreset` does ([`usb_reset`]:
+//! the V600's firmware can stop answering until then), and it is tried
+//! again. Nothing is scanning then, and ScanRx is the scanner's one user
+//! (SPEC 2), so the reset cuts into nothing.
 
 use crate::sync::Grab;
 use std::io::Read;
@@ -17,6 +24,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result, bail};
 
 use crate::profile::Profile;
+
+/// What a scanner that still won't open says, after one more try.
+pub const NOT_RESPONDING: &str = "Scanner is not responding. Check hardware connections, power on/off the device, and try again.";
 
 /// What to scan.
 #[derive(Debug, Clone)]
@@ -59,7 +69,8 @@ impl Scanimage {
         }
     }
 
-    /// The profile's device (`scanimage -L`), remembered once found.
+    /// The profile's device (`scanimage -L`), remembered once found, until
+    /// it won't open ([`Scanimage::recover`]).
     fn device(&self) -> Result<String> {
         let mut known = self.device.grab();
         if let Some(d) = known.as_ref() {
@@ -76,10 +87,33 @@ impl Scanimage {
         *known = Some(name.clone());
         Ok(name)
     }
-}
 
-impl Scanner for Scanimage {
-    fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
+    /// The scanner wouldn't open: forget its name, to look it up again,
+    /// and reset it on USB, when its name says where it is. A reset that
+    /// can't be done (the address gone after a power cycle, no access) is
+    /// only noted: looking it up again may be all it needed.
+    fn recover(&self) {
+        let Some(old) = self.device.grab().take() else {
+            return;
+        };
+        let Some(node) = usb_node(&old) else {
+            return;
+        };
+        match usb_reset(&node) {
+            Ok(()) => {
+                note!("the scanner didn't open: reset {}", node.display());
+                // Its firmware back on its feet before it is asked again.
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+            Err(e) => note!(
+                "the scanner didn't open, and no reset of {}: {e}",
+                node.display()
+            ),
+        }
+    }
+
+    /// One run of scanimage.
+    fn scan_once(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
         let device = self.device()?;
         let mut args = vec!["-d".to_string(), device];
         let p = self.profile;
@@ -141,10 +175,96 @@ impl Scanner for Scanimage {
             if err_text.trim().is_empty() {
                 read?;
             }
+            // scanimage says this only when opening, before any rows: the
+            // scan can be tried again. Busy is another program's, and is
+            // left alone.
+            if err_text.contains("open of device") && !err_text.contains("Device busy") {
+                return Err(NotOpened(explain(&err_text, None)).into());
+            }
             bail!("{}", explain(&err_text, req.film.then_some(p.film_failed)));
         }
         Ok(())
     }
+}
+
+impl Scanner for Scanimage {
+    fn scan(&self, req: &Request, sink: &mut dyn Sink, cancel: &AtomicBool) -> Result<()> {
+        once_more(
+            || self.scan_once(req, sink, cancel),
+            || self.recover(),
+            cancel,
+        )
+    }
+}
+
+/// A scan that failed because the scanner didn't open (scanimage's words,
+/// explained): nothing was scanned, so it may be tried again.
+#[derive(Debug)]
+struct NotOpened(String);
+
+impl std::fmt::Display for NotOpened {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotOpened {}
+
+/// Run a scan, and when the scanner didn't open, `recover` it and run it
+/// once more; still not opening, [`NOT_RESPONDING`]. Canceled in between,
+/// it stops there.
+fn once_more(
+    mut run: impl FnMut() -> Result<()>,
+    recover: impl FnOnce(),
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let not_opened = |e: &anyhow::Error| e.downcast_ref::<NotOpened>().is_some();
+    match run() {
+        Err(e) if not_opened(&e) => note!("{e}"),
+        done => return done,
+    }
+    recover();
+    if cancel.load(Ordering::Relaxed) {
+        bail!("Canceled");
+    }
+    match run() {
+        Err(e) if not_opened(&e) => {
+            note!("{e}");
+            bail!("{NOT_RESPONDING}")
+        }
+        done => done,
+    }
+}
+
+/// The USB device file of a SANE device whose name ends in its bus and
+/// device numbers, as libusb backends' do (`epkowa:interpreter:001:005`
+/// is `/dev/bus/usb/001/005`). None for any other name.
+fn usb_node(device: &str) -> Option<std::path::PathBuf> {
+    let mut parts = device.rsplit(':');
+    let (dev, bus) = (parts.next()?, parts.next()?);
+    let three = |s: &str| s.len() == 3 && s.bytes().all(|b| b.is_ascii_digit());
+    (three(bus) && three(dev)).then(|| format!("/dev/bus/usb/{bus}/{dev}").into())
+}
+
+/// Reset a USB device as `usbreset` does: the kernel's USBDEVFS_RESET on
+/// its device file, which takes no more access than scanning does (SANE
+/// opens the same file to read and write). The device re-enumerates at the
+/// same address. Linux only: elsewhere it can't, and says so.
+#[cfg(target_os = "linux")]
+fn usb_reset(node: &std::path::Path) -> std::io::Result<()> {
+    use rustix::ioctl::{NoArg, ioctl, opcode};
+    // _IO('U', 20), from <linux/usbdevice_fs.h>.
+    const USBDEVFS_RESET: rustix::ioctl::Opcode = opcode::none(b'U', 20);
+    let file = std::fs::OpenOptions::new().write(true).open(node)?;
+    // SAFETY: USBDEVFS_RESET takes no argument and touches no memory of
+    // ours; the file is a USB device file, open for the call's length.
+    unsafe { ioctl(&file, NoArg::<USBDEVFS_RESET>::new()) }?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn usb_reset(_node: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("a USB reset is Linux only"))
 }
 
 /// Read a PNM (P6, 8 or 16 bits) from `r` into `sink`, a few rows at a
@@ -332,6 +452,60 @@ mod tests {
             self.rgb.extend_from_slice(rgb);
             self.batches += 1;
         }
+    }
+
+    /// A scan's runs: each its result, in turn.
+    fn runs(results: Vec<Result<()>>) -> impl FnMut() -> Result<()> {
+        let mut results = results.into_iter();
+        move || results.next().expect("no more runs than planned")
+    }
+    fn open_failed() -> Result<()> {
+        Err(NotOpened(
+            "The scan failed: scanimage: open of device epkowa:interpreter:001:005 failed: Error during device I/O".into(),
+        )
+        .into())
+    }
+
+    #[test]
+    fn a_scanner_that_wont_open_is_recovered_and_tried_once_more() {
+        let calm = AtomicBool::new(false);
+        // It opens after the reset: the scan goes on.
+        let mut recovered = 0;
+        once_more(runs(vec![open_failed(), Ok(())]), || recovered += 1, &calm).unwrap();
+        assert_eq!(recovered, 1);
+        // Still not: one more try only, and what to do.
+        let e = once_more(runs(vec![open_failed(), open_failed()]), || (), &calm).unwrap_err();
+        assert_eq!(e.to_string(), NOT_RESPONDING);
+        // Any other failure is told as it is, and never recovered.
+        let mut recovered = 0;
+        let e = once_more(
+            runs(vec![Err(anyhow::anyhow!("The film unit didn't start."))]),
+            || recovered += 1,
+            &calm,
+        )
+        .unwrap_err();
+        assert_eq!(
+            (e.to_string().as_str(), recovered),
+            ("The film unit didn't start.", 0)
+        );
+        // Canceled while it recovered: no second run.
+        let canceled = AtomicBool::new(true);
+        let e = once_more(runs(vec![open_failed()]), || (), &canceled).unwrap_err();
+        assert_eq!(e.to_string(), "Canceled");
+    }
+
+    #[test]
+    fn a_usb_device_name_says_its_device_file() {
+        assert_eq!(
+            usb_node("epkowa:interpreter:001:005"),
+            Some("/dev/bus/usb/001/005".into())
+        );
+        assert_eq!(
+            usb_node("epsonscan2:Perfection V600/GT-X820:esci2:usb:ES00A1:314"),
+            None
+        );
+        assert_eq!(usb_node("net:host:epkowa"), None);
+        assert_eq!(usb_node("005"), None);
     }
 
     #[test]

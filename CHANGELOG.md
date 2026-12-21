@@ -94,6 +94,11 @@ earlier version always opens in a later one.
 
 ### Fixed
 
+- **A scanner that stops answering** (the V600 can, until it is reset or
+  turned off and on) is reset on USB and tried once more, its address
+  looked up again; before, ScanRx kept trying a remembered address that a
+  power cycle may have moved. Still not answering, it says what to check.
+
 - The server keeps one open file: a page reloaded or closed no longer
   leaves its file in memory until a restart.
 - A crash in a render fails that request only, and one in a preview or

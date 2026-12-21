@@ -102,7 +102,9 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 **Engineering**
 
-13. ● **Holding up** (SPEC 3.1, 6 Room, 7). ● One open file on the server
+13. ◐ **Holding up** (SPEC 3.1, 4, 6 Room, 7). ◐ A scanner that stops
+   answering is reset on USB and tried once more, its address looked up
+   again (branch `fix/scanner-not-responding`). ● One open file on the server
    (a reload freed nothing before). ● Heavy work two at a time. ● A panic
    fails one request, never leaves the scanner busy or a lock stuck.
    ● Room checked before a scan or export: disk and memory, refused with
