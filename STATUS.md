@@ -21,10 +21,9 @@ Updated 2026-12-20.
 
 ## Waiting on Phil
 
-- **Merge slice 12** (`slice-12-documents`, committed) into `main`,
-  then the scanner fix below, then packaging. Slice 12 is **frozen**: no
-  more look or layout changes before 0.2.0; new ideas go to ROADMAP's
-  Later.
+- **Push `main`** (slice 12 and the scanner fix, merged). Slice 12 is
+  **frozen**: no more look or layout changes before 0.2.0; new ideas go
+  to ROADMAP's Later.
 - **A real 120 scan at 3200 dpi on 7171,** to see the new on-disk scan
   path on the V600 itself (tested only with the fake scanner): it should
   finish as before, and `~/.cache/scanrx/scans` should be empty after.
@@ -34,10 +33,7 @@ Updated 2026-12-20.
 
 ## In progress
 
-- **The scanner that stops answering,** on branch
-  `fix/scanner-not-responding` (worktree `../scanrx-fix-scanner`): reset
-  on USB and tried once more, its address looked up again. Built and
-  tested (the reset checked on the V600 without sudo), not committed.
+- Nothing: slice 14 (the desktop app) is next.
 
 
 ## Next up
