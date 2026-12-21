@@ -1,0 +1,93 @@
+# Maintainer: Phil Cifone <phil at philcifone dot com>
+#
+# ScanRx for the AUR: one build, two packages (as photoRx's).
+#   scanrx          the server, its user service and the .snrx type, for
+#                   any machine (the scanner's, a headless one included)
+#   scanrx-desktop  the window, its launcher entry and the icons, on top
+# Kept the same as photoRx's (packaging/aur/PKGBUILD there); only the
+# app's name, its crates and its dependencies differ. `just aur` sets
+# pkgver and the checksum from a release. Nothing is pushed to the AUR:
+# ~/aur/scanrx is a local package build folder (CLAUDE.md).
+
+pkgbase=scanrx
+pkgname=(scanrx scanrx-desktop)
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Scan film and turn negatives into positives, from any browser'
+arch=(x86_64)
+url='https://github.com/philcifone/scanrx'
+license=('GPL-3.0-or-later')
+# cargo comes from rust or rustup; webkit2gtk-4.1 is for building the window.
+makedepends=(cargo nodejs npm webkit2gtk-4.1)
+# No link-time optimization: makepkg's -flto makes the C inside (any `cc`
+# crate the window's dependencies build) into GCC's intermediate code,
+# which Rust's linker cannot read. Usual for Rust with C.
+options=(!lto)
+# The source tarball the release workflow makes with `git archive`.
+source=("$url/releases/download/v$pkgver/$pkgbase-$pkgver.tar.gz")
+# Set by `just aur` from the release's SHA256SUMS (the first release with
+# this file, 0.2.0, sets it).
+sha256sums=('SKIP')
+
+# Fetching happens here, the one step allowed the network: the crates and
+# the web page's packages.
+prepare() {
+  cd "$pkgbase-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+  cd web
+  npm ci --cache "$srcdir/npm-cache" --no-audit --no-fund
+}
+
+build() {
+  cd "$pkgbase-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # The web page first: the server embeds it.
+  (cd web && npm run build)
+  cargo build --frozen --release -p scanrx -p scanrx-desktop
+}
+
+check() {
+  cd "$pkgbase-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # The tests use a fake scanner: no V600 needed.
+  cargo test --frozen --release -p scanrx -p rx-film
+}
+
+package_scanrx() {
+  # sane for scanimage, which the server scans with.
+  depends=(gcc-libs glibc sane)
+  # The V600 needs Epson's epkowa backend and its plugin: neither is in
+  # Arch's repositories, so packaging/v600 (in the source) keeps them.
+  optdepends=('iscan: the epkowa backend, for the Epson Perfection V600 (packaging/v600)'
+              'iscan-plugin-gt-x820: the V600 plugin for iscan (packaging/v600)')
+  cd "$pkgbase-$pkgver"
+  install -Dm755 target/release/scanrx "$pkgdir/usr/bin/scanrx"
+  # The user service behind the desktop app's Keep running; the app
+  # enables it, or by hand: systemctl --user enable --now scanrx
+  install -Dm644 packaging/systemd/scanrx.service -t "$pkgdir/usr/lib/systemd/user"
+  # What a .snrx is (application/vnd.scanrx.project). pacman's own hooks
+  # update the MIME and desktop databases.
+  install -Dm644 crates/scanrx-desktop/mime/app.scanrx.xml \
+    "$pkgdir/usr/share/mime/packages/app.scanrx.xml"
+  install -Dm644 README.md CHANGELOG.md -t "$pkgdir/usr/share/doc/scanrx"
+  install -Dm644 packaging/v600/README.md "$pkgdir/usr/share/doc/scanrx/v600.md"
+}
+
+package_scanrx-desktop() {
+  pkgdesc='ScanRx in a window of its own, with its launcher entry'
+  depends=("scanrx=$pkgver" gcc-libs glibc gtk3 webkit2gtk-4.1)
+  cd "$pkgbase-$pkgver"
+  install -Dm755 target/release/scanrx-desktop "$pkgdir/usr/bin/scanrx-desktop"
+  # Its entry opens .snrx files (the type is scanrx's).
+  install -Dm644 packaging/scanrx-desktop.desktop \
+    "$pkgdir/usr/share/applications/scanrx-desktop.desktop"
+  # The icon at each size the app ships, named as the launcher entry says.
+  local icons=crates/scanrx-desktop/icons
+  install -Dm644 $icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/app.scanrx.png"
+  install -Dm644 $icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/app.scanrx.png"
+  install -Dm644 $icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/app.scanrx.png"
+  install -Dm644 $icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/app.scanrx.png"
+}

@@ -125,6 +125,7 @@ If the server cannot start, the page says why. `scanrx` is found beside the app,
 ```
 crates/scanrx          server: routes, token guard, scanner, frames, settings; embeds web/
 crates/scanrx-desktop  the desktop app (Tauri): its opening page, icons, the .snrx type
+packaging/aur          the pacman package: scanrx and scanrx-desktop (just aur)
 packaging/systemd      the user service (Keep running; just install)
 packaging/scanrx-desktop.desktop  the launcher entry
 packaging/v600         the V600's driver packages, kept (its README)
@@ -608,6 +609,16 @@ other devices then by `open_to_other_devices = true` in `settings.toml`).
 `scanrx` and `scanrx-desktop`, the launcher entry, the icons
 (`app.scanrx`), and the `.snrx` type (`application/vnd.scanrx.project`,
 by name and by the `mimetype` entry at byte 30).
+
+**The pacman package** (`packaging/aur/PKGBUILD`, one build of the
+release's source tarball): `scanrx` holds `/usr/bin/scanrx`, the unit in
+`/usr/lib/systemd/user` and the `.snrx` type, and needs `sane`; the V600's
+`iscan` and `iscan-plugin-gt-x820` are optional (`packaging/v600`).
+`scanrx-desktop` holds `/usr/bin/scanrx-desktop`, the launcher entry and
+the icons, and needs `scanrx` of its version. The app finds the server
+beside it, in `/usr/bin`. `just aur X.Y.Z` sets the version and checksum
+from a release and copies the PKGBUILD to `~/aur/scanrx`, where `makepkg
+-si` builds and installs it; nothing goes to the AUR.
 
 It installs as an app (a PWA, as photoRx): `manifest.webmanifest`, icons from
 `web/public/icon.svg` (`scripts/icons.sh` makes the PNGs) and iOS's meta tags;

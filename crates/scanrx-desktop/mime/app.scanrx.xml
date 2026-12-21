@@ -2,8 +2,9 @@
 <!-- Tells Linux desktops (shared-mime-info) what a .snrx file is: by its
      name, and by its first bytes, where every project spells out its type
      (the zip's first entry, `mimetype`, stored uncompressed: SPEC 6.1).
-     Installed by scripts/install-desktop.sh, so a double click opens it in
-     ScanRx. As photoRx's for .phrx. -->
+     Installed by scripts/install-desktop.sh and by the scanrx package
+     (packaging/aur), so a double click opens it in ScanRx. As photoRx's
+     for .phrx. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/vnd.scanrx.project">
     <comment>ScanRx project</comment>

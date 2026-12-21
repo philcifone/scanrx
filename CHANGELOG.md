@@ -10,6 +10,10 @@ earlier version always opens in a later one.
 
 ### Added
 
+- **A pacman package** (`packaging/aur/PKGBUILD`, `just aur`): `scanrx`,
+  the server with its user service and the `.snrx` type, and
+  `scanrx-desktop`, the window with its launcher entry and icons. Built
+  from a release's source tarball with `makepkg -si`.
 - **The desktop app** (`just install-desktop`): ScanRx in its own window,
   with a launcher entry, opening `.snrx` files from the file manager. In
   its Settings, **Other devices:** Keep running (the server as a user

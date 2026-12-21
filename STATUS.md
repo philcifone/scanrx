@@ -5,7 +5,7 @@ work. Short: the slices themselves are in `ROADMAP.md`, what changed in
 `CHANGELOG.md`. Synced two-way with the Obsidian vault
 (`tech-docs/projects/scanaraxia/claude-docs/`): edit it there or here.
 
-Updated 2026-12-20.
+Updated 2026-12-21.
 
 ## Released
 
@@ -15,8 +15,9 @@ Updated 2026-12-20.
 - **On `main` since, not released:** working on files (slice 9), two
   pages (10), 120 frames and Settings (11), documents (12), holding up
   (13), the desktop app (14). See `CHANGELOG.md`, Unreleased.
-- **Installed on Phil's computer** as the desktop app (`just
-  install-desktop`, in `~/.local`), Keep running on. The dev server on
+- **Installed on Phil's computer** as the pacman package (slice 15,
+  0.1.0-1 built from a local `git archive` of `pacman-package`, in
+  `~/aur/scanrx`); the `~/.local` install is gone. The dev server on
   7171 (http://192.168.1.239:7171) is separate, restarted by the agent on
   each new build.
 
@@ -26,21 +27,22 @@ Updated 2026-12-20.
   `9156f48`, 0.1.0). The look is **frozen**:
   no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
   Later.
-- **One unchecked case of slice 14** (when you next reinstall): Keep
-  running off, a preview, close the window: the formal message, and the
-  window and message close when the preview has finished.
+- **Merge `pacman-package`** (slice 15) when you say, then push `main`.
+- **Avoid 1200 dpi page scans** until bug A is fixed (ROADMAP, "Found
+  while trying 15").
 - **The Mac app (0.2.1), on your M4 at home,** where photoRx and
   glitchRx already build: after 0.2.0, an agent session there follows
   ScanRx's own `docs/macos.md` (written with slice 17).
 
 ## In progress
 
-- Nothing: slice 15 (the pacman package) is next.
+- Nothing: slice 15 is done, on `pacman-package`.
 
 ## Next up
 
-- **0.2.0, in ROADMAP's order:** 15 the pacman package; 16 release
-  0.2.0 for Linux, with a release runbook here as photoRx's and
+- **Bugs A, B and C** (ROADMAP, "Found while trying 15"), on a branch
+  of their own, before 0.2.0: A first, it is what hangs the V600.
+- **0.2.0, in ROADMAP's order:** 16 release 0.2.0 for Linux, with a release runbook here as photoRx's and
   glitchRx's have; 17 the Mac app, released as 0.2.1.
 - **v0.3.0, the copy stand:** a brief and an options round first. Needs
   linear output from photoRx's `rx-raw` (ROADMAP, "To bring to photoRx":

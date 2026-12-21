@@ -38,6 +38,11 @@ desktop data="./data": web
     cargo build -p scanrx -p scanrx-desktop
     SCANRX_BIN=target/debug/scanrx target/debug/scanrx-desktop --data {{data}}
 
+# After a release: the pacman package set to it, in ~/aur/scanrx
+# (scripts/aur.sh). As photoRx's; nothing is pushed to the AUR.
+aur version:
+    scripts/aur.sh {{version}}
+
 # Build the desktop app and install it for this user (~/.local), with its
 # launcher entry, icon and .snrx type; `just uninstall-desktop` removes
 # it. As photoRx's.
