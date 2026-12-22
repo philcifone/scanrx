@@ -25,13 +25,7 @@ Precedence: this file, then `~/.claude/design.md`, then `~/.claude/CLAUDE.md`.
 The docs are synced two-way with Phil's Obsidian vault by Unison (a
 systemd user timer, every minute): STATUS, README, CLAUDE, SPEC, ROADMAP,
 CHANGELOG, VOCAB and `docs/` (not `docs/options/`). His edits land here as
-uncommitted changes: before committing, check `git status` for doc edits
-you didn't make and commit them alone, as `docs: Phil's edits from the
-vault`. At the start of doc work, check it is running:
-`systemctl --user is-failed docs-sync.service` printing `failed` means a
-file changed on both sides and is not syncing (which, in
-`~/.local/state/docs-sync/problems`); tell Phil, or merge the two copies if
-he asks. The script, unit and timer are glitchRx's: don't change them from
+uncommitted changes. The script, unit and timer are glitchRx's: don't change them from
 here. More: `docs/vault-sync.md`.
 
 ## The family
