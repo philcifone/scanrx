@@ -1741,14 +1741,14 @@
 {#snippet start()}
   {#if !picked}
     <div class="start">
-      <button class="choice" onclick={() => startWith(false)} title="Film in the holder">
+      <button class="choice raised" onclick={() => startWith(false)} title="Film in the holder">
         <Film size={32} strokeWidth={1.75} /><span>Film holder</span>
       </button>
-      <button class="choice" onclick={() => startWith(true)} title="Pages and prints on the glass">
+      <button class="choice raised" onclick={() => startWith(true)} title="Pages and prints on the glass">
         <FileText size={32} strokeWidth={1.75} /><span>Document</span>
       </button>
       <!-- A file is the third way in, as much as a scan is. -->
-      <button class="choice" onclick={() => openDialog.show()} title="Open a negative, a picture or a project (O)">
+      <button class="choice raised" onclick={() => openDialog.show()} title="Open a negative, a picture or a project (O)">
         <FolderOpen size={32} strokeWidth={1.75} /><span>Open File</span>
       </button>
     </div>
@@ -2077,7 +2077,7 @@
                   title={includeTarget.keep
                     ? `Included: ${source === 'holder' ? 'Scan' : 'Export'} takes it. Press to skip it (X)`
                     : 'Skipped. Press to include it (K)'}
-                  aria-pressed={includeTarget.keep}>Include</button
+                  aria-pressed={includeTarget.keep}><i class="led"></i>Include</button
                 >
                 <span class="gap"></span>
               {/if}
@@ -2087,7 +2087,7 @@
                        keeps the Format's shape (L). Done ends the crop. -->
                   <button class="hk ratio" class:on={lock} onclick={() => (lock = !lock)} aria-pressed={lock}
                     title={lock ? `Resizing keeps the ${formatLabel} shape. Press to resize freely (L)` : `Resizing is free. Press to keep the ${formatLabel} shape (L)`}
-                    >Ratio</button
+                    ><i class="led"></i>Ratio</button
                   >
                   <button class="key text call" onclick={() => (cropping = false)} title="Done cropping (C, Escape)">Done</button>
                 {:else}
@@ -2237,7 +2237,9 @@
   .app {
     height: 100%;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    /* The bar's row includes the status bar's height in a home-screen app.
+       The bar itself is fixed (TopBar.svelte); the row holds its place. */
+    grid-template-rows: calc(var(--bar-h) + env(safe-area-inset-top)) minmax(0, 1fr);
     grid-template-areas: 'bar' 'body';
   }
 
@@ -2263,6 +2265,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    margin: var(--row-room) 0;
   }
   /* Each as wide as its word: shared equally, a short word (File) took
      room a longer one (Frame) needed, which then sat off center. */
@@ -2283,7 +2286,9 @@
   .stage {
     grid-area: stage;
     margin-bottom: 12px;
+    --under: var(--stage);
     background: var(--stage);
+    box-shadow: var(--raised);
     color: var(--stage-fg);
     border-radius: var(--radius-lg);
     min-height: 0;
@@ -2348,32 +2353,26 @@
     padding: 0 6px;
     text-align: center;
     border-radius: var(--radius-lg);
-    background: var(--card);
     color: var(--fg);
     font-weight: 600;
-    /* A big key: its edge and shadow as every key's (app.css, Keys). */
-    box-shadow:
-      var(--key-dx) var(--key-dy) 0 var(--key-edge),
-      calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 7px rgb(0 0 0 / 0.2);
-    transition:
-      transform 0.08s ease-out,
-      box-shadow 0.08s ease-out;
   }
-  .choice:active {
-    transform: translate(calc(var(--key-dx) * 2 / 3), calc(var(--key-dy) * 2 / 3));
-    box-shadow:
-      calc(var(--key-dx) / 3) calc(var(--key-dy) / 3) 0 var(--key-edge),
-      calc(var(--key-dx) / 3) calc(var(--key-dy) / 3) 3px rgb(0 0 0 / 0.2);
-    transition-duration: 0.05s;
-    transition-timing-function: ease-in;
+  /* A big key (.raised), lighter than the stage: the deck's color, bare. */
+  .choice {
+    --under: var(--deck);
+    --face: transparent;
   }
   .choice :global(svg) {
     color: var(--accent);
   }
   @media (hover: hover) {
     .choice:not(:disabled):hover {
+      --face: transparent;
       outline: 2px solid var(--accent);
     }
+  }
+  .choice:focus-visible {
+    --face: transparent;
+    outline: 2px solid var(--accent);
   }
   .button.open {
     display: inline-flex;
@@ -2605,7 +2604,9 @@
     display: none;
   }
   .card {
+    --under: var(--card);
     background: var(--card);
+    box-shadow: var(--raised);
     border-radius: var(--radius-lg);
     padding: 12px 14px;
   }
@@ -2734,7 +2735,10 @@
       padding: 0;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
       background: var(--bg);
-      box-shadow: 0 -4px 20px rgb(0 0 0 / 0.25);
+      /* Over the stage: the raised rim, its shadow falling up. */
+      box-shadow:
+        var(--rims),
+        0 -4px 20px rgb(0 0 0 / 0.25);
     }
     .handle {
       display: flex;

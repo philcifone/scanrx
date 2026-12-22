@@ -200,7 +200,7 @@
 
 <dialog bind:this={dialog} class="settings" aria-labelledby="naming-title">
   <div class="head">
-    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="naming-title">Settings</h2>
     <button class="button primary" onclick={save} disabled={!ok}>Save</button>
   </div>
@@ -224,7 +224,7 @@
           <span>Find frames</span>
           <span class="dim small">After a preview, and as a file opens</span>
         </span>
-        <button class="hk" class:on={auto} aria-pressed={auto} onclick={() => (auto = !auto)}>Auto</button>
+        <button class="hk" class:on={auto} aria-pressed={auto} onclick={() => (auto = !auto)}><i class="led"></i>Auto</button>
       </div>
     </section>
     <p class="dim note">Off, a preview starts with no boxes and a file opens whole: add boxes with +, or press Find frames.</p>
@@ -278,7 +278,7 @@
               <span class="dim small">Serves with the window closed, and from login</span>
             </span>
             <button class="hk" class:on={keep.on} aria-pressed={keep.on} disabled={serverBusy !== null}
-              onclick={() => changeKeepRunning(!keep!.on)}>On</button>
+              onclick={() => changeKeepRunning(!keep!.on)}><i class="led"></i>On</button>
           </div>
         {/if}
         <div class="row">
@@ -287,7 +287,7 @@
             <span class="dim small">Phones and browsers on this network</span>
           </span>
           <button class="hk" class:on={serving.open} aria-pressed={serving.open} disabled={serverBusy !== null}
-            onclick={() => changeOpen(!serving!.open)}>On</button>
+            onclick={() => changeOpen(!serving!.open)}><i class="led"></i>On</button>
         </div>
         {#if serving.open}
           {#each serving.addresses as address (address)}
@@ -364,6 +364,7 @@
     gap: 8px;
     overflow-y: auto;
     max-height: calc(100dvh - 120px);
+    --under: var(--bg);
     background: var(--bg);
   }
   .section-label {
@@ -383,7 +384,9 @@
     color: var(--accent);
   }
   .group {
+    --under: var(--card);
     background: var(--card);
+    box-shadow: var(--raised-low);
     border-radius: 12px;
     padding: 4px 14px;
     display: flex;

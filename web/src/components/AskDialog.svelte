@@ -28,7 +28,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="ask-title" onclose={() => done(false)}>
   <div class="head">
-    <button class="icon-btn" onclick={() => done(false)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn flat" onclick={() => done(false)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="ask-title">{title}</h2>
     <button class="button primary" onclick={() => done(true)}>{yes}</button>
   </div>

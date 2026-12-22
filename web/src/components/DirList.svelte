@@ -44,6 +44,7 @@
     list-style: none;
     margin: 0;
     padding: 0;
+    --under: var(--card);
     background: var(--card);
     border-radius: 12px;
     overflow: hidden;

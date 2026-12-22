@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ScanRx: green keys and tabs</title>
+<!-- Second page of the depth round (ROADMAP, v0.2.1): what index.html left
+     open, the green keys, how keys press, and the two tabs. What is decided
+     (Tactile at 1.5, the top bar's shadow, the row's room, one shadow for
+     every key, keys that are on in line) is fixed in the CSS below.
+     Serve: just mockups depth  (port 5180), then /press.html -->
+<style>
+@font-face { font-family: Outfit; src: url(outfit.woff2) format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Young Serif'; src: url(young.woff2) format('woff2'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 15px/1.4 Outfit, system-ui, sans-serif; word-spacing: .06em; background: #111; color: #ddd;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round;
+  stroke-linejoin: round; flex: none; display: block; }
+
+/* ---- The page: the scene, and the tuner beside or under it ---- */
+main { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 390px; }
+@media (max-width: 820px) {
+  main { grid-template: minmax(0, 56fr) minmax(0, 44fr) / minmax(0, 1fr); }
+  main.full { grid-template-rows: minmax(0, 1fr) auto; }
+  main.full #controls, main.full #out { display: none; }
+}
+
+/* ==================================================================
+   The scene: tokens as app.css
+   ================================================================== */
+#scene {
+  --bg: #1d2021; --card: #282828; --fg: #ebdbb2; --fg-dim: #928374; --line: #3a3735;
+  --fill-strong: rgb(235 219 178 / .16);
+  --accent: #b8bb26; --accent-fg: #1d2021;
+  --stage: rgb(var(--stage-dark) var(--stage-dark) var(--stage-dark));
+  --tile: rgb(var(--tile-dark) var(--tile-dark) var(--tile-dark));
+  --stage-fg: #d4d4d4; --key: rgb(235 219 178 / .08); --key-ink: #d5c4a1; --track-ink: #000 16%; --under: var(--bg);
+  /* Decided: Tactile at 1.5. */
+  --light-x: .4; --stage-dark: 47; --tile-dark: 58; --row-room: 8px;
+  --raised-rim: .12; --raised-rim-w: 1px; --raised-foot: .27; --raised-shadow: .54; --raised-y: 2px; --raised-blur: 9px;
+  --key-rim: .075; --key-foot: .15; --key-dx: 3px; --key-dy: 3.5px;
+  --well-shade: .675; --well-light: .18; --well-floor: .42; --well-y: 2px; --well-blur: 5px; --track-share: .6;
+  --tab-shadow: .4; --tab-y: 3px; --tab-blur: 9px;
+  position: relative; overflow: hidden; display: grid; grid-template-rows: 44px minmax(0, 1fr);
+  background: var(--bg); color: var(--fg); container-type: inline-size;
+}
+#scene.light {
+  --bg: #f4efe0; --card: #fbf7ec; --fg: #3c3836; --line: #ddd3ba; --fill-strong: rgb(60 56 54 / .14);
+  --accent: #79740e; --accent-fg: #fbf7ec;
+  /* The light stage stays as it is. */
+  --stage: #c8c8c8; --tile: #fbf7ec; --stage-fg: #1a1a1a;
+  --raised-rim: .9; --raised-foot: .09; --raised-shadow: .195; --key-rim: .6; --key-foot: .06; --well-light: .675; --tab-shadow: .28;
+  --key: rgb(60 56 54 / .07); --key-ink: #504945; --track-ink: rgb(60 56 54) 8%;
+}
+
+/* ---- The recipes ------------------------------------------------
+   Light comes from above; --light-x leans it left (positive), so shade
+   falls right, as the keys' edges do. */
+#scene {
+  /* Raised: a lit rim along the top, a shaded foot, a shadow under it. */
+  --raised:
+    inset calc(var(--light-x) * var(--raised-rim-w)) var(--raised-rim-w) 0 rgb(255 255 255 / var(--raised-rim)),
+    inset calc(var(--light-x) * var(--raised-rim-w) * -1) calc(var(--raised-rim-w) * -1) 0 rgb(0 0 0 / var(--raised-foot)),
+    calc(var(--light-x) * var(--raised-y)) var(--raised-y) var(--raised-blur) rgb(0 0 0 / var(--raised-shadow));
+  /* Well: the raised one turned over. Shade under the top lip, light on
+     the bottom one. The PDF strip's. */
+  --well:
+    inset calc(var(--light-x) * var(--well-y)) var(--well-y) var(--well-blur) rgb(0 0 0 / var(--well-shade)),
+    calc(var(--light-x) * 1px) 1px 0 rgb(255 255 255 / var(--well-light));
+  --key-rims:
+    inset calc(var(--light-x) * 1px) 1px 0 rgb(255 255 255 / var(--key-rim)),
+    inset calc(var(--light-x) * -1px) -1px 0 rgb(0 0 0 / var(--key-foot));
+}
+
+/* ---- The top bar ---- */
+.bar { --under: var(--card); position: relative; z-index: 2; display: flex; justify-content: center; align-items: center; gap: 8px; }
+.bar::before { content: ''; position: absolute; inset: 0; z-index: -2; background: var(--card); border-bottom: 1px solid var(--line); }
+.bar::before { box-shadow: calc(var(--light-x) * var(--raised-y)) var(--raised-y) var(--raised-blur) rgb(0 0 0 / var(--raised-shadow)); }
+/* Domed, lit from above: the top is offscreen, so what shows is light
+   easing off down the face, and the foot and curve rolling into shade. No
+   lit line along the foot: light from above never lands there. The side
+   and shadow are the keys'. ScanRx never moves. Scan slides in from the
+   screen's edge when pressed, and bends in as the green keys do. */
+.tab { position: absolute; top: 0; height: 48px; isolation: isolate; }
+.tab > svg, .cap > svg.shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tab > svg { filter: drop-shadow(calc(var(--light-x) * var(--tab-y)) var(--tab-y) var(--tab-blur) rgb(0 0 0 / var(--tab-shadow))); }
+.tab .body { fill: rgb(0 0 0 / var(--key-edge)); }
+.cap { position: absolute; inset: 0; isolation: isolate; padding-bottom: 4px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: 'Young Serif', serif; }
+.cap > svg.shape { z-index: -1; }
+.up { stop-color: var(--light); stop-opacity: max(0, var(--curve)); } .up0 { stop-color: var(--light); stop-opacity: 0; }
+.dn { stop-color: var(--shade); stop-opacity: max(0, var(--curve)); } .dn0 { stop-color: var(--shade); stop-opacity: 0; }
+.up2 { stop-color: var(--light); stop-opacity: max(0, var(--curve) * -1); }
+.dn2 { stop-color: var(--shade); stop-opacity: calc(max(0, var(--curve) * -1) + var(--sunk) * var(--green-sunk) * .5); }
+/* The rolled edge: strokes of growing width laid over each other, so the
+   shade is soft without a filter (Safari ignores CSS blur inside an SVG). */
+.roll { fill: none; stroke: var(--shade); stroke-opacity: calc(var(--rolled) / 5 * (1 - var(--sunk) * var(--sunk-dim))); }
+.lit { fill: none; stroke-width: 2; }
+.lit-top { stop-color: var(--light); stop-opacity: calc(var(--lit) * (1 - var(--sunk) * var(--sunk-dim))); }
+.lit-foot { stop-color: var(--light); stop-opacity: 0; }
+.name { left: 0; width: 140px; color: #d5c4a1; font-size: 1.15rem;
+  --light: #fff; --shade: #000; --curve: var(--name-curve); --rolled: var(--name-roll); --lit: var(--name-lit); }
+.name .cap { padding-right: 21px; }
+.name .face { fill: #1d2021; }
+.end { right: 0; width: 172px; color: var(--accent-fg); --light: rgb(255 255 215); --shade: rgb(28 30 0);
+  --curve: var(--scan-curve); --rolled: var(--scan-roll); --lit: var(--scan-lit);
+  transition: --curve var(--out) ease-out, --sunk var(--out) ease-out; }
+.end:is(:active, .pressing) { --curve: calc(var(--scan-curve) * var(--scan-pressed)); }
+.end .cap { padding-left: 21px; transition: transform var(--out) ease-out; }
+.end:is(:active, .pressing) .cap { transform: translateX(calc(var(--scan-slide) * -1)); }
+.end .face { fill: var(--accent); }
+.end .dark { fill: var(--shade); fill-opacity: calc(var(--sunk) * var(--sunk-dark)); }
+.end svg.i { width: 18px; height: 18px; stroke-width: 2; }
+
+/* ---- Keys --------------------------------------------------------
+   The side and the shadow stand still; only the cap moves. The button
+   itself moves (its words with it), ::before is its face, and ::after,
+   the side and shadow, moves back by as much in the same time. All three
+   are transforms, which the browser runs together off the main thread; a
+   transform with a changing box-shadow (0.2.0) is not, and iOS drew the
+   shadow travelling with the key. The face must be opaque, or the side
+   would show through it: --under is what the key stands on. */
+.key, .hk, .button, .choice, .seg button, .icon {
+  position: relative; isolation: isolate; --down: 0; --face: var(--key);
+  transform: translate(calc(var(--key-dx) * var(--down)), calc(var(--key-dy) * var(--down)));
+  transition: transform var(--out) ease-out, --curve var(--out) ease-out, --sunk var(--out) ease-out;
+}
+:where(.key, .hk, .button, .choice, .seg button, .icon)::before,
+:where(.key, .hk, .button, .choice, .seg button, .icon)::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.key, .hk, .button, .seg button { border-radius: 6px; }
+:where(.key, .hk, .button, .choice, .seg button, .icon)::before {
+  z-index: -1; background: linear-gradient(var(--face), var(--face)), var(--under);
+  /* Pressed in: shade falls inside from the top, as in a well. */
+  box-shadow: inset calc(var(--light-x) * 2px) 2px 5px rgb(0 0 0 / calc(var(--sunk) * var(--gray-sunk))), var(--key-rims); }
+:where(.key, .hk, .button, .choice, .seg button, .icon)::after {
+  z-index: -2;
+  transform: translate(calc(var(--key-dx) * var(--down) * -1), calc(var(--key-dy) * var(--down) * -1));
+  transition: transform var(--out) ease-out;
+  box-shadow: var(--key-dx) var(--key-dy) 0 rgb(0 0 0 / var(--key-edge)),
+    calc(var(--key-dx) * 1.3) calc(var(--key-dy) * 1.3) 11px rgb(0 0 0 / var(--key-soft)); }
+/* On: in line with the rest; its tint or its LED says so. */
+.seg button.on { --face: color-mix(in srgb, var(--accent) 16%, var(--key)); font-weight: 600; }
+/* Pressed. */
+:is(.key, .hk, .button, .choice, .seg button, .icon, .end):is(:active, .pressing) { --down: var(--press); --sunk: 1; }
+:is(.key, .hk, .button, .choice, .seg button, .icon):is(:active, .pressing),
+:is(.key, .hk, .button, .choice, .seg button, .icon):is(:active, .pressing)::after,
+.end:is(:active, .pressing) .cap, .end:is(:active, .pressing) { transition-duration: var(--in); transition-timing-function: ease-in; }
+
+/* ---- The green ones ----------------------------------------------
+   White light and black shade gray a bright green, so theirs are its own
+   color: a pale yellow and a dark olive. --curve bends the face: above 0
+   it is domed (light above, shade below), under 0 dished. A registered
+   number, so it can animate as the key goes down. */
+@property --curve { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --sunk { syntax: '<number>'; inherits: true; initial-value: 0; } /* 0 up, 1 pressed */
+.call { --curve: var(--green-curve); color: var(--accent-fg); }
+.call:is(:active, .pressing) { --curve: calc(var(--green-curve) * var(--green-pressed)); }
+/* Its side and shadow are every key's: nothing green under it. */
+.call::before { background:
+    linear-gradient(rgb(28 30 0 / calc(var(--sunk) * var(--sunk-dark))), rgb(28 30 0 / calc(var(--sunk) * var(--sunk-dark)))),
+    linear-gradient(rgb(255 255 215 / max(0, var(--curve))), rgb(255 255 215 / 0) calc(var(--green-spread) * 100%),
+      rgb(28 30 0 / 0) calc(100% - var(--green-spread) * 100%), rgb(28 30 0 / max(0, var(--curve)))),
+    linear-gradient(rgb(28 30 0 / max(0, var(--curve) * -1)), rgb(28 30 0 / 0) calc(var(--green-spread) * 100%),
+      rgb(255 255 215 / 0) calc(100% - var(--green-spread) * 100%), rgb(255 255 215 / max(0, var(--curve) * -1))),
+    var(--accent);
+  box-shadow:
+    inset calc(var(--light-x) * 3px) 3px 6px rgb(28 30 0 / calc(var(--sunk) * var(--green-sunk))),
+    inset calc(var(--light-x) * 1px) 1px var(--green-bevel) rgb(255 255 215 / calc(var(--green-rim) * (1 - var(--sunk) * var(--sunk-dim)))),
+    inset calc(var(--light-x) * -1px) -1px var(--green-bevel) rgb(28 30 0 / calc(var(--green-foot) * (1 - var(--sunk) * var(--sunk-dim)))); }
+
+.key { display: grid; place-items: center; width: 40px; height: 40px; color: var(--key-ink); }
+.key.call { color: var(--accent-fg); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 16px; font-weight: 500; }
+.button.call { font-weight: 600; }
+.icon { display: grid; place-items: center; width: 44px; height: 44px; color: var(--accent); padding: 0 var(--key-dx) var(--key-dy) 0; }
+.icon::before, .icon::after { border-radius: 6px;
+  inset: calc(5.5px - var(--key-dy) / 2) calc(3px + var(--key-dx) / 2) calc(5.5px + var(--key-dy) / 2) calc(3px - var(--key-dx) / 2); }
+.seg { --floor: color-mix(in srgb, var(--track-ink), var(--under)); display: flex; gap: 4px;
+  padding: 3px calc(3px + var(--key-dx)) calc(3px + var(--key-dy)) 3px; border-radius: 9px; background: var(--floor);
+  /* The well, at the tracks' own share of it. */
+  box-shadow: inset calc(var(--light-x) * var(--well-y)) var(--well-y) var(--well-blur) rgb(0 0 0 / calc(var(--well-shade) * var(--track-share))),
+    calc(var(--light-x) * 1px) 1px 0 rgb(255 255 255 / calc(var(--well-light) * var(--track-share))); }
+.seg button { --under: var(--floor); min-width: 44px; min-height: 30px; padding: 4px 10px; display: grid; place-items: center; font-size: .9rem; }
+.bar .seg button { color: var(--fg-dim); } .bar .seg button.on { color: var(--accent); }
+.hk { min-width: 48px; height: 44px; padding: 8px 7px 0; color: var(--key-ink); font-size: .78rem; font-weight: 600; }
+.led { position: absolute; top: 5px; left: calc(50% - 6px); width: 12px; height: 3px; border-radius: 2px; background: rgb(0 0 0 / .22); }
+.on > .led { background: var(--accent); box-shadow: 0 0 6px 1px var(--accent); }
+
+/* ---- The bench ---- */
+.view { margin: var(--row-room) 0; }
+.bench { min-height: 0; display: grid; gap: 10px 12px; padding: 12px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.view { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.view .button svg { color: var(--accent); }
+.stage { --under: var(--stage); position: relative; min-height: 0; overflow: hidden; border-radius: 14px; background: var(--stage); color: var(--stage-fg);
+  display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+/* A layer of its own for the shadow would be needed only if the stage's
+   contents reached its rim; they don't. */
+.stage { box-shadow: var(--raised); }
+.mid { min-height: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 12px; }
+.tiles { display: flex; gap: 12px; width: min(444px, 100%); }
+.choice { flex: 1; min-width: 0; height: 120px; display: grid; place-items: center; align-content: center; gap: 10px; border-radius: 14px;
+  --under: var(--tile); color: var(--fg); font-weight: 600; }
+.choice { --face: transparent; }
+.choice svg { width: 28px; height: 28px; color: var(--accent); }
+.pic { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+
+/* ---- The PDF strip and the deck ---- */
+.stack { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 8px; border-radius: 12px;
+  background: rgb(0 0 0 / var(--well-floor)); box-shadow: var(--well); color: #a89984; font-size: .82rem; }
+.stack b { padding: 0 4px 0 6px; font-size: .72rem; letter-spacing: .08em; font-weight: 600; }
+.stack img { width: 26px; height: 34px; object-fit: cover; border-radius: 2px; box-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+.slot { width: 26px; height: 34px; border: 1.5px dashed rgb(235 219 178 / .38); display: grid; place-items: center; }
+.slot svg { width: 16px; }
+.stack .key { height: 36px; margin: 0 var(--key-dx) var(--key-dy) auto; }
+.under { display: flex; justify-content: center; padding: 0 12px 14px; }
+.deck { --under: var(--tile); display: flex; gap: 7px; padding: 9px 14px 11px; border-radius: 18px; background: var(--tile); }
+.deck, .panel, .sheet { box-shadow: var(--raised); }
+
+/* ---- Film's panel, and a sheet ---- */
+.panel { --under: var(--card); display: grid; gap: 10px; padding: 12px 14px 16px; border-radius: 14px; background: var(--card); }
+.hks { display: flex; gap: 8px; }
+.shade { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .45); }
+.sheet { --under: var(--card); width: min(420px, 100%); padding: 14px 16px 18px; display: grid; gap: 14px; border-radius: 14px; background: var(--card); }
+.sheet h2 { margin: 0; font: 1.2rem 'Young Serif', serif; text-align: center; }
+.sheet .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+
+[data-on]:not(.show) { display: none !important; }
+
+/* Phones: as TopBar's */
+@container (max-width: 599px) {
+  .name { width: 114px; font-size: 1.08rem; } .end { width: 84px; } .end .word, .bar .theme { display: none; }
+  .bar { gap: 2px; padding-left: 26px; } .bar .icon { width: 36px; } .bar .seg button { min-width: 38px; padding-inline: 6px; }
+  .bench { gap: 8px; padding: 8px 8px 12px; } .choice { height: 104px; }
+}
+
+/* ==================================================================
+   The tuner: plain on purpose, so it never looks like the scene
+   ================================================================== */
+#tuner { min-height: 0; display: flex; flex-direction: column; background: #161616; color: #ddd; border-left: 1px solid #333; font-size: .88rem; }
+#tuner button { padding: 7px 11px; border-radius: 7px; background: #2b2b2b; }
+#tuner button.on { background: #ddd; color: #111; }
+.head { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #333; }
+.head .set { display: flex; gap: 2px; }
+#controls { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px; }
+#controls h3 { margin: 16px 0 2px; font-size: .95rem; display: flex; align-items: center; justify-content: space-between; }
+#controls p { margin: 0 0 6px; color: #999; }
+#controls .part { display: flex; gap: 6px; padding: 8px 0 0; } #controls .part button { flex: 1; }
+#controls .picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+#controls .picks + p { min-height: 4.2em; }
+label.s { display: grid; grid-template-columns: 132px minmax(0, 1fr) 52px; gap: 10px; align-items: center; min-height: 34px; }
+label.s input { width: 100%; height: 28px; accent-color: #b8bb26; touch-action: pan-y; }
+label.s output { text-align: right; font-variant-numeric: tabular-nums; color: #bbb; }
+label.t { display: flex; gap: 8px; align-items: center; min-height: 32px; font-weight: 400; }
+label.t input { width: 20px; height: 20px; accent-color: #b8bb26; }
+.off { opacity: .4; }
+#out { border-top: 1px solid #333; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+#out textarea { width: 100%; height: 84px; resize: vertical; border: 1px solid #333; border-radius: 7px; background: #0d0d0d; color: #ccc;
+  font: 12px/1.45 ui-monospace, monospace; padding: 8px; }
+#out .go { display: flex; gap: 6px; }
+#out .go button:first-child { flex: 1; background: #b8bb26; color: #111; font-weight: 600; }
+@media (max-width: 820px) { #tuner { border-left: 0; border-top: 1px solid #333; } /* The sliders need the room: the text shows only if copying fails. */
+  #out textarea { display: none; height: 96px; font-size: 16px; } #out textarea.need { display: block; } }
+</style>
+</head>
+<body>
+<main id="main">
+  <div id="scene">
+    <div class="bar">
+      <div class="tab name"><svg></svg><span class="cap"><svg class="shape"></svg>ScanRx</span></div>
+      <button class="icon" data-i="folder-open" aria-label="Open"></button>
+      <div class="seg" data-pick><button data-i="film" aria-label="Film"></button><button class="on" data-i="file-text" aria-label="Document"></button></div>
+      <button class="icon" data-i="settings" aria-label="Settings"></button>
+      <button class="icon theme" data-i="moon" aria-label="Theme"></button>
+      <button class="tab end"><svg></svg><span class="cap"><svg class="shape"></svg><i data-i="scan-line"></i><span class="word">Scan</span> 3</span></button>
+    </div>
+    <div class="bench">
+      <div class="view">
+        <div class="seg" data-pick data-on="doc sheet"><button class="on">Color</button><button>Gray</button></div>
+        <div class="seg" data-pick data-on="film"><button class="on">Holder</button><button>Frame</button></div>
+        <span data-on="start"></span>
+        <button class="button"><i data-i="scan-eye"></i>Preview</button>
+      </div>
+      <section class="stage">
+        <div class="mid" data-on="start"><div class="tiles">
+          <button class="choice"><i data-i="film"></i>Film holder</button>
+          <button class="choice"><i data-i="file-text"></i>Document</button>
+          <button class="choice"><i data-i="folder-open"></i>Open File</button>
+        </div></div>
+        <div class="mid" data-on="doc sheet">
+          <button class="button call">Preview the glass</button>
+          <button class="button"><i data-i="folder-open"></i>Open File</button>
+        </div>
+        <div class="mid" data-on="film"><img class="pic" src="img/color-1.jpg" alt=""></div>
+        <div class="stack" data-on="doc sheet"><b>PDF</b><img src="img/page-1.jpg" alt=""><img src="img/page-2.jpg" alt=""><img src="img/page-3.jpg" alt="">
+          <span class="slot" data-i="plus"></span><button class="key call" data-i="file-down" aria-label="Make the PDF"></button></div>
+        <div class="under" data-on="doc film sheet"><div class="deck">
+          <button class="key" data-i="undo-2" aria-label="Undo"></button><button class="key" data-i="rotate-cw" aria-label="Rotate"></button>
+          <button class="key" data-i="crop" aria-label="Crop"></button><button class="key call" data-i="plus" aria-label="Add"></button></div></div>
+      </section>
+      <div class="panel" data-on="film"><div class="hks" data-pick><button class="hk">1600</button><button class="hk on">3200</button><button class="hk">6400</button></div></div>
+    </div>
+    <div class="shade" data-on="sheet"><div class="sheet">
+      <h2>Scan pages</h2>
+      <div class="row">Type <div class="seg" data-pick><button class="on">Color</button><button>Gray</button></div></div>
+      <div class="row">Resolution <div class="hks" data-pick><button class="hk on">300</button><button class="hk">600</button></div></div>
+      <div class="row"><button class="button">Cancel</button><button class="button call">Scan</button></div>
+    </div></div>
+  </div>
+
+  <aside id="tuner">
+    <div class="head">
+      <div class="set" id="slots"><button data-v="built">Built</button></div>
+      <button id="theme">Light</button>
+      <button id="auto">Auto press</button>
+      <button id="full">Hide</button>
+      <div class="set" id="screens"><button data-v="doc">Document</button><button data-v="film">Film</button><button data-v="sheet">Sheet</button><button data-v="start">Start</button></div>
+    </div>
+    <div id="controls"></div>
+    <div id="out"><textarea id="text" readonly aria-label="The values"></textarea>
+      <div class="go"><button id="copy">Copy the values</button><button id="link">Copy a link</button></div></div>
+  </aside>
+</main>
+
+<script>
+const ICONS = {
+  "film": "<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M7 3v18'/><path d='M3 7.5h4'/><path d='M3 12h18'/><path d='M3 16.5h4'/><path d='M17 3v18'/><path d='M17 7.5h4'/><path d='M17 16.5h4'/>",
+  "file-text": "<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M10 9H8'/><path d='M16 13H8'/><path d='M16 17H8'/>",
+  "folder-open": "<path d='m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'/>",
+  "settings": "<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/><circle cx='12' cy='12' r='3'/>",
+  "scan-line": "<path d='M3 7V5a2 2 0 0 1 2-2h2'/><path d='M17 3h2a2 2 0 0 1 2 2v2'/><path d='M21 17v2a2 2 0 0 1-2 2h-2'/><path d='M7 21H5a2 2 0 0 1-2-2v-2'/><path d='M7 12h10'/>",
+  "scan-eye": "<path d='M3 7V5a2 2 0 0 1 2-2h2'/><path d='M17 3h2a2 2 0 0 1 2 2v2'/><path d='M21 17v2a2 2 0 0 1-2 2h-2'/><path d='M7 21H5a2 2 0 0 1-2-2v-2'/><circle cx='12' cy='12' r='1'/><path d='M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0'/>",
+  "file-down": "<path d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/><path d='M14 2v5a1 1 0 0 0 1 1h5'/><path d='M12 18v-6'/><path d='m9 15 3 3 3-3'/>",
+  "plus": "<path d='M5 12h14'/><path d='M12 5v14'/>",
+  "sun": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2'/><path d='M12 20v2'/><path d='m4.93 4.93 1.41 1.41'/><path d='m17.66 17.66 1.41 1.41'/><path d='M2 12h2'/><path d='M20 12h2'/><path d='m6.34 17.66-1.41 1.41'/><path d='m19.07 4.93-1.41 1.41'/>",
+  "moon": "<path d='M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401'/>",
+  "contrast": "<circle cx='12' cy='12' r='10'/><path d='M12 18a6 6 0 0 0 0-12v12z'/>",
+  "undo-2": "<path d='M9 14 4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'/>",
+  "rotate-cw": "<path d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/><path d='M21 3v5h-5'/>",
+  "crop": "<path d='M6 2v14a2 2 0 0 0 2 2h14'/><path d='M18 22V8a2 2 0 0 0-2-2H2'/>",
+  "x": "<path d='M18 6 6 18'/><path d='m6 6 12 12'/>",
+  "copy": "<rect width='14' height='14' x='8' y='8' rx='2' ry='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>",
+  "check": "<path d='M20 6 9 17l-5-5'/>",
+  "chevron-left": "<path d='m15 18-6-6 6-6'/>",
+  "chevron-right": "<path d='m9 18 6-6-6-6'/>",
+};
+for (const el of document.querySelectorAll('[data-i]'))
+  el.insertAdjacentHTML('afterbegin', `<svg class="i" viewBox="0 0 24 24">${ICONS[el.dataset.i]}</svg>`);
+
+/* ---- What can be set: [variable, name, min, max, step, unit] ------
+   A value that is a pair is [dark, light], one per theme. */
+const PARTS = {
+  green: { name: 'Buttons', groups: [
+    { title: 'Green, at rest', rows: [
+      ['green-curve', 'Dished / domed', -.4, .4, .01, ''],
+      ['green-rim', 'Lit edge', 0, 1, .01, ''],
+      ['green-foot', 'Shaded foot', 0, 1, .01, ''],
+      ['green-bevel', 'Edge softness', 0, 8, .5, 'px'],
+      ['green-spread', 'Curve reach', .05, .5, .01, ''] ] },
+    { title: 'Pressed in', rows: [
+      ['green-pressed', 'Curve, pressed', -5, 1, .1, 'x'],
+      ['green-sunk', 'Shade falls in', 0, 1, .01, ''],
+      ['sunk-dim', 'Lit edge goes out', 0, 1, .05, ''],
+      ['sunk-dark', 'Face darkens', 0, .3, .01, ''],
+      ['gray-sunk', 'Other buttons too', 0, 1, .01, ''],
+      ['press', 'Travel', 0, 1, .01, 'x'],
+      ['in', 'Going down', 10, 300, 10, 'ms'],
+      ['out', 'Coming up', 10, 500, 10, 'ms'] ] },
+    { title: 'Shadow, every button', note: 'One shadow for green and gray, the gray ones\' own. The tabs\' side follows it.', rows: [
+      ['key-edge', 'Side darkness', 0, 1, .01, ''],
+      ['key-soft', 'Soft shadow', 0, 1, .01, ''] ] } ] },
+  tabs: { name: 'Top tabs', groups: [
+    { title: 'ScanRx', note: 'Never moves.', rows: [
+      ['name-curve', 'Dome', -.2, .3, .01, ''],
+      ['name-roll', 'Rolled edge', 0, 1, .01, ''],
+      ['name-lit', 'Light on the curve', 0, .5, .01, ''] ] },
+    { title: 'Scan and Export', rows: [
+      ['scan-curve', 'Dome', -.4, .4, .01, ''],
+      ['scan-roll', 'Rolled edge', 0, 1, .01, ''],
+      ['scan-lit', 'Light on the curve', 0, 1, .01, ''],
+      ['scan-slide', 'Slides in, pressed', 0, 12, .5, 'px'],
+      ['scan-pressed', 'Curve, pressed', -5, 1, .1, 'x'] ] },
+    { title: 'Both', rows: [
+      ['roll-w', 'Edge softness', 1, 16, 1, 'px'],
+      ['tab-thick', 'Thickness', 0, 6, .5, 'px'] ] } ] },
+};
+/* The values in the app (web/src/depth.css). */
+const BUILT = {
+  'green-curve': [.11, .1], 'green-rim': [.41, .4], 'green-foot': [.45, .4], 'green-bevel': 3, 'green-spread': .5,
+  'green-pressed': 1, 'green-sunk': [.45, .5], 'sunk-dim': .2, 'sunk-dark': [.1, .06], 'gray-sunk': .2, 'press': .3, 'in': 30, 'out': 120,
+  'key-edge': [.14, .11], 'key-soft': [.34, .17],
+  'name-curve': [.08, .06], 'name-roll': [.1, .45], 'name-lit': [.25, 0],
+  'scan-curve': [.28, .09], 'scan-roll': [.1, .4], 'scan-lit': [.85, .15], 'scan-slide': 1.5, 'scan-pressed': 0, 'roll-w': 8, 'tab-thick': 4,
+};
+const SLOTS = { built: BUILT };
+const NAMES = { built: 'Built' };
+const WORDS = { built: 'The values in the app.' };
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const $ = (id) => document.getElementById(id);
+const scene = $('scene');
+
+/* ---- State; it lives in the link, so a reload or a link keeps it.
+   Each slot keeps its own changes. ---- */
+let state = { slots: clone(SLOTS), slot: 'built', part: 'green', theme: 'dark', screen: 'doc', auto: 0, slow: 1 };
+try {
+  const had = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+  for (const k of Object.keys(SLOTS)) Object.assign(state.slots[k], had.slots[k]);
+  state = { ...state, ...had, slots: state.slots };
+} catch { /* no link, or a broken one */ }
+if (!SLOTS[state.slot]) state.slot = 'built'; // an older link
+const vals = () => state.slots[state.slot];
+const rows = () => Object.values(PARTS).flatMap((p) => p.groups).flatMap((g) => g.rows);
+function css([key, , , , , unit], t, slow = 1) {
+  const v = Array.isArray(vals()[key]) ? vals()[key][t] : vals()[key];
+  return unit === 'ms' ? v * slow + 'ms' : unit === 'px' ? v + 'px' : String(v);
+}
+function apply() {
+  const t = +(state.theme === 'light');
+  for (const r of rows()) scene.style.setProperty('--' + r[0], css(r, t, state.slow));
+  scene.classList.toggle('light', !!t);
+  for (const el of scene.querySelectorAll('[data-on]')) el.classList.toggle('show', el.dataset.on.split(' ').includes(state.screen));
+}
+
+/* ---- The hanging tabs: the app's curve (lib/edgetab.ts). The side is the
+   same curve hung deeper, ending where the face's does, so it thins to
+   nothing at the top edge. The face runs on past the screen's side, for
+   Scan's slide; its shading only changes downwards, so no seam shows. ---- */
+function drawTabs() {
+  const d = 48, s = 42.9, k = .7, far = 24, v = vals(), th = v['tab-thick'];
+  const curve = (w, h) => `L ${w - s} ${h} C ${w - s + k * s} ${h} ${w - k * s} 0 ${w} 0`;
+  scene.querySelectorAll('.tab').forEach((tab, i) => {
+    const w = tab.offsetWidth, end = tab.classList.contains('end');
+    const face = `M ${-far} 0 L ${-far} ${d} ${curve(w, d)} Z`, line = `M ${-far} ${d} ${curve(w, d)}`;
+    const flip = end ? `transform="translate(${w} 0) scale(-1 1)"` : '';
+    /* Light from the left: ScanRx's side shows along its curve, Scan's not. */
+    const side = `M ${-far} 0 L ${-far} ${d + th} ${curve(end ? w : w + th * .85, d + th)} Z`;
+    const roll = [1, 2, 3, 4, 5].map((n) => `<path class="roll" stroke-width="${2 * v['roll-w'] * n / 5}" d="${line}"/>`).join('');
+    const grad = (id, stops) => `<linearGradient id="${id}${i}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${d}">${stops}</linearGradient>`;
+    tab.querySelector('svg').innerHTML = `<g ${flip}><path class="body" d="${side}"/></g>`;
+    tab.querySelector('.shape').innerHTML = `<defs><clipPath id="c${i}"><path d="${face}"/></clipPath>
+        ${grad('u', '<stop offset="0" class="up"/><stop offset=".5" class="up0"/><stop offset=".5" class="dn0"/><stop offset="1" class="dn"/>')}
+        ${grad('d', '<stop offset="0" class="dn2"/><stop offset=".5" class="dn0"/><stop offset=".5" class="up0"/><stop offset="1" class="up2"/>')}
+        ${grad('l', '<stop offset="0" class="lit-top"/><stop offset=".8" class="lit-foot"/>')}</defs>
+      <g ${flip}><path class="face" d="${face}"/><path fill="url(#u${i})" d="${face}"/><path fill="url(#d${i})" d="${face}"/>
+        <g clip-path="url(#c${i})">${roll}<path class="lit" stroke="url(#l${i})" d="${line}"/></g>${end ? `<path class="dark" d="${face}"/>` : ''}</g>`;
+  });
+}
+new ResizeObserver(drawTabs).observe(scene);
+
+/* ---- The output: pastes into the app's CSS as it is ---- */
+function output() {
+  const pick = (paired, t) => rows().filter((r) => Array.isArray(vals()[r[0]]) === paired).map((r) => `  --${r[0]}: ${css(r, t)};`).join('\n');
+  return `ScanRx green keys and tabs (docs/options/depth/press.html), from ${NAMES[state.slot]}\n` +
+    `Decided: Tactile 1.5, the top bar's shadow, row room 8px, one shadow for every key\n\n` +
+    `/* both themes */\n${pick(false, 0)}\n\n/* dark */\n${pick(true, 0)}\n\n/* light */\n${pick(true, 1)}\n`;
+}
+function changed() {
+  apply();
+  drawTabs();
+  $('text').value = output();
+  history.replaceState(null, '', '#' + encodeURIComponent(JSON.stringify(state)));
+}
+
+/* ---- The controls: one part at a time ---- */
+const shown = (v, unit) => +(+v).toFixed(2) + (unit === 'px' ? '' : unit);
+const button = (name, on, go) => {
+  const b = document.createElement('button');
+  b.textContent = name; b.classList.toggle('on', on); b.onclick = go;
+  return b;
+};
+const redo = () => { changed(); build(); };
+function slider(box, [key, name, min, max, step, unit], get, set) {
+  const l = document.createElement('label');
+  l.className = 's';
+  l.innerHTML = `<span>${name}</span><input type="range" aria-label="${name}" min="${min}" max="${max}" step="${step}"><output></output>`;
+  const [, input, out] = l.children;
+  input.value = get();
+  out.textContent = shown(input.value, unit);
+  input.oninput = () => { set(+input.value); out.textContent = shown(input.value, unit); changed(); };
+  box.append(l);
+}
+function build() {
+  const t = +(state.theme === 'light'), box = $('controls'), top = box.scrollTop;
+  box.innerHTML = '';
+  const part = document.createElement('div');
+  part.className = 'part';
+  for (const [k, p] of Object.entries(PARTS)) part.append(button(p.name, state.part === k, () => { state.part = k; box.scrollTop = 0; redo(); }));
+  box.append(part);
+  box.insertAdjacentHTML('beforeend', `<p style="margin-top:8px">${WORDS[state.slot]}</p>`);
+  for (const g of PARTS[state.part].groups) {
+    box.insertAdjacentHTML('beforeend', `<h3>${g.title}</h3>${g.note ? `<p>${g.note}</p>` : ''}`);
+    for (const r of g.rows) {
+      const v = vals(), two = Array.isArray(v[r[0]]);
+      slider(box, r, () => (two ? v[r[0]][t] : v[r[0]]), (n) => { if (two) v[r[0]][t] = n; else v[r[0]] = n; });
+    }
+  }
+  box.insertAdjacentHTML('beforeend', '<h3>Looking</h3>');
+  slider(box, ['slow', 'Slow motion', 1, 10, 1, 'x'], () => state.slow, (n) => { state.slow = n; });
+  const row = document.createElement('div');
+  row.className = 'picks';
+  row.append(button(`Reset ${NAMES[state.slot]}`, false, () => { state.slots[state.slot] = clone(SLOTS[state.slot]); redo(); }));
+  box.append(row);
+  box.scrollTop = top;
+  for (const b of $('screens').children) b.classList.toggle('on', b.dataset.v === state.screen);
+  for (const b of $('slots').children) b.classList.toggle('on', b.dataset.v === state.slot);
+  $('auto').classList.toggle('on', !!state.auto);
+  $('theme').textContent = t ? 'Dark' : 'Light';
+}
+
+/* ---- The head ---- */
+$('slots').onclick = (e) => { if (e.target.dataset.v) { state.slot = e.target.dataset.v; redo(); } };
+$('screens').onclick = (e) => { if (e.target.dataset.v) { state.screen = e.target.dataset.v; redo(); } };
+$('auto').onclick = () => { state.auto = +!state.auto; redo(); };
+$('theme').onclick = scene.querySelector('.theme').onclick = () => { state.theme = state.theme === 'light' ? 'dark' : 'light'; redo(); };
+$('full').onclick = () => { $('full').textContent = $('main').classList.toggle('full') ? 'Show' : 'Hide'; };
+$('full').hidden = matchMedia('(min-width: 821px)').matches;
+
+/* iOS shows :active only where the page listens for touches. */
+document.addEventListener('touchstart', () => {}, { passive: true });
+for (const hk of scene.querySelectorAll('.hk')) hk.insertAdjacentHTML('beforeend', '<i class="led"></i>');
+/* Press by themselves: down, hold, up, for as long as it is on. */
+let isDown = false;
+(function beat() {
+  isDown = !!state.auto && !isDown;
+  for (const b of scene.querySelectorAll('.call, .end, .button, .deck .key:first-child')) b.classList.toggle('pressing', isDown);
+  setTimeout(beat, isDown ? 350 + vals().in * state.slow : 650 + vals().out * state.slow);
+})();
+
+/* The toggles in the scene work, to feel them. */
+for (const seg of scene.querySelectorAll('[data-pick]')) seg.onclick = (e) => {
+  const b = e.target.closest('button');
+  if (b) for (const o of seg.children) o.classList.toggle('on', o === b);
+};
+
+/* navigator.clipboard needs HTTPS or localhost; over plain HTTP on the LAN
+   only the old way works: select a field's text and copy that. */
+async function copy(text, button) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const f = document.createElement('textarea');
+    f.value = text; f.readOnly = true; f.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px';
+    document.body.append(f); f.select(); f.setSelectionRange(0, text.length);
+    ok = document.execCommand('copy'); f.remove();
+    if (!ok) $('text').classList.add('need');
+  }
+  const was = button.dataset.was ??= button.textContent;
+  button.textContent = ok ? 'Copied' : 'Select the text and copy it';
+  setTimeout(() => { button.textContent = was; }, 1500);
+}
+$('copy').onclick = () => copy(output(), $('copy'));
+$('link').onclick = () => copy(location.href, $('link'));
+
+build();
+changed();
+</script>
+</body>
+</html>

@@ -343,7 +343,8 @@ glitchRx's: a grid of thumbnails, and a tap opens one. **One file is open at
 a time**: opening another closes it, asking first when it has changes not
 exported or saved, and so does going to the scanner's page. **Thumbnails** (`thumbs.rs`, glitchRx's) show each
 file as it is, so a negative looks like a negative: a project its preview, a
-linear file gamma-encoded for the eye, anything else its own pixels. An
+linear file gamma-encoded for the eye, anything else its own pixels. Each
+is its own card, whole and in its own shape, a strip or a page. An
 uncompressed TIFF is never read whole, only the rows a thumbnail needs (a
 few MB of a 500 MB strip); others are decoded whole. Two are made at a time
 and kept in `~/.cache/scanrx/thumbs` (`$XDG_CACHE_HOME`), named for the
@@ -639,17 +640,30 @@ The family look: the top bar (`~/.claude/patterns/top-bar.md`), Gruvbox dark
 and light with a green accent, neutral gray behind images, Young Serif
 headings, Outfit text, Courier Prime mono, all self-hosted. Lucide icons at
 stroke 1.75. Every button is a key, one look for all
-(`~/.claude/patterns/keys.md`, "One key for everything"): a flat face a
-shade over what it stands on, a 6 px radius, its edge and a soft shadow
-seen a little from the left and above (3 px right, 3.5 px down: two
-variables, `--key-dx` and `--key-dy`, that every key reads); on, it
-stays a third of the way onto its edge; pressed, it goes two thirds,
-eased in over 50 ms, and comes back up over 80 ms.
-The accent's keys (Scan, Save, +) stand on a darker green edge.
-Segmented controls are keys in a track, the chosen one down and tinted
-green; the scanner's settings are hardware keys, the same key with an
+(`~/.claude/patterns/keys.md`), drawn in one stylesheet that reads only
+tokens (`web/src/depth.css`): a face a shade over what it stands on, a
+6 px radius, a side and a soft shadow seen a little from the left and
+above (3 px right, 3.5 px down: `--key-dx` and `--key-dy`). Pressed, only
+the cap moves, 0.3 of the way (30 ms down, 120 ms back up), and shade
+falls into it; its side and shadow stand still. A key that is on stays in
+line with the rest: its tint or its LED says so. The accent's keys (Scan,
+Save, +) are domed and green, on the same side and shadow as the others.
+Segmented controls are keys in a track, a shallow well, the chosen one
+tinted green; the scanner's settings are hardware keys, the same key with an
 LED. A key focused from the keyboard lightens rather than wearing a
 ring.
+
+A few are flat, a bare icon that dims when pressed: a sheet's X, and Open,
+Settings and the theme in the top bar.
+
+The stage, the decks, Adjust's cards and the sheets are raised: a lit rim,
+a shaded foot, a shadow; Settings' cards by half as much. The PDF strip is
+a well, and every text field a shallow one. The Open page's thumbnails
+have light along the top and left and shade in the opposite corner, over
+the picture. The top bar casts a shadow, and
+its two tabs are domed and roll into shade at their edge; ScanRx's never
+moves, and Scan's (or Export's) slides 1.5 px out from the screen's edge
+when pressed. Light comes from above and a little left, everywhere.
 
 The main screen is the **Bench** (`docs/options/lab/`, option A): a view
 bar, one stage on neutral gray, and Adjust at the right.
@@ -926,7 +940,7 @@ a change takes effect, or why it was refused.
 |---|---|
 | `GET /api/status` | version, whether the web app is built |
 | `GET /api/browse?path=&files=` | a folder's folders, and with `files` the files Open offers; each `{name, path, size, modified}` (seconds since 1970) |
-| `GET /api/thumb?path=&v=` | a file's thumbnail as Open shows it (section 5), a JPEG within 320 px; `v` (its size and time) lets the browser keep it |
+| `GET /api/thumb?path=&v=` | a file's thumbnail as Open shows it (section 5), a JPEG within 640 px; `v` (its size and time) lets the browser keep it |
 | `POST /api/open {path}` | read one file (inside home; anywhere, in full, from the desktop window); returns `{id, name, width, height, project, source, dpi}` (`project`: a `.snrx`'s `{conversion, dpi}`, dpi null for one of a file, else null; `source`: what the file says of its Source, or null; `dpi`: the resolution it records, or null) |
 | `DELETE /api/docs/{id}` | close a file |
 | `GET /api/docs/{id}/thumb` | the negative as it is, 320 px, JPEG |

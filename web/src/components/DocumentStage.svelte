@@ -558,7 +558,7 @@
          three, its strokes leave seams where they meet). -->
     <button {@attach tip} class="hk paper" class:on={cfg?.page_paper} aria-pressed={!!cfg?.page_paper} aria-label="Paper white" onclick={() => setKey({ page_paper: !cfg?.page_paper })}
       title={cfg?.page_paper ? 'Paper white: each page balanced to its own paper. Press to keep the paper as it is' : "Paper white: press to make each page's paper white"}
-      ><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
+      ><i class="led"></i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
         stroke-linejoin="round" aria-hidden="true"
         ><path
           d="m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12m3-3 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z"
@@ -710,6 +710,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    margin: var(--row-room) 0;
   }
   /* Paper white, at the stage's top right (the caption box has the
      left): an icon under the LED. */
@@ -743,7 +744,9 @@
   .stage {
     grid-area: stage;
     margin-bottom: 12px;
+    --under: var(--stage);
     background: var(--stage);
+    box-shadow: var(--raised);
     color: var(--stage-fg);
     border-radius: var(--radius-lg);
     min-height: 0;
@@ -878,10 +881,10 @@
     /* A little room inside, all round. */
     padding: 8px;
     border-radius: 12px;
-    background: rgb(0 0 0 / 0.42);
-    box-shadow:
-      inset 0 2px 5px rgb(0 0 0 / 0.45),
-      0 1px 0 rgb(255 255 255 / 0.12);
+    /* The well's floor over the stage, as one opaque color. */
+    --under: color-mix(in srgb, #000 calc(var(--well-floor) * 100%), var(--stage));
+    background: var(--under);
+    box-shadow: var(--well);
   }
   .stack ol {
     position: relative;
@@ -957,17 +960,17 @@
     right: 0;
     z-index: 1;
     /* Pinned at the end, pages scroll under it: a backing the well's own
-       color (the stage under 42% black), so none shows through. */
+       color (--under), so none shows through. */
     align-self: stretch;
     display: flex;
     align-items: center;
     /* Where the next page would be: the row's own gap before it, no
        more. */
     padding: 0 2px 0 0;
-    background: color-mix(in srgb, var(--stage) 58%, #000);
+    background: var(--under);
     /* The same color spread over the row's padding, which pages show
        through too (the strip's own edge clips it). */
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--stage) 58%, #000);
+    box-shadow: 0 0 0 6px var(--under);
   }
   .slot {
     display: grid;
@@ -1031,10 +1034,9 @@
     gap: 5px;
     padding: 5px;
     border-radius: 12px;
+    --under: var(--deck);
     background: var(--deck);
-    box-shadow:
-      inset 0 1px 0 var(--key-top),
-      0 6px 18px var(--deck-shadow);
+    box-shadow: var(--raised);
   }
   .pagekeys .key {
     width: 36px;
@@ -1044,7 +1046,7 @@
     width: 40px;
     height: 36px;
     flex: none;
-    /* Centered with its edge: face and edge together in the middle. */
+    /* Centered with its side: face and side together in the middle. */
     margin: 0 var(--key-dx) var(--key-dy) 0;
   }
 

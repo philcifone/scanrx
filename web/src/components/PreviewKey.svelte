@@ -41,7 +41,7 @@
     title={busy ? 'Stop the scanner' : off ? 'Pick Film holder or Document first' : title}
     aria-label={busy ? 'Cancel' : 'Preview'}
   >
-    <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
+    <span class="fill" style:clip-path="inset(0 {busy ? 100 - Math.round(progress * 100) : 100}% 0 0)"></span>
     {#if busy}<XMark size={18} strokeWidth={1.75} />{:else}<ScanEye size={18} strokeWidth={1.75} />{/if}
     <span class="label">{busy ? (writing ? 'Stop' : 'Cancel') : 'Preview'}</span>
   </button>
@@ -60,8 +60,6 @@
     justify-content: flex-end;
   }
   .preview {
-    position: relative;
-    overflow: hidden;
     flex: none;
     display: flex;
     align-items: center;
@@ -76,11 +74,6 @@
   .preview :global(svg) {
     color: var(--accent);
   }
-  @media (hover: hover) {
-    .preview:not(:disabled):hover {
-      background: var(--fill-strong);
-    }
-  }
   /* Working: as wide as the room allows, so the progress reads. */
   .preview.busy {
     flex: 1;
@@ -92,9 +85,10 @@
   }
   .fill {
     position: absolute;
-    inset: 0 auto 0 0;
+    inset: 0;
+    border-radius: inherit;
     background: color-mix(in srgb, var(--accent) 30%, transparent);
-    transition: width 0.3s linear;
+    transition: clip-path 0.3s linear;
     pointer-events: none;
   }
   .preview > :global(svg),

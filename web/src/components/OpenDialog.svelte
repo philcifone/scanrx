@@ -115,7 +115,7 @@
 <dialog bind:this={dialog} aria-labelledby="open-title">
   <div class="head">
     <h2 id="open-title">{picking ? 'Add to the PDF' : 'Open'}</h2>
-    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"
+    <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"
       ><XMark size={20} strokeWidth={1.75} /></button
     >
   </div>
@@ -145,16 +145,27 @@
                 aria-pressed={picking ? at >= 0 : undefined}
                 title={taken ? `${f.name} is in the PDF already` : `${f.name}, ${mb(f.size)}`}
               >
-                <!-- A thumbnail still being made gets a sheen (lib/fade.ts). -->
-                <span class="thumb"
-                  ><img src={api.fileThumbUrl(f.path, `${f.size}-${f.modified}`)} alt="" loading="lazy" decoding="async" use:fadeIn /></span
-                >
-                {#if isProject(f.name)}<span class="badge">Project</span>{/if}
-                {#if picking}
-                  <!-- Its place in the PDF once added; empty, a ring to tap. -->
-                  <span class="tick" aria-hidden="true">{taken ? '' : at >= 0 ? picking.count + at + 1 : ''}</span>
-                  {#if taken}<span class="badge">In the PDF</span>{/if}
-                {/if}
+                <!-- The picture is the card, in its own shape; a plain 4:3
+                     one stands in until it is here. A thumbnail still being
+                     made gets a sheen (lib/fade.ts). -->
+                <span class="room">
+                  <span class="thumb photo">
+                    <img
+                      src={api.fileThumbUrl(f.path, `${f.size}-${f.modified}`)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      use:fadeIn
+                      onload={(e) => e.currentTarget.parentElement?.classList.add('here')}
+                    />
+                    {#if isProject(f.name)}<span class="badge">Project</span>{/if}
+                    {#if picking}
+                      <!-- Its place in the PDF once added; empty, a ring to tap. -->
+                      <span class="tick" aria-hidden="true">{taken ? '' : at >= 0 ? picking.count + at + 1 : ''}</span>
+                      {#if taken}<span class="badge">In the PDF</span>{/if}
+                    {/if}
+                  </span>
+                </span>
                 <span class="fname">{f.name}</span>
               </button>
             </li>
@@ -176,7 +187,7 @@
               : `${order.length} picked, pages ${picking.count + 1} to ${picking.count + order.length}`)}
       </span>
       <button class="button primary" class:busy={adding} onclick={add} disabled={!order.length || adding}
-        >{order.length ? `Add ${order.length}` : 'Add'}</button
+        >{#if adding}<i class="run"></i>{/if}{order.length ? `Add ${order.length}` : 'Add'}</button
       >
     </div>
   {/if}
@@ -229,7 +240,8 @@
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 12px;
+    gap: 16px 12px;
+    align-items: end;
   }
   .files button {
     position: relative;
@@ -242,21 +254,34 @@
   .files button:hover img {
     filter: brightness(0.9);
   }
-  /* The whole picture on the neutral gray, a strip letterboxed. */
+  /* What a picture may take: its column's width, and as much in height
+     (100cqw). Those in a row stand on one line, their names under it. */
+  .files .room {
+    container-type: inline-size;
+    display: grid;
+    justify-items: center;
+  }
   .files .thumb {
     position: relative;
     display: block;
-    width: 100%;
-    aspect-ratio: 4 / 3;
-    border-radius: 10px;
-    background: var(--stage);
+    /* The keys' radius: more turns a thin strip into a pill. */
+    border-radius: 6px;
     overflow: hidden;
   }
-  .files img {
+  .files .thumb img {
+    display: block;
+    max-width: 100%;
+    max-height: 100cqw;
+  }
+  /* Until the picture is here. */
+  .files .thumb:not(:global(.here)) {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: var(--stage);
+  }
+  .files .thumb:not(:global(.here)) img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
-    display: block;
   }
   /* A thumbnail still being made (lib/fade.ts): a soft band of light
      sweeps across it. With reduced motion, a still, faint fill instead. */
@@ -290,6 +315,7 @@
   /* A project's tag, on its thumbnail's corner (glitchRx's). */
   .files .badge {
     position: absolute;
+    z-index: 2; /* over the photo's edge light */
     top: 6px;
     left: 6px;
     padding: 2px 8px;
@@ -308,6 +334,7 @@
      when ticked, the picture outlined. */
   .files .tick {
     position: absolute;
+    z-index: 2;
     top: 6px;
     right: 6px;
     min-width: 22px;
@@ -319,6 +346,7 @@
     font-size: 0.74rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    color: #ebdbb2;
     background: rgb(29 32 33 / 0.5);
     border: 1.5px solid rgb(235 219 178 / 0.75);
   }

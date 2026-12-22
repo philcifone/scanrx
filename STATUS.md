@@ -5,47 +5,36 @@ work. Short: the slices themselves are in `ROADMAP.md`, what changed in
 `CHANGELOG.md`. Synced two-way with the Obsidian vault
 (`tech-docs/projects/scanaraxia/claude-docs/`): edit it there or here.
 
-Updated 2026-12-21.
+Updated 2026-12-22.
 
 ## Released
 
 - **0.1.0** (2026-12-16), tagged `v0.1.0` and on GitHub (public), with
   no GitHub Release: convert negatives from files, and scan them on the
   V600.
-- **On `main` since, not released:** working on files (slice 9), two
-  pages (10), 120 frames and Settings (11), documents (12), holding up
-  (13), the desktop app (14). See `CHANGELOG.md`, Unreleased.
-- **Installed on Phil's computer** as the pacman package (slice 15,
-  0.1.0-1 built from a local `git archive` of slice 15, in
-  `~/aur/scanrx`); the `~/.local` install is gone. The dev server on
-  7171 (http://192.168.1.239:7171) is separate, restarted by the agent on
-  each new build.
+- **0.2.0** (2026-12-21), tagged `v0.2.0`, with a GitHub Release: files,
+  documents, 120, the desktop app (`CHANGELOG.md`). Installed on Phil's
+  computer as the pacman package (7676). The dev server on 7171
+  (http://192.168.1.239:7171) is separate, restarted by the agent on each
+  new build.
 
 ## Waiting on Phil
 
-- **Push `main`** (slices 9 to 15 and bugs A to C, merged; GitHub's `main` is at
-  `9156f48`, 0.1.0). The look is **frozen**:
-  no more look or layout changes before 0.2.0; new ideas go to ROADMAP's
-  Later.
-- **Install 0.1.0-2** (bugs A, B and C fixed, built in `~/aur/scanrx`):
-  `sudo pacman -U ~/aur/scanrx/scanrx-0.1.0-2-x86_64.pkg.tar.zst
-  ~/aur/scanrx/scanrx-desktop-0.1.0-2-x86_64.pkg.tar.zst`.
-- **The Mac app (0.2.1), on your M4 at home,** where photoRx and
-  glitchRx already build: after 0.2.0, an agent session there follows
-  ScanRx's own `docs/macos.md` (written with slice 17).
+- **Depth (slice 18):** approved on your iPhone; still to see in the
+  desktop app's window, and while a preview and a scan run.
 
 ## In progress
 
-- **Slice 16, release 0.2.0,** on `release-0.2.0`: the version, the
-  CHANGELOG's `[0.2.0] - 2026-12-21`, `check.yml` and `release.yml`
-  (from photoRx's), the runbooks below. Committed; Phil pushes the branch.
+- **0.2.1,** on the branch `depth`, committed, not merged: the depth look,
+  the fixed top bar, the sheets' folder row.
 
 ## Next up
 
-- **0.2.0:** the release branch merged, a test build of `release.yml`,
-  the tag (the runbooks below).
-- **0.2.1:** 17 the Mac app; 18 depth and quieter keys, an options round
-  first (ROADMAP).
+- **0.2.1:** the new look into `~/.claude/patterns/` (`keys.md`,
+  `top-bar.md`), then the release.
+- **0.2.2:** 17 the Mac app, on Phil's M4, where photoRx and glitchRx
+  already build: an agent session there follows ScanRx's own
+  `docs/macos.md` (written with the slice).
 - **v0.3.0, the copy stand:** a brief and an options round first. Needs
   linear output from photoRx's `rx-raw` (ROADMAP, "To bring to photoRx":
   a photoRx session's work).

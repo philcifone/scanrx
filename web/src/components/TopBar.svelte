@@ -19,7 +19,7 @@
      The tab's shape and measuring are as in photoRx's and glitchRx's. -->
 <script lang="ts">
   import { Download, FileText, Film, FolderOpen, Moon, ScanLine, Settings, Sun } from '@lucide/svelte';
-  import { hangingCurve, hangingPath } from '../lib/edgetab';
+  import { hangingCurve, tabShape } from '../lib/edgetab';
   import { setTheme, theme } from '../lib/theme.svelte';
 
   let {
@@ -65,9 +65,10 @@
 
   // The tabs are measured, because their depth changes in a home-screen app
   // (they reach up behind the status bar), and the curve is drawn to fit.
-  // Measured on the green tab, which always shows.
+  // The height is the same for both; each has its own width.
   const DEPTH = 48; // px below the safe area: the bar's 44, and 4 more (the family's 44/48)
   let tabH = $state(DEPTH);
+  let nameW = $state(140);
   let endW = $state(140);
 
   // The group of keys at the window's middle: centered between the tabs,
@@ -94,10 +95,9 @@
     return () => watch.disconnect();
   });
   // The curve leaves the green tab room for its icon on phones.
-  const curve = $derived.by(() => {
-    const { s, k } = hangingCurve(tabH, Math.min(52, endW - 24));
-    return { s, path: hangingPath(tabH, s, k), box: `0 0 ${(s + 1).toFixed(2)} ${tabH}` };
-  });
+  const curve = $derived(hangingCurve(tabH, Math.min(52, endW - 24)));
+  // The dome is over what shows below the status bar, not behind it.
+  const domeTop = $derived(tabH - DEPTH);
 
   // The toggle shows the theme it switches to: a moon in light mode, a sun
   // in dark.
@@ -107,12 +107,55 @@
   }
 </script>
 
+<!-- A tab's side and its shadow, which stand still. -->
+{#snippet under(w: number, flip: boolean)}
+  <svg class="side" aria-hidden="true"
+    ><path d={tabShape(w, tabH, curve, !flip).side} transform={flip ? `translate(${w} 0) scale(-1 1)` : undefined} /></svg
+  >
+{/snippet}
+
+<!-- Its face and the light on it (depth.css, "The top bar's tabs"). -->
+{#snippet face(id: string, w: number, flip: boolean)}
+  {@const shape = tabShape(w, tabH, curve, !flip)}
+  <svg class="shape" aria-hidden="true">
+    <defs>
+      <clipPath id="{id}-clip"><path d={shape.face} /></clipPath>
+      <linearGradient id="{id}-up" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={domeTop} y2={tabH}>
+        <stop offset="0" class="up-top" /><stop offset="0.5" class="no-light" /><stop offset="0.5" class="no-shade" /><stop
+          offset="1"
+          class="up-foot"
+        />
+      </linearGradient>
+      <linearGradient id="{id}-down" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={domeTop} y2={tabH}>
+        <stop offset="0" class="down-top" /><stop offset="0.5" class="no-shade" /><stop offset="0.5" class="no-light" /><stop
+          offset="1"
+          class="down-foot"
+        />
+      </linearGradient>
+      <linearGradient id="{id}-lit" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2={tabH}>
+        <stop offset="0" class="lit-top" /><stop offset="0.8" class="no-light" />
+      </linearGradient>
+    </defs>
+    <g transform={flip ? `translate(${w} 0) scale(-1 1)` : undefined}>
+      <path class="face" d={shape.face} />
+      <path fill="url(#{id}-up)" d={shape.face} />
+      <path fill="url(#{id}-down)" d={shape.face} />
+      <g clip-path="url(#{id}-clip)">
+        {#each [1, 2, 3, 4, 5] as n (n)}<path class="roll" style:--n={n} d={shape.line} />{/each}
+        <path class="lit" stroke="url(#{id}-lit)" d={shape.line} />
+      </g>
+      <path class="darker" d={shape.face} />
+    </g>
+  </svg>
+{/snippet}
+
 <header style:--flare="{curve.s.toFixed(2)}px" style:--tab-h="{DEPTH}px">
-  <a class="tab name" href="#/" title="ScanRx">
-    <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
-      ><path d={curve.path} /></svg
-    >
-    <h1>ScanRx</h1>
+  <a class="tab name" href="#/" title="ScanRx" bind:clientWidth={nameW}>
+    {@render under(nameW, false)}
+    <span class="cap">
+      {@render face('tab-name', nameW, false)}
+      <h1>ScanRx</h1>
+    </span>
   </a>
 
   <!-- Open | the mode | Settings and the theme: one group, at the
@@ -120,7 +163,7 @@
        than Scan's, so the space between them is off to the right). -->
   <div class="middle" bind:this={middleEl}>
     <div class="group" bind:this={groupEl} style:transform="translateX({shift}px)">
-    <button class="icon-btn" aria-label="Open" title={doc ? 'Open a file: a page, or a project in Film (O)' : 'Open a negative (O)'} onclick={onopen}>
+    <button class="icon-btn flat" aria-label="Open" title={doc ? 'Open a file: a page, or a project in Film (O)' : 'Open a negative (O)'} onclick={onopen}>
       <FolderOpen size={20} strokeWidth={1.75} />
     </button>
     {#if side === 'scanner'}
@@ -139,17 +182,17 @@
       <!-- A place, not an action: plain ink, its word where there is
            room. A scan still running fills it, as it fills Preview. -->
       <button class="preview place raised" onclick={onscanner} title="The scanner and the holder" aria-label="Scanner">
-        <span class="fill" style:width="{busy ? Math.round(progress * 100) : 0}%"></span>
+        <span class="fill" style:clip-path="inset(0 {busy ? 100 - Math.round(progress * 100) : 100}% 0 0)"></span>
         <ScanLine size={18} strokeWidth={1.75} />
         <span class="word">Scanner</span>
       </button>
     {/if}
     <!-- Settings, on both sides: Auto reaches files too. -->
-    <button class="icon-btn" aria-label="Settings" title="Settings: film and documents" onclick={onsettings}>
+    <button class="icon-btn flat" aria-label="Settings" title="Settings: film and documents" onclick={onsettings}>
       <Settings size={20} strokeWidth={1.75} />
     </button>
     <button
-      class="icon-btn theme"
+      class="icon-btn flat theme"
       aria-label={dark ? 'Light theme' : 'Dark theme'}
       title={dark ? 'Light theme' : 'Dark theme'}
       onclick={toggleTheme}
@@ -179,9 +222,9 @@
         : `Scan ${count} ${doc ? 'page' : 'frame'}${count === 1 ? '' : 's'}`}
     aria-label={action === 'export' ? 'Export' : 'Scan'}
   >
-    <svg viewBox={curve.box} preserveAspectRatio="none" aria-hidden="true"
-      ><path d={curve.path} /></svg
-    >
+    {@render under(endW, true)}
+    <span class="cap">
+    {@render face('tab-end', endW, true)}
     <span class="in">
       {#if action === 'export'}
         <Download size={18} strokeWidth={2} /><span class="label">Export</span>
@@ -190,6 +233,7 @@
         <ScanLine size={18} strokeWidth={2} /><span class="label">Scan</span>
         {#if count > 0}<span class="count">{count}</span>{/if}
       {/if}
+    </span>
     </span>
   </button>
 </header>
@@ -203,8 +247,15 @@
     --safe-left: env(safe-area-inset-left);
     --safe-right: env(safe-area-inset-right);
 
-    grid-area: bar;
-    position: relative;
+    /* Fixed, not a grid item: in a home-screen app on iOS, a bar that is
+       part of the layout draws blurred on start (iOS's own top-edge
+       effect), and a fixed one does not (photoRx's fix, tested on Phil's
+       iPhone; ~/.claude/patterns/pwa.md). The shell keeps its 'bar' row,
+       empty and the same height (App.svelte), so nothing below moves. */
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
     z-index: 2; /* the tab hangs over the content below */
     display: grid;
     grid-template-columns:
@@ -215,6 +266,8 @@
     align-items: center;
     padding-top: var(--safe-top);
     color: var(--fg);
+    /* What the bar's keys stand on: its frosted color over the page's. */
+    --under: color-mix(in srgb, var(--card) 78%, var(--bg));
   }
 
   /* The bar: the cards' color, frosted, on a layer behind the contents. It
@@ -228,6 +281,7 @@
     z-index: -1;
     border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--card) 78%, transparent);
+    box-shadow: var(--cast);
     backdrop-filter: saturate(180%) blur(20px);
   }
   @supports not (backdrop-filter: blur(1px)) {
@@ -236,51 +290,53 @@
     }
   }
 
-  /* ---- The name tab ---------------------------------------------- */
+  /* ---- The tabs ---------------------------------------------------- */
 
   .tab {
     position: relative;
     align-self: start;
+    width: 100%;
     /* Up through the safe area (home-screen mode) and down past the bar. */
     margin-top: calc(-1 * var(--safe-top));
     height: calc(var(--tab-h) + var(--safe-top));
-    padding-top: var(--safe-top);
-    display: grid;
-    align-items: center;
-    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.25));
   }
-  /* The flat part, up to where the curve starts... */
-  .tab::before {
-    content: '';
+  .tab svg:is(.side, .shape) {
     position: absolute;
-    inset: 0 var(--flare) 0 0;
-    background: var(--fill);
-  }
-  /* ...and the curve, its own fixed length. */
-  .tab svg {
-    position: absolute;
-    top: 0;
-    left: calc(100% - var(--flare) - 1px);
-    width: calc(var(--flare) + 1px);
+    inset: 0;
+    width: 100%;
     height: 100%;
-    fill: var(--fill);
+    overflow: visible;
+  }
+  /* The face and the words on it: what moves when Scan is pressed. Level
+     with the bar's words: in the bar's middle, not the tab's. */
+  .cap {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--safe-top) 0 calc(var(--tab-h) - var(--bar-h));
+  }
+  .shape {
+    z-index: -1;
   }
 
   /* The dark page color and a light grey, the same in both themes.
      Centered on the visible body: the screen edge to the curve's middle. */
   .name {
-    --fill: #1d2021;
     grid-column: 1;
-    padding-left: var(--safe-left);
-    padding-right: calc(var(--flare) / 2);
-    justify-items: center;
     color: #d5c4a1;
     text-decoration: none;
   }
-  /* Level with the bar's words: in the bar's middle, not the tab's. */
+  .name .face {
+    fill: #1d2021;
+  }
+  .name .cap {
+    padding-left: var(--safe-left);
+    padding-right: calc(var(--flare) / 2);
+  }
   .name h1 {
-    position: relative;
-    margin: 0 0 calc(var(--tab-h) - var(--bar-h));
     font-size: 1.15rem;
     white-space: nowrap;
   }
@@ -296,23 +352,20 @@
   /* ---- Scan: the name tab's mirror image, in the accent ----------- */
 
   .end {
-    --fill: var(--accent);
     grid-column: 3;
     grid-row: 1;
-    padding: var(--safe-top) var(--safe-right) 0 calc(var(--flare) / 2);
-    justify-items: center;
-    /* Safari does not lay a button's contents out as a grid, so the label
-       would sit at the start; centered text centers it there too (the
-       label is inline-flex). */
-    text-align: center;
     color: var(--accent-fg);
     font-weight: 600;
     /* Only the painted tab takes taps, not the empty corner above its
        curve. (Taps on the parts still reach the button's handler.) */
     pointer-events: none;
   }
-  .end::before {
-    inset: 0 0 0 var(--flare);
+  .end .face {
+    fill: var(--accent);
+  }
+  .end .cap {
+    padding-left: calc(var(--flare) / 2);
+    padding-right: var(--safe-right);
   }
   /* The tab's word in the heading face, as glitchRx's (its D-104;
      Phil, 2026-12-07). */
@@ -320,12 +373,7 @@
     font-family: var(--font-head);
     font-weight: 400;
   }
-  .end svg {
-    left: 0;
-    transform: scaleX(-1);
-  }
-  .end::before,
-  .end svg path,
+  .end .face,
   .end .in {
     pointer-events: auto;
   }
@@ -334,11 +382,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: calc(var(--tab-h) - var(--bar-h));
   }
   .end:disabled {
-    --fill: color-mix(in srgb, var(--accent) 45%, var(--fg-dim));
     cursor: default;
+  }
+  .end:disabled .face {
+    fill: color-mix(in srgb, var(--accent) 45%, var(--fg-dim));
   }
   .end:disabled .in {
     opacity: 0.6;
@@ -461,8 +510,6 @@
   /* Scanner's pill (on a file's page): a scan still running fills it with
      the job's progress. */
   .preview {
-    position: relative;
-    overflow: hidden;
     flex: none;
     display: flex;
     align-items: center;
@@ -472,14 +519,12 @@
     font-weight: 600;
     font-size: 0.9rem;
   }
-  .preview:hover {
-    background: var(--fill-strong);
-  }
   .preview .fill {
     position: absolute;
-    inset: 0 auto 0 0;
+    inset: 0;
+    border-radius: inherit;
     background: color-mix(in srgb, var(--accent) 30%, transparent);
-    transition: width 0.3s linear;
+    transition: clip-path 0.3s linear;
     pointer-events: none;
   }
   .preview > :global(svg) {

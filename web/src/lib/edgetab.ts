@@ -36,13 +36,25 @@ export function hangingCurve(d: number, max = 52): { s: number; k: number } {
   return { s, k };
 }
 
+/** How thick a tab is: how far its side shows under its face, px. */
+export const TAB_THICK = 4;
+
 /**
- * The curve of a hanging tab, in a box s + 1 wide and d deep: down the
- * left side (the flat part's end) to the foot, then the S up to the top
- * edge at the right. Its control points lie along the foot and the edge,
- * so there is no corner at either end. The extra pixel overlaps the flat
- * part, so no seam shows.
+ * A hanging tab at the screen's left, `w` px wide and `d` deep, as paths:
+ * its `face`, the `line` along the face's foot and curve, and its `side`,
+ * the same curve hung TAB_THICK deeper. With `lean` the side also shows
+ * along the curve (light from the left: a left tab's does, a right one's,
+ * drawn mirrored, does not); it thins to nothing at the top edge either
+ * way. The shapes start off the screen, so none ends as Scan's slides.
  */
-export function hangingPath(d: number, s: number, k: number): string {
-  return `M 0 0 L 0 ${n(d)} L 1 ${n(d)} C ${n(1 + k * s)} ${n(d)} ${n(1 + (1 - k) * s)} 0 ${n(s + 1)} 0 Z`;
+export function tabShape(w: number, d: number, { s, k }: { s: number; k: number }, lean: boolean) {
+  const from = -8; // px, off the screen
+  const curve = (x: number, y: number) =>
+    `L ${n(x - s)} ${n(y)} C ${n(x - s + k * s)} ${n(y)} ${n(x - k * s)} 0 ${n(x)} 0`;
+  const deep = d + TAB_THICK;
+  return {
+    face: `M ${from} 0 L ${from} ${n(d)} ${curve(w, d)} Z`,
+    line: `M ${from} ${n(d)} ${curve(w, d)}`,
+    side: `M ${from} 0 L ${from} ${n(deep)} ${curve(lean ? w + TAB_THICK * 0.85 : w, deep)} Z`,
+  };
 }

@@ -8,6 +8,23 @@ earlier version always opens in a later one.
 
 ## [Unreleased]
 
+### Changed
+
+- **Depth:** the stage, decks, cards and sheets stand up from the page;
+  toggle tracks, text fields and the PDF strip are sunk into it; the green
+  buttons and the top bar's tabs are gently domed, in both themes. Pressing
+  a button moves its cap while its shadow stands still. A sheet's X, and
+  Open, Settings and the theme in the top bar, are flat icons. In dark mode
+  the stage is a little lighter. More room around the row over the stage.
+- **Open's pictures** are each a card of their own shape, a strip or a page
+  whole, sharper, with light and shade at their edges.
+
+### Fixed
+
+- The top bar was blurred in an iPhone home-screen app.
+- A long folder path pushed Change off the Scan, Export, page and PDF
+  sheets.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

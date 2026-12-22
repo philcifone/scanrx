@@ -154,16 +154,40 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
   preview: a Cancel click (the only thing that sets it) in the 3 s after
   the reset, the window closing after the job as designed. Taken as B's;
   reopened if it comes back.
-16. ◐ **Release 0.2.0,** for Linux, as photoRx's: ● the version, ● the
-   CHANGELOG's section, ○ the tag (Phil's push), ● the GitHub workflows
+16. ● **Release 0.2.0,** for Linux, as photoRx's: ● the version, ● the
+   CHANGELOG's section, ● the tag (Phil's push), ● the GitHub workflows
    (`check.yml`, `release.yml`: the GitHub Release and its source
    tarball), and ● STATUS's release runbooks (the release; the desktop
    package from `~/aur/scanrx`).
 
-## v0.2.1: the Mac app, and depth
+## v0.2.1: depth
 
-Done when 17 and 18 are: then the version, the CHANGELOG's section and the
+Done when 18 to 20 are: then the version, the CHANGELOG's section and the
 tag, as 0.2.0's (STATUS, the release runbooks).
+
+18. ◐ **Depth** (the look, frozen for 0.2.0 only): the PDF strip's
+   highlight and shade on other edges, subtly, in both Gruvbox themes. The
+   stage, and maybe sheets and panes, stand on the page; the ScanRx and
+   Scan tabs come forward; the keys and toggle bars maybe. The stage a
+   lighter gray in dark only, its tiles lighter still. Decided:
+   the tuner's Tactile at 1.5, with the top bar's shadow. Keys that are on
+   stay in line (the LED or the tint says so); pressed, only the cap
+   moves, its side and shadow still; one shadow for every key, green too;
+   8 px more above and below the row over the stage. ScanRx's tab never
+   moves; Scan and Export slide 1.5 px in from the side. ● The tuners
+   (`docs/options/depth/`, `just mockups depth`, 5180; `press.html` for
+   the green keys, the press and the tabs); ● Phil's values; ● built in
+   one stylesheet that reads only tokens, `web/src/depth.css`, so it can
+   move to `rx-ui`; ● softer shadows, wells for text fields, flat icons
+   for the X's and the top bar, Open's pictures as cards, after living
+   with it; ● seen on his phone; ○ in the desktop app, and while the
+   scanner works.
+19. ● **The top bar sharp in a home-screen app:** fixed, as photoRx's
+   (`~/.claude/patterns/pwa.md`). Seen on Phil's iPhone.
+20. ● **Change stays on the sheet** beside a long folder path (Export,
+   Scan, Page and PDF sheets).
+
+## v0.2.2: the Mac app
 
 17. ○ **The Mac app,** built as photoRx and glitchRx
    build theirs (photoRx's `docs/macos.md`), on Phil's M4, where both
@@ -172,12 +196,6 @@ tag, as 0.2.0's (STATUS, the release runbooks).
    `.icns`, Keep running hidden there until a launchd agent. On a Mac
    ScanRx opens and converts files only: the V600's driver (`iscan` and
    Epson's plugin) is Linux-only, and macOS's SANE doesn't drive it.
-18. ○ **Depth and quieter keys** (the look, frozen for 0.2.0 only): toggle
-   bars, cards, windows, sheets and panes take the PDF strip's highlight
-   and depth (`docs/options/pdf-strip/`), subtly, in both Gruvbox themes;
-   the keys get quieter. An options round first
-   (`docs/options/depth/`, mockups at 5180), then shown to Phil on his
-   phone and the desktop app.
 
 ## v0.3.0: the copy stand
 

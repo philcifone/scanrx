@@ -80,7 +80,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="folder-title" onclose={() => finish(null)}>
   <div class="head">
-    <button class="icon-btn" onclick={() => finish(null)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn flat" onclick={() => finish(null)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="folder-title">{title}</h2>
     <button class="button primary" onclick={() => finish(listing?.path ?? null)} disabled={!listing}>Choose</button>
   </div>

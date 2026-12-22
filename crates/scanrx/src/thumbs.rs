@@ -31,12 +31,14 @@ use tokio::sync::Semaphore;
 
 /// The box a thumbnail fits in, in pixels: sharp in Open's two-column grid
 /// on a phone, and in its wider grid on a computer.
-pub const SIDE: u32 = 320;
+pub const SIDE: u32 = 640;
 /// Thumbnails made at once. A strip read whole can take a GB of memory, so
 /// fewer than glitchRx's four.
 const AT_ONCE: usize = 2;
-/// Raised when thumbnails are made differently, so old ones are not served.
-const VERSION: u32 = 1;
+/// Raised when thumbnails are made differently, so old ones are not served;
+/// raise it in the page's `fileThumbUrl` too (web/src/lib/api.ts), for the
+/// browsers' own copies.
+const VERSION: u32 = 3;
 /// A kept thumbnail not shown for this long is removed at startup.
 const KEEP_FOR: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 /// A thumbnail's file is touched when shown, at most this often, so the
@@ -559,21 +561,21 @@ mod tests {
     fn a_thumbnail_is_a_jpeg_within_its_box() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("frame.tif");
-        tiff16(&p, 600, 900, |_, y| (y * 70) as u16);
+        tiff16(&p, 1200, 1800, |_, y| (y * 35) as u16);
         let jpeg = make(&p).unwrap();
         let img = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!((img.width(), img.height()), (213, 320));
+        assert_eq!((img.width(), img.height()), (426, 640));
     }
 
     #[test]
     fn a_png_is_read_whole() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("frame.png");
-        image::RgbImage::from_pixel(800, 400, Rgb([200, 100, 50]))
+        image::RgbImage::from_pixel(1600, 800, Rgb([200, 100, 50]))
             .save(&p)
             .unwrap();
         let img = image::load_from_memory(&make(&p).unwrap()).unwrap();
-        assert_eq!((img.width(), img.height()), (320, 160));
+        assert_eq!((img.width(), img.height()), (640, 320));
     }
 
     #[tokio::test]

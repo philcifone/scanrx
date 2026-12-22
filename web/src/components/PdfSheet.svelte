@@ -100,7 +100,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="pdf-title">
   <div class="head">
-    <button class="icon-btn" onclick={() => dialog.close()} title="Close" aria-label="Close"><XMark size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn flat" onclick={() => dialog.close()} title="Close" aria-label="Close"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="pdf-title">PDF of {stack.length} page{stack.length === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={make} disabled={!ok}>Export</button>
   </div>
@@ -176,6 +176,9 @@
   }
   section {
     display: grid;
+    /* The sheet's width, whatever is inside: a plain grid column grows to
+       a long folder's path and pushes Change off the side. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   h3 {
@@ -210,6 +213,7 @@
     display: grid;
     gap: 2px;
     border-radius: 12px;
+    --under: var(--bg);
     background: var(--bg);
   }
   .pages li {

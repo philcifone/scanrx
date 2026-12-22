@@ -196,7 +196,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="page-scan-title">
   <div class="head">
-    <button class="icon-btn" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
+    <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="page-scan-title">{from ? 'Export' : 'Scan'} {pages.length} page{pages.length === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={() => start()} disabled={!ok || starting}>{from ? (starting ? 'Exporting...' : 'Export') : 'Scan'}</button>
   </div>
@@ -312,6 +312,9 @@
   }
   section {
     display: grid;
+    /* The sheet's width, whatever is inside: a plain grid column grows to
+       a long folder's path and pushes Change off the side. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
   h3 {
@@ -333,6 +336,7 @@
     gap: 12px;
     padding: 12px;
     border-radius: 12px;
+    --under: var(--bg);
     background: var(--bg);
   }
   .seg-row {

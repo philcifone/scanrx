@@ -48,7 +48,8 @@ export const close = (id: number): Promise<unknown> => fetch(`/api/docs/${id}`, 
 /** A thumbnail of a file Open offers (thumbs.rs), as it is; `v` changes
  *  with the file, so the browser keeps it while the file stays the same. */
 export const fileThumbUrl = (path: string, v: string) =>
-  `/api/thumb?path=${encodeURIComponent(path)}&v=${encodeURIComponent(v)}`;
+  // The 3 is thumbs.rs's VERSION: raised with it, so a browser asks again.
+  `/api/thumb?path=${encodeURIComponent(path)}&v=3-${encodeURIComponent(v)}`;
 
 /** A file's thumbnail; `rev` changes when a project is saved again. */
 export const thumbUrl = (id: number, rev = 0) => `/api/docs/${id}/thumb?v=${rev}`;
