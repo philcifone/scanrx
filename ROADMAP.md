@@ -162,10 +162,9 @@ Done when 13 to 16 are: then the version, the CHANGELOG's section and the tag.
 
 ## v0.2.1: depth
 
-Done when 18 to 20 are: then the version, the CHANGELOG's section and the
-tag, as 0.2.0's (STATUS, the release runbooks).
+Released 2026-12-22.
 
-18. ◐ **Depth** (the look, frozen for 0.2.0 only): the PDF strip's
+18. ● **Depth** (the look, frozen for 0.2.0 only): the PDF strip's
    highlight and shade on other edges, subtly, in both Gruvbox themes. The
    stage, and maybe sheets and panes, stand on the page; the ScanRx and
    Scan tabs come forward; the keys and toggle bars maybe. The stage a
@@ -177,14 +176,17 @@ tag, as 0.2.0's (STATUS, the release runbooks).
    moves; Scan and Export slide 1.5 px in from the side. ● The tuners
    (`docs/options/depth/`, `just mockups depth`, 5180; `press.html` for
    the green keys, the press and the tabs); ● Phil's values; ● built in
-   one stylesheet that reads only tokens, since moved to `rx-ui`; ● softer shadows, wells for text fields, flat icons
-   for the X's and the top bar, Open's pictures as cards, after living
-   with it; ● seen on his phone; ○ in the desktop app, and while the
-   scanner works.
+   one stylesheet that reads only tokens, since moved to `rx-ui`; ● softer
+   shadows, wells for text fields, flat icons for the X's and the top bar, Open's pictures as cards, after living
+   with it; ● seen on his phone. Still to see: STATUS, "Waiting on Phil".
 19. ● **The top bar sharp in a home-screen app:** fixed, as photoRx's
    (`~/.claude/patterns/pwa.md`). Seen on Phil's iPhone.
 20. ● **Change stays on the sheet** beside a long folder path (Export,
    Scan, Page and PDF sheets).
+21. ● **The look from `rx-ui` 0.2.3,** level with photoRx 0.17.1 and
+   glitchRx 0.11.2: scrolling areas as wells, Adjust's header staying put,
+   window heads, folder lists and dropdowns as photoRx's, the desktop's
+   layout on a phone on its side, the shared grabber.
 
 ## v0.2.2: the Mac app
 

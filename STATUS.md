@@ -17,23 +17,23 @@ Updated 2026-12-22.
   computer as the pacman package (7676). The dev server on 7171
   (http://192.168.1.239:7171) is separate, restarted by the agent on each
   new build.
+- **0.2.1** (2026-12-22), tagged `v0.2.1`, with a GitHub Release: the
+  family's look, from `rx-ui` 0.2.3.
 
 ## Waiting on Phil
 
-- **Depth (slice 18):** approved on your iPhone; still to see in the
-  desktop app's window, and while a preview and a scan run.
-- **The look from `rx-ui` 0.2.2:** wells, Adjust's header staying put, the
-  desktop's layout on a phone on its side; to see on your iPhone.
+- **Install 0.2.1** on this computer: the desktop package runbook below,
+  from `cd ~/aur/scanrx` on.
+- **To see in 0.2.1:** the desktop app's window; the page while a preview and
+  a scan run; and on the iPhone, the wells and the layout on its side (that
+  the camera's cutout covers no key).
 
 ## In progress
 
-- **0.2.1:** the look, on `rx-ui` 0.2.2, merged into `main`, not pushed. The family's copy
-  of it is `~/.claude/patterns/depth.md`.
+Nothing.
 
 ## Next up
 
-- **0.2.1:** the release (the runbook below); before or after it, `rx-ui`
-  0.2.3, whose three pieces replace copies here (`just shared`).
 - **0.2.2:** 17 the Mac app, on Phil's M4, where photoRx and glitchRx
   already build: an agent session there follows ScanRx's own
   `docs/macos.md` (written with the slice).

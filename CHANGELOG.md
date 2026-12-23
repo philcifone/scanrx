@@ -8,6 +8,8 @@ earlier version always opens in a later one.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
 ### Changed
 
 - **Depth:** the stage, decks, cards and sheets stand up from the page;
@@ -216,6 +218,7 @@ Perfection V600.
 - **The scanner profile:** everything specific to the V600 in one place,
   for other SANE film scanners later.
 
-[Unreleased]: https://github.com/philcifone/scanrx/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/philcifone/scanrx/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/philcifone/scanrx/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/philcifone/scanrx/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/philcifone/scanrx/releases/tag/v0.1.0
