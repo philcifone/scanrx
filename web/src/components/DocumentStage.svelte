@@ -34,7 +34,7 @@
   import PreviewKey from './PreviewKey.svelte';
   import { readingOrder } from '../lib/pages';
   import * as api from '../lib/api';
-  import { tip } from '../lib/hold';
+  import { tip } from 'rx-ui/hold';
   import type { DocInfo, GlassInfo, Profile, ScanSettings, ScannerStatus, StackEntry } from '../lib/types';
 
   let {

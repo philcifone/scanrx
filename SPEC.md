@@ -806,7 +806,7 @@ key shows its name.
 
 **Phones and narrow windows** (760 px wide or less, as in
 photoRx and glitchRx): Adjust is glitchRx's
-bottom sheet under the stage, with a grabber. Dragging it moves the
+bottom sheet under the stage, with the family's grabber (`rx-ui`'s `Handle`). Dragging it moves the
 boundary, the stage growing or shrinking; let go, it settles on the
 nearest of three places: resting (about half), pulled up (most of the screen),
 or down to its grabber. A tap on the grabber pulls it up, or back to resting.

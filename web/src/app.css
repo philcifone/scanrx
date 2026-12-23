@@ -365,7 +365,7 @@ select {
   padding: 4px 8px;
   border: none;
   border-radius: 8px;
-  /* Its floor and shade: depth-scanrx.css. */
+  /* Its floor and shade: rx-ui's depth.css. */
   /* glitchRx's: its own chevron, as the system's differs on each. */
   -webkit-appearance: none;
   appearance: none;
@@ -452,7 +452,7 @@ select {
   --led: var(--label-yellow);
 }
 
-/* A held icon key's name, on touch screens (lib/hold.ts, tip; photoRx's
+/* A held icon key's name, on touch screens (rx-ui/hold, tip; photoRx's
    editor.css). */
 .tip-bubble {
   position: fixed;

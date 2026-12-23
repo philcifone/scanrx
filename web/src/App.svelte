@@ -34,7 +34,9 @@
   import * as api from './lib/api';
   import { FORMATS, acrossMm, shapeOf, type FilmFormat } from './lib/formats';
   import { analyse, clipMask, type Histogram } from './lib/histogram';
-  import { tip } from './lib/hold';
+  import { tip } from 'rx-ui/hold';
+  import Handle from 'rx-ui/Handle.svelte';
+  import type { Place, Shares } from 'rx-ui/pane';
   import { advance, parseRange } from './lib/names';
   import { follow, own, unturn } from './lib/roll';
   import {
@@ -804,64 +806,17 @@
 
   // ---- The phone's bottom sheet ----------------------------------------------
   //
-  // glitchRx's (App.svelte there): on an upright phone the panel is a sheet
-  // under the stage. Its grabber follows the finger, the stage growing or
-  // shrinking with it; on release it eases to the nearest of three places:
-  // pulled up, resting, or down to just its grabber. A tap pulls it up or
-  // lets it back down; from down, it brings it back.
-  //
-  // Places are the stage's share of the stage and sheet together, in fr out
-  // of 100, which is how the rows are written in the styles.
+  // On a phone the panel is a sheet under the stage, with the family's
+  // grabber (rx-ui's Handle): it says where the sheet goes, and the rows
+  // follow, from the finger or from the place's class.
 
-  type Place = 'expanded' | 'normal' | 'down';
-  const SHARE: Record<Place, number> = { expanded: 30, normal: 56, down: 100 };
-  const ORDER: Place[] = ['expanded', 'normal', 'down'];
-  const SWIPE = 36;
-  const TAP = 6;
+  /** The stage's share in each place, in fr of 100: the rows' in the styles. */
+  const SHARES: Shares = { expanded: 30, normal: 56, down: 100 };
   let place = $state<Place>('normal');
-  let grab: { y: number; from: Place; share: number; span: number } | null = null;
   /** The stage's share while a finger drags the sheet. */
   let dragShare = $state<number | null>(null);
-
-  function grabDown(e: PointerEvent) {
-    const handle = e.currentTarget as HTMLElement;
-    const stageBox = document.querySelector('.bench > .stage')?.getBoundingClientRect();
-    const sheetBox = handle.closest('.panel')?.getBoundingClientRect();
-    if (!stageBox || !sheetBox) return;
-    const span = stageBox.height + sheetBox.height;
-    grab = { y: e.clientY, from: place, share: (stageBox.height / span) * 100, span };
-    handle.setPointerCapture(e.pointerId);
-  }
-
-  function grabMove(e: PointerEvent) {
-    if (!grab) return;
-    const dy = e.clientY - grab.y;
-    if (dragShare === null && Math.abs(dy) < TAP) return;
-    dragShare = Math.min(100, Math.max(12, grab.share + (dy / grab.span) * 100));
-  }
-
-  function grabUp(e: PointerEvent) {
-    if (!grab) return;
-    const dy = e.clientY - grab.y;
-    const from = grab.from;
-    const at = dragShare;
-    grab = null;
-    dragShare = null;
-    if (at === null) return tapHandle(from);
-    // The nearest place; a real swipe that would land back where it
-    // started goes one place on, in its direction.
-    let to = ORDER.reduce((a, b) => (Math.abs(SHARE[b] - at) < Math.abs(SHARE[a] - at) ? b : a));
-    if (to === from && Math.abs(dy) > SWIPE) {
-      const i = ORDER.indexOf(from) + Math.sign(dy);
-      to = ORDER[Math.min(ORDER.length - 1, Math.max(0, i))];
-    }
-    place = to;
-  }
-
-  /** A tap on the grabber: up from resting, back to resting otherwise. */
-  function tapHandle(from: Place) {
-    place = from === 'normal' ? 'expanded' : 'normal';
-  }
+  let stageEl = $state<HTMLElement>();
+  let panelEl = $state<HTMLElement>();
 
   /** The rows while dragging; otherwise the place's class decides. */
   const dragRows = $derived(
@@ -1837,6 +1792,7 @@
     </nav>
 
     <section
+      bind:this={stageEl}
       class="stage"
       class:topped
       aria-label={view === 'frame' ? 'Frame' : source === 'holder' ? 'Holder' : 'File'}
@@ -2119,26 +2075,19 @@
 
     <!-- A well (depth.css): its header and the frame's foot cast the shade
          over what scrolls. -->
-    <aside class="panel well-frame">
-      <!-- RX-UI: in rx-ui 0.2.3 as Handle.svelte and rx-ui/pane; replace
-           this and grabDown, grabMove, grabUp, tapHandle. -->
+    <aside class="panel well-frame" bind:this={panelEl}>
       <!-- Phones: the sheet's grabber (hidden on wider screens). -->
-      <button
-        class="handle"
-        aria-label={place === 'down' ? 'Show the Adjust panel' : place === 'expanded' ? 'Lower the Adjust panel' : 'Raise the Adjust panel'}
-        aria-expanded={place === 'expanded'}
-        onpointerdown={grabDown}
-        onpointermove={grabMove}
-        onpointerup={grabUp}
-        onpointercancel={() => {
-          grab = null;
-          dragShare = null;
-        }}
-        onclick={(e) => {
-          // Pointer taps are handled on pointerup; this is the keyboard.
-          if (e.detail === 0) tapHandle(place);
-        }}><span></span></button
-      >
+      <div class="grabber">
+        <Handle
+          {place}
+          onplace={(to) => (place = to)}
+          ondrag={(share) => (dragShare = share)}
+          picture={stageEl}
+          pane={panelEl}
+          shares={SHARES}
+          labels={{ down: 'Show the Adjust panel', expanded: 'Lower the Adjust panel', normal: 'Raise the Adjust panel' }}
+        />
+      </div>
       <!-- Its header stays put, as photoRx's Raw toolbox's: what Adjust edits
            is always in sight. On the holder's split page, the roll or one
            strip: tabs when the holder has more than one; elsewhere the
@@ -2618,7 +2567,7 @@
     align-content: start;
   }
   /* The sheet's grabber: phones only. */
-  .handle {
+  .grabber {
     display: none;
   }
   .card {
@@ -2735,24 +2684,8 @@
         var(--rims),
         0 -4px 20px rgb(0 0 0 / 0.25);
     }
-    .handle {
-      display: flex;
-      flex: none;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      min-height: 22px;
-      padding: 0;
-      background: none;
-      /* The drag is ours, not a scroll. */
-      touch-action: none;
-      cursor: grab;
-    }
-    .handle span {
-      width: 36px;
-      height: 5px;
-      border-radius: 3px;
-      background: var(--fill-strong);
+    .grabber {
+      display: contents;
     }
     .panel-body {
       flex: 1;

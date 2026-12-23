@@ -7,7 +7,7 @@
          brings the value back (a peek, not a change).
      It deals in the setting's own values, not slider positions. -->
 <script lang="ts">
-  import { hold } from '../lib/hold';
+  import { hold } from 'rx-ui/hold';
 
   let {
     label,

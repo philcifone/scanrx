@@ -1,23 +1,10 @@
 /* ScanRx's own differences from the family's depth (rx-ui's depth.css,
  * shared unchanged), loaded right after it. Only what the shared file has no
- * answer for belongs here; both pieces match photoRx's depth-photorx.css. */
-
-/* RX-UI: in rx-ui 0.2.3's depth.css; drop this copy.
-   Dropdowns, sunk as the text fields are. */
-select {
-  background-color: color-mix(in srgb, var(--track) var(--track-ink), transparent);
-  box-shadow: var(--field);
-}
-select:focus {
-  outline: none;
-  box-shadow:
-    var(--field),
-    0 0 0 3px var(--accent-soft);
-}
+ * answer for belongs here. */
 
 /* RX-UI: the same as photoRx's depth-photorx.css.
-   A card of rows (the folder lists, DirList.svelte; as photoRx's): a raised plate with a
-   light line all round its edge, and the rows cut into it by grooves, each a
+   A card of rows (the folder lists, DirList.svelte): a raised plate with a light
+   line all round its edge, and the rows cut into it by grooves, each a
    dark line with the light catching its lower lip. A row pressed or chosen
    sinks into the plate (--pressed-in). */
 :root {
