@@ -33,7 +33,7 @@ mockups round="main-screen":
 
 # What could move to rx-ui: every `RX-UI:` comment in the apps' web code.
 shared:
-    @grep -rn --include='*.svelte' --include='*.ts' --include='*.css' 'RX-UI:' web/src ../photoraxia/web/src ../glitcharaxia/web/src ../guiraxia/web/src 2>/dev/null || true
+    @grep -rn --include='*.svelte' --include='*.ts' --include='*.css' 'RX-UI:' web/src ../photoraxia/web/src ../glitcharaxia/web/src ../guiraxia/src 2>/dev/null || true
 
 # Run the desktop app (debug build) on a data folder; prints its internal
 # address. Leave `data` out for the real one (~/.local/share/scanrx),
