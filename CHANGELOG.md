@@ -18,12 +18,24 @@ earlier version always opens in a later one.
   the stage is a little lighter. More room around the row over the stage.
 - **Open's pictures** are each a card of their own shape, a strip or a page
   whole, sharper, with light and shade at their edges.
+- **What scrolls is sunk:** the side panel and the windows scroll over a
+  darker floor, under the shade of the bars around them.
+- **Adjust's header stays put,** with Roll and the strips, as the settings
+  scroll under it.
+- Folder lists, dropdowns and the sheets' titles and labels look as
+  photoRx's; the theme comes before Settings in the top bar.
+- A phone on its side has the desktop's layout, as in photoRx and glitchRx.
 
 ### Fixed
 
 - The top bar was blurred in an iPhone home-screen app.
 - A long folder path pushed Change off the Scan, Export, page and PDF
   sheets.
+- A long page name pushed the PDF sheet's keys off a phone's screen.
+- On the narrowest phones, + was cut off beside the frame keys, and the
+  sheets' DPI, Output and File keys ran past their card.
+- A sheet with a bar at its foot could scroll its title away in a short
+  window.
 
 ## [0.2.0] - 2026-12-21
 

@@ -99,12 +99,12 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="pdf-title">
-  <div class="head">
+  <div class="window-head lip">
     <button class="icon-btn flat" onclick={() => dialog.close()} title="Close" aria-label="Close"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="pdf-title">PDF of {stack.length} page{stack.length === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={make} disabled={!ok}>Export</button>
   </div>
-  <div class="body">
+  <div class="body scroll-well">
     <section>
       <ol class="pages">
         {#each stack as p, i (p.path)}
@@ -127,7 +127,7 @@
     </section>
 
     <section>
-      <h3>Folder</h3>
+      <h3 class="section-label">Folder</h3>
       <div class="row">
         <Folder size={18} strokeWidth={1.75} />
         <span class="where">{folderShown ?? 'None chosen yet'}</span>
@@ -136,7 +136,7 @@
     </section>
 
     <section>
-      <h3>Name</h3>
+      <h3 class="section-label">Name</h3>
       <div class="row">
         <input class="grow" bind:value={name} placeholder="letter" aria-label="Name" autocapitalize="off" autocomplete="off" spellcheck="false" />
         <span class="dim mono">.pdf</span>
@@ -151,18 +151,6 @@
 
 <style>
   /* As the Scan sheets. */
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.1rem;
-    text-align: center;
-  }
   .body {
     padding: var(--pad);
     display: flex;
@@ -180,15 +168,6 @@
        a long folder's path and pushes Change off the side. */
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-  }
-  h3 {
-    margin: 0;
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
-    font-family: var(--font);
-    font-weight: 600;
   }
   .row {
     display: flex;
@@ -211,10 +190,13 @@
     margin: 0;
     padding: 6px;
     display: grid;
+    /* The sheet's width: a long name is cut short, not the keys after it. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     border-radius: 12px;
-    --under: var(--bg);
-    background: var(--bg);
+    --under: var(--card);
+    background: var(--card);
+    box-shadow: var(--raised-low);
   }
   .pages li {
     display: flex;
@@ -255,6 +237,6 @@
     color: var(--fg-dim);
   }
   .err {
-    color: var(--label-red);
+    color: var(--danger);
   }
 </style>

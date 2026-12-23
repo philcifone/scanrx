@@ -2117,7 +2117,11 @@
     </section>
     {/if}
 
-    <aside class="panel">
+    <!-- A well (depth.css): its header and the frame's foot cast the shade
+         over what scrolls. -->
+    <aside class="panel well-frame">
+      <!-- RX-UI: in rx-ui 0.2.3 as Handle.svelte and rx-ui/pane; replace
+           this and grabDown, grabMove, grabUp, tapHandle. -->
       <!-- Phones: the sheet's grabber (hidden on wider screens). -->
       <button
         class="handle"
@@ -2135,28 +2139,29 @@
           if (e.detail === 0) tapHandle(place);
         }}><span></span></button
       >
-      <div class="panel-body">
-        <div class="card">
-          <!-- On the holder's split page, the roll or one strip: tabs when the
-               holder has more than one strip; elsewhere the level's chip. -->
-          <div class="head">
-            <h2>Adjust</h2>
-            {#if (shownSettings || holderSplit) && !tabs}
-              <span class="scope" class:roll={target === 'roll'}>{scopeLabel}</span>
-            {/if}
-          </div>
-          {#if tabs}
-            <div class="segmented scopes" role="radiogroup" aria-label="What Adjust edits">
-              <button role="radio" aria-checked={scopeStrip === null} class:on={scopeStrip === null} onclick={() => (scope = 0)}
-                title="Every strip and frame">Roll</button
+      <!-- Its header stays put, as photoRx's Raw toolbox's: what Adjust edits
+           is always in sight. On the holder's split page, the roll or one
+           strip: tabs when the holder has more than one; elsewhere the
+           level's chip. -->
+      <div class="head lip">
+        <h2 class="section-label">Adjust</h2>
+        {#if tabs}
+          <div class="segmented scopes" role="radiogroup" aria-label="What Adjust edits">
+            <button role="radio" aria-checked={scopeStrip === null} class:on={scopeStrip === null} onclick={() => (scope = 0)}
+              title="Every strip and frame">Roll</button
+            >
+            {#each strips as n (n)}
+              <button role="radio" aria-checked={scopeStrip === n} class:on={scopeStrip === n} onclick={() => (scope = n)}
+                title="Strip {n} and its frames: its own film, turn and flip">Strip {n}</button
               >
-              {#each strips as n (n)}
-                <button role="radio" aria-checked={scopeStrip === n} class:on={scopeStrip === n} onclick={() => (scope = n)}
-                  title="Strip {n} and its frames: its own film, turn and flip">Strip {n}</button
-                >
-              {/each}
-            </div>
-          {/if}
+            {/each}
+          </div>
+        {:else if shownSettings || holderSplit}
+          <span class="scope" class:roll={target === 'roll'}>{scopeLabel}</span>
+        {/if}
+      </div>
+      <div class="panel-body scroll-well">
+        <div class="card">
           {#if shownSettings || holderSplit}
             {#if target === 'roll'}
               <p class="sub">Every strip and frame; carries to the next holder load</p>
@@ -2590,11 +2595,24 @@
   /* ---- The panel ---- */
   .panel {
     grid-area: panel;
-    overflow-y: auto;
-    padding: 0 12px 12px;
+    position: relative;
+    min-height: 0;
+    margin-top: -12px; /* up to the bar, through the bench's padding */
     border-left: var(--hairline);
+    display: flex;
+    flex-direction: column;
+  }
+  /* The header casts the upper shade, not the frame. */
+  .panel::before {
+    content: none;
   }
   .panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-strong) transparent;
+    padding: 12px;
     display: grid;
     gap: 12px;
     align-content: start;
@@ -2610,16 +2628,24 @@
     border-radius: var(--radius-lg);
     padding: 12px 14px;
   }
+  /* As photoRx's Raw toolbox's. The tabs share its row, or take their own
+     when there are too many strips for it. */
   .head {
+    flex: none;
+    position: relative; /* its shade falls over the settings */
+    z-index: 2;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 4px;
+    gap: 6px 12px;
+    min-height: 38px;
+    padding: 12px 12px 8px 16px;
+    --under: var(--bg);
+    background: var(--bg);
   }
   .head h2 {
-    margin: 0;
-    font-size: 1rem;
+    font-family: var(--font);
   }
   /* The level Adjust edits, as the view chose it. */
   .scope {
@@ -2635,7 +2661,8 @@
   }
   /* Roll | Strip 1 | Strip 2, at Adjust's top on the holder's split page. */
   .scopes {
-    margin: 4px 0 10px;
+    flex: 1 1 auto;
+    max-width: 100%;
   }
   .scopes button {
     font-size: 0.85rem;
@@ -2655,42 +2682,11 @@
     text-align: left;
   }
 
-  /* Short windows (a phone on its side): one column that scrolls as a
-     whole, the panel under the stage, which gets a height of its own. */
-  @media (max-height: 560px) {
-    .bench {
-      display: flex;
-      flex-direction: column;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-      padding: 10px 10px 0;
-      gap: 10px;
-    }
-    .viewbar,
-    .stage,
-    .panel {
-      flex: none;
-    }
-    .stage {
-      height: clamp(340px, 78dvh, 680px);
-      margin-bottom: 0;
-    }
-    .pic,
-    .fit {
-      margin: 10px;
-    }
-    .panel {
-      overflow: visible;
-      border-left: 0;
-      padding: 0 0 calc(12px + env(safe-area-inset-bottom));
-    }
-  }
-
-  /* Upright phones and narrow windows: the panel is a bottom sheet under
-     the stage (glitchRx's), resting, pulled up, or down to its grabber.
+  /* Phones and narrow windows, by width alone as in photoRx and glitchRx (a
+     phone on its side has the desktop's layout): the panel is a bottom
+     sheet under the stage (glitchRx's), resting, pulled up, or down to its grabber.
      The rows animate between places; the drag sets them inline. */
-  @media (max-width: 820px) and (min-height: 561px) {
+  @media (max-width: 760px) {
     .bench {
       --peek: calc(22px + env(safe-area-inset-bottom));
       --ease: cubic-bezier(0.32, 0.72, 0, 1); /* an iOS sheet's settle */
@@ -2725,7 +2721,6 @@
       margin: 8px;
     }
     .panel {
-      position: relative;
       z-index: 2;
       display: flex;
       flex-direction: column;
@@ -2764,10 +2759,22 @@
       min-height: 0;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding: 0 8px calc(12px + env(safe-area-inset-bottom));
+      padding: 8px 8px calc(12px + env(safe-area-inset-bottom));
       transition: opacity 0.25s;
     }
-    /* Down to its grabber: the body fades away. */
+    /* Under the grabber, whose height is room enough. */
+    .head {
+      padding: 0 8px 8px 12px;
+    }
+    /* Down to its grabber: the rest fades away, the shades with it. */
+    .head,
+    .panel::after {
+      transition: opacity 0.25s;
+    }
+    .bench.down .panel::after {
+      opacity: 0;
+    }
+    .bench.down .head,
     .bench.down .panel-body {
       opacity: 0;
       pointer-events: none;
@@ -2778,6 +2785,25 @@
     }
     .keys .gap {
       width: 4px;
+    }
+  }
+
+  /* The narrowest phones: the deck and + give up a little, so both fit. */
+  @media (max-width: 359px) {
+    .under {
+      gap: 6px;
+      padding-inline: 6px;
+    }
+    .keys {
+      padding-inline: 7px;
+      gap: 4px;
+    }
+    .keys .gap {
+      width: 0;
+    }
+    .key.text {
+      padding: 0 6px;
+      white-space: nowrap;
     }
   }
 
@@ -2794,7 +2820,7 @@
   .bench.bare .panel {
     display: none;
   }
-  @media (max-width: 820px) and (min-height: 561px) {
+  @media (max-width: 760px) {
     .bench.doc,
     .bench.bare {
       padding: 8px 8px 0;

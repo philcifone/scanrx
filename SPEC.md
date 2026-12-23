@@ -640,8 +640,10 @@ The family look: the top bar (`~/.claude/patterns/top-bar.md`), Gruvbox dark
 and light with a green accent, neutral gray behind images, Young Serif
 headings, Outfit text, Courier Prime mono, all self-hosted. Lucide icons at
 stroke 1.75. Every button is a key, one look for all
-(`~/.claude/patterns/keys.md`), drawn in one stylesheet that reads only
-tokens (`web/src/depth.css`): a face a shade over what it stands on, a
+(`~/.claude/patterns/keys.md`), drawn in the family's shared stylesheet,
+which reads only tokens (`rx-ui/depth.css`, from the `rx-ui` package pinned
+in `web/package.json`; ScanRx's own additions in
+`web/src/depth-scanrx.css`): a face a shade over what it stands on, a
 6 px radius, a side and a soft shadow seen a little from the left and
 above (3 px right, 3.5 px down: `--key-dx` and `--key-dy`). Pressed, only
 the cap moves, 0.3 of the way (30 ms down, 120 ms back up), and shade
@@ -654,7 +656,7 @@ LED. A key focused from the keyboard lightens rather than wearing a
 ring.
 
 A few are flat, a bare icon that dims when pressed: a sheet's X, and Open,
-Settings and the theme in the top bar.
+the theme and Settings in the top bar.
 
 The stage, the decks, Adjust's cards and the sheets are raised: a lit rim,
 a shaded foot, a shadow; Settings' cards by half as much. The PDF strip is
@@ -664,6 +666,16 @@ the picture. The top bar casts a shadow, and
 its two tabs are domed and roll into shade at their edge; ScanRx's never
 moves, and Scan's (or Export's) slides 1.5 px out from the screen's edge
 when pressed. Light comes from above and a little left, everywhere.
+
+What scrolls is a well: the side panel (on a phone, the sheet under its
+grabber) and the windows' bodies scroll over a darker floor, their groups
+raised cards on it, and the bars above and below cast a shade over what
+scrolls, in place of a hairline. A window's head and foot always stay in
+sight; only its body scrolls. So does Adjust's header, with the level it
+edits (Roll and the strips, or the level's chip).
+
+A folder list is a raised plate, its rows cut into it by grooves. Dropdowns
+are sunk as text fields are.
 
 The main screen is the **Bench** (`docs/options/lab/`, option A): a view
 bar, one stage on neutral gray, and Adjust at the right.
@@ -792,7 +804,8 @@ level above's (a frame's strip, a strip's roll), so a reset also makes the
 setting follow it again; on the roll, the default. On touch screens, holding an icon
 key shows its name.
 
-**Phones and narrow windows** (under 820 px wide): Adjust is glitchRx's
+**Phones and narrow windows** (760 px wide or less, as in
+photoRx and glitchRx): Adjust is glitchRx's
 bottom sheet under the stage, with a grabber. Dragging it moves the
 boundary, the stage growing or shrinking; let go, it settles on the
 nearest of three places: resting (about half), pulled up (most of the screen),
@@ -893,9 +906,9 @@ in film); the file's page is as it was. Preview previews the glass; Scan's tab c
   to it; in Film, any file opens as a negative. The page stays open while
   Film shows, until a file opens there (one file open at a time).
 
-**Short windows** (under 560 px tall, a phone on its side): one column that
-scrolls as a whole, the stage nearly the screen's height, the panel under
-it.
+**A phone on its side** has the desktop's layout, as in photoRx and glitchRx:
+only the width decides. In Document mode the PDF strip and the keys then
+share a row, to leave the page its height.
 
 On touch, swiping up or down over the holder scrolls; across, it draws a box;
 the chosen box drags.

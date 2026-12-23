@@ -31,6 +31,10 @@ web-dev:
 mockups round="main-screen":
     cd docs/options/{{round}} && python -m http.server 5180 --bind 0.0.0.0
 
+# What could move to rx-ui: every `RX-UI:` comment in the three apps' web code.
+shared:
+    @grep -rn --include='*.svelte' --include='*.ts' --include='*.css' 'RX-UI:' web/src ../photoraxia/web/src ../glitcharaxia/web/src || true
+
 # Run the desktop app (debug build) on a data folder; prints its internal
 # address. Leave `data` out for the real one (~/.local/share/scanrx),
 # where Keep running is offered.

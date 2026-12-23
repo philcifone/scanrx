@@ -1,7 +1,10 @@
+<!-- RX-UI: the folder list, with .listcard and photoRx's FolderRow. -->
 <script lang="ts">
   // The folders inside one folder, as a plain list like a file manager's:
   // `..` first (the folder above, when there is one), then each folder.
-  // Used by the Open dialog and the folder picker. Copied from glitchRx.
+  // Used by the Open dialog and the folder picker. From glitchRx;
+  // its look is photoRx's: a .listcard (depth-scanrx.css), its rows as its
+  // FolderRow's.
   import Folder from '@lucide/svelte/icons/folder';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
 
@@ -17,71 +20,70 @@
   } = $props();
 </script>
 
+{#snippet row(name: string, onopen: () => void, up = false)}
+  <button onclick={onopen} title={up ? 'The folder above' : undefined} aria-label={up ? 'The folder above' : undefined}>
+    <Folder size={20} strokeWidth={1.75} />
+    <span class="name">{name}</span>
+    {#if !up}<ChevronRight class="go" size={18} strokeWidth={1.75} />{/if}
+  </button>
+{/snippet}
+
 {#if parent !== null || dirs.length}
-  <ul class="dirs">
+  <ul class="listcard">
     {#if parent !== null}
-      <li>
-        <button onclick={() => ongo(parent ?? '')} aria-label="The folder above" title="The folder above">
-          <Folder size={16} strokeWidth={1.75} />
-          <span class="name">..</span>
-        </button>
-      </li>
+      <li>{@render row('..', () => ongo(parent ?? ''), true)}</li>
     {/if}
     {#each dirs as d (d.path)}
-      <li>
-        <button onclick={() => ongo(d.path)}>
-          <Folder size={16} strokeWidth={1.75} />
-          <span class="name">{d.name}</span>
-          <ChevronRight class="go" size={16} strokeWidth={1.75} />
-        </button>
-      </li>
+      <li>{@render row(d.name, () => ongo(d.path))}</li>
     {/each}
   </ul>
 {/if}
 
 <style>
-  .dirs {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    --under: var(--card);
-    background: var(--card);
-    border-radius: 12px;
-    overflow: hidden;
-  }
-
-  li + li {
-    border-top: var(--hairline);
-  }
-
   button {
     width: 100%;
     display: flex;
     align-items: center;
-    padding: 0 12px;
-    justify-content: flex-start;
-    gap: 10px;
-    border-radius: 0;
-    background: none;
-    font-weight: 400;
-    min-height: 44px;
+    gap: 12px;
+    min-height: var(--touch);
+    padding: 0 11px 0 16px;
+    text-align: left;
+    /* The groove between this row and the one above (.listcard). */
+    box-shadow: var(--groove);
   }
-
+  /* Pressed: into the card, as long as the finger is down. */
+  button:active {
+    background: color-mix(in srgb, var(--track) var(--track-ink), var(--plate));
+    box-shadow: var(--pressed-in);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -3px;
+    border-radius: 8px;
+  }
   .name {
     flex: 1;
     min-width: 0;
-    text-align: left;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
   button :global(svg) {
-    color: var(--accent);
     flex: none;
+    color: var(--accent);
   }
-
   button :global(svg.go) {
     color: var(--fg-dim);
+  }
+  /* With a mouse: closer rows. */
+  @media (hover: hover) and (pointer: fine) {
+    button {
+      gap: 10px;
+      min-height: 40px;
+      padding: 0 7px 0 12px;
+    }
+    button:not(:active):hover {
+      background: var(--fill);
+    }
   }
 </style>

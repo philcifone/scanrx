@@ -10,6 +10,9 @@ const api = process.env.SCANRX_API ?? 'http://127.0.0.1:7171';
 
 export default defineConfig({
   plugins: [svelte()],
+  // rx-ui, the family's shared web package, ships its source: compiled
+  // with the app's own code, not pre-bundled as a dependency.
+  optimizeDeps: { exclude: ['rx-ui'] },
   build: {
     target: 'es2022',
     // Browsers to build CSS for; the minifier adds the vendor prefixes

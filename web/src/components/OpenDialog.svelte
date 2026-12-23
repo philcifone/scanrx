@@ -113,14 +113,14 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="open-title">
-  <div class="head">
+  <div class="window-head lip closes">
     <h2 id="open-title">{picking ? 'Add to the PDF' : 'Open'}</h2>
-    <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"
+    <button class="icon-btn flat" onclick={() => dialog.close()} title="Close" aria-label="Close"
       ><XMark size={20} strokeWidth={1.75} /></button
     >
   </div>
 
-  <div class="body">
+  <div class="body scroll-well">
     <nav class="crumbs" aria-label="Folder">
       <button class="link" onclick={() => go('')}>~</button>
       {#each crumbs as c (c.path)}
@@ -177,7 +177,7 @@
     {/if}
   </div>
   {#if picking}
-    <div class="foot">
+    <div class="foot lip-up">
       <span class="dim line" class:err={!!addError} role={addError ? 'alert' : 'status'}>
         {addError ??
           (order.length === 0
@@ -194,17 +194,6 @@
 </dialog>
 
 <style>
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 6px 6px var(--pad);
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.2rem;
-  }
 
   .body {
     padding: var(--pad);
@@ -371,7 +360,7 @@
     align-items: center;
     gap: 10px;
     padding: 10px var(--pad);
-    border-top: var(--hairline);
+    position: relative; /* and its shade up over it (.lip-up) */
   }
   .foot .line {
     flex: 1;

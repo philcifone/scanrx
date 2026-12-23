@@ -34,7 +34,7 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="save-title" oncancel={(e) => saving && e.preventDefault()}>
-  <div class="head">
+  <div class="window-head">
     <button class="icon-btn flat" onclick={() => dialog.close()} disabled={saving} title="Cancel" aria-label="Cancel"
       ><XMark size={20} strokeWidth={1.75} /></button
     >
@@ -52,18 +52,6 @@
 </dialog>
 
 <style>
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.1rem;
-    text-align: center;
-  }
   .body {
     padding: var(--pad);
     display: grid;
@@ -77,6 +65,6 @@
     color: var(--fg-dim);
   }
   .err {
-    color: var(--label-red);
+    color: var(--danger);
   }
 </style>

@@ -1,3 +1,4 @@
+<!-- RX-UI: the bar and its tabs, copied in all three apps. -->
 <!-- The family top bar (~/.claude/patterns/top-bar.md), copied from
      photoRx's TopBar.svelte: "ScanRx" in a dark tab hanging from the
      top-left corner, a frosted bar, and at the right the name tab's mirror
@@ -158,7 +159,7 @@
     </span>
   </a>
 
-  <!-- Open | the mode | Settings and the theme: one group, at the
+  <!-- Open | the mode | the theme and Settings: one group, at the
        window's middle as far as the tabs allow (the name tab is wider
        than Scan's, so the space between them is off to the right). -->
   <div class="middle" bind:this={middleEl}>
@@ -187,10 +188,6 @@
         <span class="word">Scanner</span>
       </button>
     {/if}
-    <!-- Settings, on both sides: Auto reaches files too. -->
-    <button class="icon-btn flat" aria-label="Settings" title="Settings: film and documents" onclick={onsettings}>
-      <Settings size={20} strokeWidth={1.75} />
-    </button>
     <button
       class="icon-btn flat theme"
       aria-label={dark ? 'Light theme' : 'Dark theme'}
@@ -202,6 +199,10 @@
       {:else}
         <Moon size={20} strokeWidth={1.75} />
       {/if}
+    </button>
+    <!-- Settings, on both sides: Auto reaches files too. -->
+    <button class="icon-btn flat" aria-label="Settings" title="Settings: film and documents" onclick={onsettings}>
+      <Settings size={20} strokeWidth={1.75} />
     </button>
     </div>
   </div>
@@ -384,13 +385,11 @@
     gap: 6px;
   }
   .end:disabled {
+    color: color-mix(in srgb, var(--accent-fg) 60%, transparent);
     cursor: default;
   }
   .end:disabled .face {
     fill: color-mix(in srgb, var(--accent) 45%, var(--fg-dim));
-  }
-  .end:disabled .in {
-    opacity: 0.6;
   }
   .end:focus-visible {
     outline: none;

@@ -202,12 +202,12 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="scan-title">
-  <div class="head">
+  <div class="window-head lip">
     <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="scan-title">Scan {kept.length} frame{kept.length === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={start} disabled={folder === null || !kept.length || starting}>Scan</button>
   </div>
-  <div class="body">
+  <div class="body scroll-well">
     {#if settings}
       <section>
         <!-- DPI, Output and File as glitchRx's Export dialog has its
@@ -262,7 +262,7 @@
     {/if}
 
     <section>
-      <h3>Folder</h3>
+      <h3 class="section-label">Folder</h3>
       <div class="row">
         <Folder size={18} strokeWidth={1.75} />
         <span class="where">{folderShown ?? 'None chosen yet'}</span>
@@ -272,7 +272,7 @@
 
     <section>
       <div class="title">
-        <h3>Names</h3>
+        <h3 class="section-label">Names</h3>
         <button class="link" onclick={onnaming}>Naming settings</button>
       </div>
       <label class="prefix">
@@ -308,18 +308,6 @@
 <FolderPicker bind:this={picker} />
 
 <style>
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.1rem;
-    text-align: center;
-  }
   .body {
     padding: var(--pad);
     display: flex;
@@ -338,15 +326,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  h3 {
-    margin: 0;
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
-    font-family: var(--font);
-    font-weight: 600;
-  }
   .title {
     display: flex;
     align-items: center;
@@ -363,8 +342,9 @@
     gap: 12px;
     padding: 12px;
     border-radius: 12px;
-    --under: var(--bg);
-    background: var(--bg);
+    --under: var(--card);
+    background: var(--card);
+    box-shadow: var(--raised-low);
   }
   /* A label, then its segmented control filling the rest of the row. */
   .seg-row {
@@ -376,6 +356,15 @@
   /* Four DPIs fit a phone's width with narrower segments. */
   .seg-row .segmented button {
     padding: 4px 6px;
+  }
+  @media (max-width: 359px) {
+    .seg-row {
+      grid-template-columns: 3.6em minmax(0, 1fr);
+      gap: 6px;
+    }
+    .seg-row .segmented button {
+      padding-inline: 3px;
+    }
   }
   /* File, while Project alone is chosen: it has nothing to set. */
   .seg-row.resting {
@@ -414,8 +403,9 @@
     gap: 6px;
     padding: 10px 12px;
     border-radius: 12px;
-    --under: var(--bg);
-    background: var(--bg);
+    --under: var(--card);
+    background: var(--card);
+    box-shadow: var(--raised-low);
   }
   ul {
     list-style: none;
@@ -439,6 +429,6 @@
     font-size: 0.88rem;
   }
   .err {
-    color: var(--label-red);
+    color: var(--danger);
   }
 </style>

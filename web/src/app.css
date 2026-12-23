@@ -1,4 +1,5 @@
-/* ScanRx web GUI: global styles, copied from photoRx's web/src/app.css.
+/* RX-UI: the tokens and base styles, copied in all three apps.
+ * ScanRx web GUI: global styles, copied from photoRx's web/src/app.css.
  * D-numbers below are photoRx's (its SPEC and docs/archive).
  *
  * Tokens copied from glitchRx (web/src/app.css): muted Gruvbox, one green
@@ -30,7 +31,8 @@
      button. Its face a shade over whatever it stands on (a bar, a card,
      the deck); the deck the plate the stage's keys stand on; the track a
      segmented control's keys stand in, this much of its color over what is
-     under it. Sides, shadows and light: depth.css. */
+     under it. Sides, shadows and light: rx-ui's
+     depth.css. */
   --deck: #fbf7ec;
   --key: rgb(60 56 54 / 0.07);
   --key-ink: #504945;
@@ -363,7 +365,7 @@ select {
   padding: 4px 8px;
   border: none;
   border-radius: 8px;
-  background-color: var(--fill);
+  /* Its floor and shade: depth-scanrx.css. */
   /* glitchRx's: its own chevron, as the system's differs on each. */
   -webkit-appearance: none;
   appearance: none;
@@ -372,10 +374,6 @@ select {
   background-repeat: no-repeat;
   background-position: right 10px center;
   cursor: pointer;
-}
-select:focus {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* ---------------------------------------------------------------------------
@@ -483,6 +481,15 @@ dialog {
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
 }
+/* A column: in a short window only the body gives way and scrolls, never
+   the whole window, so its head and foot stay in sight. */
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog > .foot {
+  flex: none;
+}
 /* Dimmed, not blurred (Phil, 2026-12-06): on a phone the top bar shows
    above a sheet, and blurred it read as a rendering fault. iOS dims. */
 dialog::backdrop {
@@ -498,6 +505,40 @@ dialog::backdrop {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
+}
+
+/* RX-UI: the same as photoRx's app.css.
+   A window's head, the family's (as photoRx's): X at the left, which leaves
+   without saving; the title in the middle; the green key at the right, which
+   does it. A window with nothing to save (.closes) has its title at the
+   left and only an X, at the right. */
+.window-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: var(--hairline);
+}
+/* Over a scrolling body (depth.css's .lip): its shade in place of the line. */
+.window-head.lip {
+  position: relative;
+  border-bottom: none;
+}
+.window-head h2 {
+  font-size: 1.2rem;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.window-head.closes {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 4px 4px 4px var(--pad);
+}
+.window-head.closes h2 {
+  text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {

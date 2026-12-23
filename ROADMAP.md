@@ -177,8 +177,7 @@ tag, as 0.2.0's (STATUS, the release runbooks).
    moves; Scan and Export slide 1.5 px in from the side. ● The tuners
    (`docs/options/depth/`, `just mockups depth`, 5180; `press.html` for
    the green keys, the press and the tabs); ● Phil's values; ● built in
-   one stylesheet that reads only tokens, `web/src/depth.css`, so it can
-   move to `rx-ui`; ● softer shadows, wells for text fields, flat icons
+   one stylesheet that reads only tokens, since moved to `rx-ui`; ● softer shadows, wells for text fields, flat icons
    for the X's and the top bar, Open's pictures as cards, after living
    with it; ● seen on his phone; ○ in the desktop app, and while the
    scanner works.
@@ -217,10 +216,8 @@ comes in this way too.
   perhaps peruse one and reorder its pages with the tools there are (the
   stack, the PDF sheet). Not a PDF editor.
 
-- ○ **Shared UI in `rx-ui`** (`~/coding/rx-ui`): the keys' CSS and the
-  settings sheet are the likely first pieces, moved once a second app
-  takes the same one (the repository's rule: a piece at a time, as two
-  apps need it).
+- ○ **Shared UI in `rx-ui`** (`~/coding/rx-ui`): a piece at a time, as two
+  apps need it. What is left to move: `just shared`.
 - ○ **If the V600's plugin breaks** (its packages are kept in
   `packaging/v600`): run `scanimage` in a container with an older
   distribution and USB passed through; last resort, an open driver from

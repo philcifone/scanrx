@@ -1,3 +1,4 @@
+<!-- RX-UI: the close mark, the same as photoRx's. -->
 <!--
   The close mark: Lucide's X, drawn as one path. Lucide draws it as two
   strokes, each antialiased on its own, and where they cross their soft

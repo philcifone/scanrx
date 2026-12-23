@@ -1,0 +1,72 @@
+/* ScanRx's own differences from the family's depth (rx-ui's depth.css,
+ * shared unchanged), loaded right after it. Only what the shared file has no
+ * answer for belongs here; both pieces match photoRx's depth-photorx.css. */
+
+/* RX-UI: in rx-ui 0.2.3's depth.css; drop this copy.
+   Dropdowns, sunk as the text fields are. */
+select {
+  background-color: color-mix(in srgb, var(--track) var(--track-ink), transparent);
+  box-shadow: var(--field);
+}
+select:focus {
+  outline: none;
+  box-shadow:
+    var(--field),
+    0 0 0 3px var(--accent-soft);
+}
+
+/* RX-UI: the same as photoRx's depth-photorx.css.
+   A card of rows (the folder lists, DirList.svelte; as photoRx's): a raised plate with a
+   light line all round its edge, and the rows cut into it by grooves, each a
+   dark line with the light catching its lower lip. A row pressed or chosen
+   sinks into the plate (--pressed-in). */
+:root {
+  --outline: 0.65; /* the light line round the plate */
+  --groove-shade: 0.13;
+  --groove-light: 0.75;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --outline: 0.09;
+    --groove-shade: 0.34;
+    --groove-light: 0.055;
+  }
+}
+:root[data-theme='dark'] {
+  --outline: 0.09;
+  --groove-shade: 0.34;
+  --groove-light: 0.055;
+}
+.listcard {
+  --plate: var(--deck);
+  --under: var(--plate);
+  --groove: inset 0 1px 0 rgb(0 0 0 / var(--groove-shade)), inset 0 2px 0 rgb(255 255 255 / var(--groove-light));
+  --pressed-in: inset calc(var(--light-x) * var(--well-y)) var(--well-y) var(--well-blur)
+    rgb(0 0 0 / calc(var(--well-shade) * var(--track-share)));
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--plate);
+  /* The dark hairline outside keeps the plate's edge on a light page. */
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / calc(var(--groove-shade) * 0.8)),
+    var(--cast);
+}
+/* The rim, over the rows, whose own fill would cover it. */
+.listcard::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    var(--rims),
+    inset 0 0 0 1px rgb(255 255 255 / var(--outline));
+}
+/* Nothing above the first row to be cut from. */
+.listcard > li:first-child {
+  --groove: none;
+}

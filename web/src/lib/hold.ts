@@ -1,3 +1,4 @@
+// RX-UI: in rx-ui 0.2.3 as rx-ui/hold; replace this copy.
 // From photoRx (web/src/editor/lib/hold.ts), unchanged but for this line.
 // Press and hold, as on iOS (SPEC 9.5): holding a step turns Edit mode on
 // or off, and holding an icon-only button shows its name. Both are Svelte

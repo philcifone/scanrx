@@ -34,8 +34,18 @@ Sister apps: **photoRx** (`~/coding/photoraxia`) and **glitchRx**
 (`~/coding/glitcharaxia`).
 - ScanRx is the lab, photoRx the darkroom (SPEC 1): a control about the film
   belongs here, one about the picture in photoRx. Check new controls against it.
+- **The look comes from `rx-ui`** (`~/coding/rx-ui`, its README): surfaces,
+  wells, keys and tabs are its `depth.css`, pinned as a tag's tarball in
+  `web/package.json` and never changed from here: when it needs a change,
+  stop and tell Phil. What ScanRx alone needs goes in
+  `web/src/depth-scanrx.css`, loaded after it.
+- **What could move to `rx-ui`** is marked where it lives, and listed nowhere
+  else: a comment starting `RX-UI:` on any piece copied from or into a sister
+  app. The list is `just shared`. Delete the comment with the copy.
+- **Layout and behavior follow the sister apps** unless Phil says otherwise:
+  look at what they do before proposing or keeping something different.
 - ScanRx copies photoRx's server shell (token guard, embedded assets, build.rs),
-  design tokens and top bar, and glitchRx's Export sheet and folder picker.
+  color tokens (`web/src/app.css`) and top bar, and glitchRx's Export sheet and folder picker.
   Read the original before changing a copy.
 - Crates from photoRx (`rx-raw`, for copy-stand raws, when it comes) are git
   dependencies pinned to a tag, never changed for ScanRx's sake. ScanRx uses

@@ -199,12 +199,12 @@
 </script>
 
 <dialog bind:this={dialog} class="settings" aria-labelledby="naming-title">
-  <div class="head">
+  <div class="window-head lip">
     <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="naming-title">Settings</h2>
     <button class="button primary" onclick={save} disabled={!ok}>Save</button>
   </div>
-  <div class="body">
+  <div class="body scroll-well">
     <!-- Applied at once, as the top bar's toggle is; not saved with the
          rest, as it belongs to this browser. -->
     <h4 class="section-label">Appearance</h4>
@@ -344,19 +344,7 @@
 
 <style>
   /* photoRx's settings (SettingsDialog.svelte): the head on the card's
-     color, the body on the page's, its groups cards again. */
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.2rem;
-    text-align: center;
-  }
+     color, the body a well, its groups cards again. */
   .body {
     padding: 8px var(--pad) var(--pad);
     display: flex;
@@ -364,8 +352,6 @@
     gap: 8px;
     overflow-y: auto;
     max-height: calc(100dvh - 120px);
-    --under: var(--bg);
-    background: var(--bg);
   }
   .section-label {
     margin: 10px 4px 0;
@@ -429,7 +415,7 @@
   }
   .err {
     margin: 0 4px;
-    color: var(--label-red);
+    color: var(--danger);
   }
   /* Other devices (photoRx's card): an address, with its QR code when
      chosen. */

@@ -1,3 +1,4 @@
+<!-- RX-UI: the folder picker, a copy in all three apps. -->
 <!-- Pick a folder on the server, for Scan's folder. glitchRx's
      FolderPicker.svelte, with ScanRx's one place (home) and no desktop
      dialog yet: folders only, crumbs, the folder list, and New folder,
@@ -79,12 +80,12 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="folder-title" onclose={() => finish(null)}>
-  <div class="head">
+  <div class="window-head lip">
     <button class="icon-btn flat" onclick={() => finish(null)} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="folder-title">{title}</h2>
     <button class="button primary" onclick={() => finish(listing?.path ?? null)} disabled={!listing}>Choose</button>
   </div>
-  <div class="body">
+  <div class="body scroll-well">
     <nav class="crumbs" aria-label="Folder">
       <button class="link" onclick={() => go('')}>~</button>
       {#each crumbs as c (c.path)}
@@ -124,21 +125,6 @@
 </dialog>
 
 <style>
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.1rem;
-    text-align: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .body {
     padding: var(--pad);
     display: flex;
@@ -182,7 +168,7 @@
     min-width: 0;
   }
   .err {
-    color: var(--label-red);
+    color: var(--danger);
     margin: 0;
   }
 </style>

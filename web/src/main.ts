@@ -5,7 +5,8 @@ import '@fontsource/young-serif/400.css';
 import '@fontsource-variable/outfit/wght.css';
 import '@fontsource/courier-prime/400.css';
 import './app.css';
-import './depth.css';
+import 'rx-ui/depth.css';
+import './depth-scanrx.css';
 
 import { mount } from 'svelte';
 import App from './App.svelte';

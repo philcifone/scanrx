@@ -1,3 +1,4 @@
+// RX-UI: the tabs' geometry, copied in all three apps.
 // The family's hanging tab (~/.claude/patterns/top-bar.md): the curve at
 // the inner end of the top bar's name tab. Copied from glitchRx
 // (web/src/lib/edgetab.ts, the hanging-tab part only; SPEC D-9), so both

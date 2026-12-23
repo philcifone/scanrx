@@ -157,12 +157,12 @@
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="export-title">
-  <div class="head">
+  <div class="window-head lip">
     <button class="icon-btn flat" onclick={() => dialog.close()} title="Cancel" aria-label="Cancel"><XMark size={20} strokeWidth={1.75} /></button>
     <h2 id="export-title">Export {count} picture{count === 1 ? '' : 's'}</h2>
     <button class="button primary" onclick={start} disabled={folder === null || !count || starting}>Export</button>
   </div>
-  <div class="body">
+  <div class="body scroll-well">
     {#if settings}
       <!-- Output and File as glitchRx's Export dialog has them: segmented
            controls on a card. Still saved at once to settings.toml. -->
@@ -199,7 +199,7 @@
     {/if}
 
     <section>
-      <h3>Folder</h3>
+      <h3 class="section-label">Folder</h3>
       <div class="row">
         <Folder size={18} strokeWidth={1.75} />
         <span class="where">{folderShown ?? 'None chosen yet'}</span>
@@ -208,7 +208,7 @@
     </section>
 
     <section>
-      <h3>Names</h3>
+      <h3 class="section-label">Names</h3>
       {#each list as f (f.id)}
         <div class="file">
           <span class="from">{f.file}</span>
@@ -233,18 +233,6 @@
 
 <style>
   /* The Scan sheet's (ScanSheet.svelte), for its twin. */
-  .head {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-bottom: var(--hairline);
-  }
-  .head h2 {
-    font-size: 1.1rem;
-    text-align: center;
-  }
   .body {
     padding: var(--pad);
     display: flex;
@@ -263,15 +251,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  h3 {
-    margin: 0;
-    font-size: 0.75rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
-    font-family: var(--font);
-    font-weight: 600;
-  }
   .row {
     display: flex;
     align-items: center;
@@ -282,8 +261,9 @@
     gap: 12px;
     padding: 12px;
     border-radius: 12px;
-    --under: var(--bg);
-    background: var(--bg);
+    --under: var(--card);
+    background: var(--card);
+    box-shadow: var(--raised-low);
   }
   /* A label, then its segmented control filling the rest of the row. */
   .seg-row {
@@ -291,6 +271,15 @@
     grid-template-columns: 4.5em 1fr;
     align-items: center;
     gap: 10px;
+  }
+  @media (max-width: 359px) {
+    .seg-row {
+      grid-template-columns: 3.6em minmax(0, 1fr);
+      gap: 6px;
+    }
+    .seg-row .segmented button {
+      padding-inline: 6px;
+    }
   }
   .seg-row.resting {
     opacity: 0.45;
@@ -308,8 +297,9 @@
     gap: 6px;
     padding: 10px 12px;
     border-radius: 12px;
-    --under: var(--bg);
-    background: var(--bg);
+    --under: var(--card);
+    background: var(--card);
+    box-shadow: var(--raised-low);
   }
   .from {
     font-size: 0.8rem;
@@ -347,6 +337,6 @@
     font-size: 0.88rem;
   }
   .err {
-    color: var(--label-red);
+    color: var(--danger);
   }
 </style>

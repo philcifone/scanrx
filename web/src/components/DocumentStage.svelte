@@ -1089,21 +1089,8 @@
     }
   }
 
-  /* Short windows and phones, as App's. */
-  @media (max-height: 560px) {
-    .viewbar,
-    .stage {
-      flex: none;
-    }
-    .stage {
-      height: clamp(340px, 78dvh, 680px);
-      margin-bottom: 0;
-    }
-    .fit {
-      margin: 10px;
-    }
-  }
-  @media (max-width: 820px) and (min-height: 561px) {
+  /* Phones, as App's. */
+  @media (max-width: 760px) {
     .stage {
       margin-bottom: 0;
       padding-bottom: env(safe-area-inset-bottom);
@@ -1121,6 +1108,33 @@
     }
     .keys .gap {
       width: 4px;
+    }
+  }
+
+  /* A phone on its side: the strip and the deck share a row, and the page
+     has the height up to the top (what is in the corners stands clear of
+     its middle), or almost nothing would be left for it. */
+  @media (max-height: 480px) and (min-width: 600px) {
+    .stage {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .stage > :global(.fit),
+    .stage > .empty,
+    .stage > .under {
+      grid-column: 1 / -1;
+    }
+    .stage.topped .fit,
+    .stage.keyed .fit {
+      margin: 10px;
+    }
+    .stage > .stack {
+      margin-bottom: 12px;
+    }
+    .stage:has(> .stack) > .under.halves {
+      grid-row: 2;
+      grid-column: 2;
+      display: flex;
+      padding: 0 12px 12px 0;
     }
   }
 </style>
